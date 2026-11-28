@@ -2048,7 +2048,8 @@ function renderRace(rid) {
   document.getElementById("basketClear")?.addEventListener("click", () => { state.basket[rid] = []; saveBasket(rid); renderRace(rid); });
   const cu = document.getElementById("calcUnit");
   if (cu) cu.onchange = () => calcUpdate(() => calc.unit = String(roundYen(cu.value)));
-  document.getElementById("calcBox")?.addEventListener("click", () => calcUpdate(() => { calc.rows = [0, 1, 2].map(() => [...calc.rows[0]]); }));
+  document.getElementById("calcBoxMode")?.addEventListener("change", e => calcUpdate(() => { calc.box = e.target.checked; if (calc.box) calc.rows = [0, 1, 2].map(() => [...calc.rows[0]]); }));
+  document.querySelectorAll(".calcRowClear").forEach(x => x.onclick = () => calcUpdate(() => { calc.rows[x.dataset.i - 1] = []; }));
 }
 // ---------- 出走馬の表: 列の見出しで並べ替え・枠の色 ----------
 // [見出し, 並べ替えの値, 最初に押したときの向き(1 = 小さい順、-1 = 大きい順), th の class, title]
@@ -3009,6 +3010,8 @@ function renderCalc(rid) {
   const allowedKinds = Object.keys(CALC_KINDS).filter(k => k !== "複勝" || placeCount(raceRows) > 0);
   if (!allowedKinds.includes(c.kind)) { c.kind = allowedKinds[0]; c.rows = [[], [], []]; }
   const [n, ordered] = CALC_KINDS[c.kind];
+  // ボックス(11/29 ユーザーの指示でチェックボックスに): ✓のあいだは2行目以降をいつも1行目と同じにする
+  if (c.box) c.rows = [0, 1, 2].map(() => [...c.rows[0]]);
   const horses = [...valid].sort((a, b) => a - b);
   const cols = c.rows.slice(0, n).map(r => horses.filter(u => r.includes(u)));
   const tickets = cols.every(x => x.length) ? expandTickets(c.kind, cols) : [];
@@ -3020,7 +3023,7 @@ function renderCalc(rid) {
     `<div class="calc">` +
     `<label>券種 <select id="calcKind">${allowedKinds.map(k => `<option ${k === c.kind ? "selected" : ""}>${k}</option>`).join("")}</select></label>` +
     `<label>1点 <input id="calcUnit" class="odds" type="number" min="0" step="100" style="width:90px" value="${roundYen(c.unit)}"> 円</label>` +
-    `<button id="calcBox" title="1行目の馬を全部の行に入れる(ボックス)">ボックスにする</button>` +
+    (n > 1 ? `<label title="✓のあいだは、1行目の馬を全部の行に入れる(ボックス)"><input type="checkbox" id="calcBoxMode" ${c.box ? "checked" : ""}> ボックス</label>` : "") +
     `<button id="calcClear">チェックを消す</button></div>`;
   // 馬番のチェックボックスの表(行 = 1着・1頭目 / 2着・2頭目 / 3着・3頭目、列 = 馬番と全通り)
   const rowName = i => n === 1 ? "馬番" : ordered ? `${i}着` : `${i}頭目`;
@@ -3034,14 +3037,16 @@ function renderCalc(rid) {
     const row = c.rows[i - 1];
     const all = horses.length && horses.every(u => row.includes(u));
     h += `<tr><th class="gr">${rowName(i)}</th>` +
-      horses.map(u => `<td class="gc"><input type="checkbox" class="calcBox" data-i="${i}" data-u="${u}" ${row.includes(u) ? "checked" : ""}></td>`).join("") +
-      `<td class="gc"><input type="checkbox" class="calcAll" data-i="${i}" ${all ? "checked" : ""}></td>` +
+      horses.map(u => `<td class="gc"><input type="checkbox" class="calcBox" data-i="${i}" data-u="${u}" ${row.includes(u) ? "checked" : ""} ${c.box && i > 1 ? "disabled" : ""}></td>`).join("") +
+      `<td class="gc"><input type="checkbox" class="calcAll" data-i="${i}" ${all ? "checked" : ""} ${c.box && i > 1 ? "disabled" : ""}></td>` +
       // 印の付いた馬を選ぶ(2026-11-22 ユーザーの指示。消 の馬は入れない。今の選びに足す)
-      `<td class="gc"><button class="calcMarked" data-i="${i}" title="印(消 は除く)の付いた馬をこの行に入れる">印を選択</button></td></tr>`;
+      `<td class="gc" style="white-space:nowrap"><button class="calcMarked" data-i="${i}" title="印(消 は除く)の付いた馬をこの行に入れる" ${c.box && i > 1 ? "disabled" : ""}>印を選択</button>` +
+      // 行ごとの全消去(11/29 ユーザーの指示)
+      ` <button class="calcRowClear" data-i="${i}" title="この行のチェックを全部外す" ${c.box && i > 1 ? "disabled" : ""}>全消去</button></td></tr>`;
   }
   h += `</table></div><div class="note">${n === 1 ? "買う馬にチェック。" : ordered ? "着順ごとに馬にチェック(1着の行が1着、2着の行が2着…)。" :
     "1頭目・2頭目…の行に馬をチェック。順番は問わず、同じ組は1点にまとめる。"}` +
-    `ボックスは1行目の馬を全部の行に入れる。流しは1行目に軸、2行目以降に相手をチェック。「印を選択」はその行に印(消 は除く)の付いた馬を足す。馬番にのせると馬名。</div>`;
+    `ボックスに✓を付けると、1行目の馬を全部の行に入れる(2行目以降は1行目と同じになる)。「全消去」はその行のチェックを全部外す。流しは1行目に軸、2行目以降に相手をチェック。「印を選択」はその行に印(消 は除く)の付いた馬を足す。馬番にのせると馬名。</div>`;
   // 今の選び方の組(買い目候補に移す前の下見)
   h += `<h3 style="margin-top:14px">選んでいる馬券</h3>`;
   if (!tickets.length) {

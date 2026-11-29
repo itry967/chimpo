@@ -812,10 +812,11 @@ function nkBetSentTag(rid) {
   const v = nkBetSentOf(rid);
   return `<span class="nk-sent muted nk-bet-sent" title="netkeiba の購入画面に買い目を送った時刻(購入したかどうかは分からない)">${v ? `送信 ${esc(v.at)}(${v.n}点・${v.yen.toLocaleString()}円)` : "未送信"}</span>`;
 }
-async function sendBetsToNetkeiba(rid) {
-  const all = basketOf(rid).filter(x => x.sel !== false && (+x.amount || 0) > 0 && ticketEligible(state.races.get(rid), x));
+async function sendBetsToNetkeiba(rid, onlySel = false) {
+  // onlySel: ✓をつけた買い目だけ送る(2026-11-29 ユーザーの指示)。false は ✓に関係なく金額のある買い目を全部
+  const all = basketOf(rid).filter(x => (!onlySel || x.sel !== false) && (+x.amount || 0) > 0 && ticketEligible(state.races.get(rid), x));
   const ok = all.filter(x => NK_BET_KINDS.includes(x.kind)), bad = all.filter(x => !NK_BET_KINDS.includes(x.kind));
-  if (!ok.length) { alert("送れる買い目がありません(金額が 0 円の買い目と、チェックを外した買い目は送らない)"); return; }
+  if (!ok.length) { alert("送れる買い目がありません(金額が 0 円の買い目"+(onlySel ? "と、チェックを外した買い目" : "")+"は送らない)"); return; }
   const sep = k => k === "馬単" || k === "3連単" ? "→" : "-";
   const yen = ok.reduce((a, x) => a + Math.max(100, Math.round(x.amount / 100) * 100), 0);
   const list = ok.map(x => `${x.kind} ${x.t.join(sep(x.kind))} ${Math.max(100, Math.round(x.amount / 100) * 100).toLocaleString()}円`).join("\n");
@@ -1918,6 +1919,7 @@ function renderRace(rid) {
     saveBasket(rid); renderRace(rid);
   });
   document.querySelectorAll(".nkBetsBtn").forEach(b => b.onclick = e => { e.stopPropagation(); sendBetsToNetkeiba(rid); });
+  document.querySelectorAll(".nkBetsSelBtn").forEach(b => b.onclick = e => { e.stopPropagation(); sendBetsToNetkeiba(rid, true); });
   document.querySelectorAll(".nkBetHelp").forEach(h => h.onclick = e => {
     e.stopPropagation();
     document.getElementById("guideTitle").textContent = "netkeiba(IPAT)への買い目の転記";
@@ -3185,7 +3187,7 @@ function tSortHead(key, label, st, cls, cls2 = "n") {
 function renderBasket(rid, tri, places, odds, raceRows) {
   const b = basketOf(rid);
   let h = `<h3>買い目候補</h3>` + (b.length ? `<div class="calc" style="margin:0 0 8px"><button class="nkBetsBtn" title="この買い目を netkeiba の IPAT 連動馬券購入の画面に入れる(購入は押さない)">netkeiba(IPAT)に買い目を送る</button>` +
-    `<button class="help nkBetHelp" title="netkeiba(IPAT)への買い目の転記の使い方">？</button>${nkBetSentTag(rid)}</div>` +
+    `<button class="nkBetsSelBtn" title="✓をつけた買い目だけを netkeiba の IPAT 連動馬券購入の画面に入れる(購入は押さない)">✓の買い目だけ送る</button><button class="help nkBetHelp" title="netkeiba(IPAT)への買い目の転記の使い方">？</button>${nkBetSentTag(rid)}</div>` +
     // 予算の自動配分(2026-11-23 ユーザーの指示。0円=買わない もあり)
     `<div class="calc" style="margin:0 0 8px"><label>このレースの予算 <input id="bAllocBudget" class="odds" type="number" min="0" step="100" style="width:100px" value="${state.bAlloc?.[rid]?.budget ?? ""}"> 円</label>` +
     // 配り方はラジオボタン(選べるものがひと目で分かるように。2026-11-23 ユーザーの指示)

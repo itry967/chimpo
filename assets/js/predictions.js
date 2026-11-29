@@ -17,13 +17,13 @@ const PACE = [  // 展開の数字: [表示名, 値の列, 目安の列, 値の�
   ["ペース予想", "ペース予想(前に行く3頭の前半の速さ)", "ペース予想の目安",
    v => `前に行く3頭のテン: コースの基準より ${Math.abs(v).toFixed(1)}% ${v >= 0 ? "速い" : "遅い"}`]];
 const state = { races: new Map(), combos: new Map(), plans: new Map(), odds: new Map(), oddsKind: new Map(), calc: {},
-  info: new Map(), results: new Map(), pays: new Map(), review: new Map(), fileUpdated: new Map(), fileTime: new Map(),
+  info: new Map(), results: new Map(), pays: new Map(), review: new Map(), paceEst: new Map(), fileUpdated: new Map(), fileTime: new Map(),
   band: null, strength: null, current: null, dayPage: null, open: new Set(),
   loaded: new Map() };   // Drive から読んだ CSV: パス → 更新日時|サイズ(次の更新で変わったものだけ読むため)
 
 // 読んだデータを空にする(見ているレースと開いている行はそのまま)
 function clearData() {
-  for (const k of ["races", "combos", "plans", "odds", "oddsKind", "info", "results", "pays", "review", "fileUpdated", "fileTime", "loaded"]) state[k].clear();
+  for (const k of ["races", "combos", "plans", "odds", "oddsKind", "info", "results", "pays", "review", "paceEst", "fileUpdated", "fileTime", "loaded"]) state[k].clear();
   state.band = null; state.strength = null;
 }
 
@@ -157,6 +157,10 @@ async function readFile(file, path, modifiedTime) {
     state.results.set(rows[0].race_id, rows);
     return 1;
   }
+  if (cols.includes("race_id") && cols.includes("前半_残り600まで")) {      // 各馬のペースの推測(11/30)
+    state.paceEst.set(rows[0].race_id, rows);
+    return 1;
+  }
   if (cols.includes("race_id") && cols.includes("ペース") && cols.includes("ラップ")) {      // 回顧(ラップと基準)
     state.review.set(rows[0].race_id, rows[0]);
     return 1;
@@ -193,7 +197,7 @@ async function readFile(file, path, modifiedTime) {
 
 // 読むフォルダ: 日付のフォルダと、その中の R ごとのフォルダ(場名_R数2桁、例: 東京_06R)だけ(bk などは読まない)。
 // 昔の形の CSV の置き場(オッズ・組み合わせ…)も読む
-const SUBDIRS = new Set(["オッズ", "組み合わせ", "推奨買い目", "結果", "払戻", "回顧"]);
+const SUBDIRS = new Set(["オッズ", "組み合わせ", "推奨買い目", "結果", "払戻", "回顧", "各馬のペース"]);
 const wantDir = name => /^\d{8}$/.test(name) || /^.+_\d{2}R$/.test(name) || SUBDIRS.has(name);
 async function walk(entry, out, path = "", top = true) {
   if (entry.isFile) {
@@ -1183,6 +1187,38 @@ function paceComparison(rid, rows) {
 // k着以内の確率(予想 CSV の1〜5着の確率の合計。1〜5着の帯と同じ値)
 const upTo = (r, k) => { const v = [...Array(k)].map((_, i) => num(r[`${i + 1}着の確率`])); return v.some(x => x == null) ? null : v.reduce((a, b) => a + b, 0); };
 
+// 各馬のペースの推測(2026-11-30 ユーザーの指示)。先頭のラップは逃げた馬の通過タイムなので、後ろの馬のペースを馬ごとに出す。
+// 前半(残り600mまで) = 走破タイム − 上がり3F。1000m通過・ラップは先頭のラップの形をその馬の前半・上がりに合わせて伸ばした推定
+function paceEstHTML(rid, res) {
+  const pe = state.paceEst.get(rid);
+  if (!pe?.length) return "";
+  const name = new Map(res.map(r => [String(+r["馬番"]), r["馬名"]]));
+  const rows = [...pe].sort((a, b) => (num(a["前半_残り600まで"]) ?? 999) - (num(b["前半_残り600まで"]) ?? 999));
+  const t1 = rows.map(r => num(r["推定_1000m通過"])).filter(v => v != null);
+  const has1000 = t1.length > 0, key = has1000 ? "推定_1000m通過" : "前半_残り600まで";
+  const vals = rows.map(r => num(r[key])).filter(v => v != null).sort((a, b) => a - b);
+  const med = vals.length ? vals[Math.floor((vals.length - 1) / 2)] : null;
+  const lead = vals[0], second = vals[1];
+  const corners = [1, 2, 3, 4].filter(k => rows.some(r => num(r[`${k}角の差_馬身`]) != null));
+  const label = has1000 ? "1000m通過(推定)" : "前半(残り600mまで)";
+  let h = `<div class="card" style="margin-top:8px"><h4 style="margin:0 0 4px">各馬のペース(推測)</h4>` +
+    `<div class="kpis">` + kpi(lead != null ? lead.toFixed(1) : "-", `先頭の${label}`) + kpi(second != null ? second.toFixed(1) : "-", `2番目に速い馬の${label}`) +
+    kpi(med != null ? med.toFixed(1) : "-", `真ん中の馬の${label}`) +
+    kpi(lead != null && med != null ? `+${(med - lead).toFixed(1)}秒` : "-", "先頭と真ん中の差") + `</div>` +
+    `<div class="scroll" style="max-height:360px;overflow-y:auto"><table><tr><th class="n">着</th><th class="n">馬番</th><th>馬名</th><th class="n" title="走破タイム − 上がり3F">前半(残り600まで)</th>` +
+    `<th class="n" title="先頭の前半との差(秒)">先頭との差</th>${has1000 ? `<th class="n">1000m通過(推定)</th>` : ""}<th class="n">600m通過(推定)</th><th class="n">上がり3F</th>` +
+    corners.map(k => `<th class="n" title="コーナー通過順位の区切りから出した、先頭からのおおよその馬身">${k}角の差</th>`).join("") + `<th>推定ラップ</th></tr>`;
+  for (const r of rows) {
+    h += `<tr><td class="n">${esc(r["着順"] ?? "")}</td><td class="n">${esc(r["馬番"])}</td><td style="white-space:nowrap">${esc(name.get(String(+r["馬番"])) || "")}</td>` +
+      `<td class="n">${fix(num(r["前半_残り600まで"]))}</td><td class="n">${num(r["先頭との前半の差"]) != null ? "+" + num(r["先頭との前半の差"]).toFixed(1) : "-"}</td>` +
+      (has1000 ? `<td class="n"><b>${fix(num(r["推定_1000m通過"]))}</b></td>` : "") + `<td class="n">${fix(num(r["推定_600m通過"]))}</td><td class="n">${fix(num(r["上がり3F"]))}</td>` +
+      corners.map(k => `<td class="n">${num(r[`${k}角の差_馬身`]) != null ? num(r[`${k}角の差_馬身`]).toFixed(1) : "-"}</td>`).join("") +
+      `<td class="dim" style="font-size:11px;white-space:nowrap">${esc(String(r["推定ラップ"] || "").replace(/,/g, "-"))}</td></tr>`;
+  }
+  return h + `</table></div><div class="note">先頭のラップ(レースのラップ)は、その地点を先頭で通った馬のタイム。前半は 走破タイム − 上がり3F でほぼ正確。` +
+    `1000m・600m通過とラップは、先頭のラップの形をその馬の前半・上がりに合わせて伸ばした推定で、前半のどこで離れたかは分からない。` +
+    `コーナーの差は通過順位の区切り(並び 0.2・「,」0.7・「-」2・「=」5 馬身)から出した目安。前半の速い順。</div></div>`;
+}
 function renderReview(rid, rows) {
   const res = state.results.get(rid);
   if (!res) return "";
@@ -1253,6 +1289,7 @@ function renderReview(rid, rows) {
     if (x.pending) h += `<dt>${label}の精算待ち</dt><dd>${x.pending}点</dd>`;
   }
   h += `</dl></div></div>`;
+  h += paceEstHTML(rid, res);
   // 馬ごとの予想と結果
   h += `<div class="scroll"><table class="rvt"><tr><th class="n">着</th><th class="n">馬番</th><th>馬名</th><th class="n">予想</th><th class="n" title="予想順位 − 着順。プラスは予想より上">差</th>` +
     `<th class="n">人気・オッズ</th><th class="n">勝率</th><th class="n" title="1〜2着の確率の合計">2着以内</th><th class="n" title="1〜3着の確率の合計">3着以内</th><th class="n" title="1〜5着の確率の合計">5着以内</th>` +
@@ -5138,7 +5175,7 @@ window.addEventListener("message", async event => {
 });
 async function applyDriveUpdate() {
   // 失敗したら元に戻せるように控えておく(表は消さない。変わった CSV だけを読み直すため。consumeDriveTransfer を見る)
-  const keys = ["races", "combos", "plans", "odds", "oddsKind", "info", "results", "pays", "review", "fileUpdated", "fileTime", "loaded"];
+  const keys = ["races", "combos", "plans", "odds", "oddsKind", "info", "results", "pays", "review", "paceEst", "fileUpdated", "fileTime", "loaded"];
   const previous = Object.fromEntries(keys.map(key => [key, new Map(state[key])]));
   const previousBand = state.band, previousStrength = state.strength;
   const previousCurrent = state.current;

@@ -1025,29 +1025,43 @@ function simpleView() {
   // 2026-11-22 ユーザーの指示: PC も携帯も簡易表示を最初の表示にし、チェックは「詳細表示」(✓で前の PC の最初の表示)にした
   try { return localStorage.getItem("keiba-viewer:detail") !== "1"; } catch (e) { return !state.detail; }
 }
-function hitPayout(rid, kind, t) {
-  // 結果が出たレースで、その買い目が当たっていれば 100円あたりの払戻(当たっていなければ null)。馬単・3連単は順番どおり
-  const pays = state.pays.get(rid);
-  if (!pays) return null;
-  const norm = (k, u) => (k === "馬単" || k === "3連単" ? u.map(Number) : u.map(Number).sort((a, b) => a - b)).join("-");
-  const key = norm(kind, t);
-  const p = pays.find(x => x["券種"] === kind && norm(kind, String(x["組み合わせ"]).split("-")) === key);
-  return p ? num(p["払戻金"]) : null;
+function ticketSettlement(rid, kind, ticket, amount) {
+  const rows = (state.pays.get(rid) || []).filter(r => r["券種"] === kind && num(r["払戻金"]) != null);
+  const result = (status, per100) => ({ status, per100, back: per100 == null ? null : per100 * amount / 100 });
+  if (!rows.length || rows.some(r => r["精算区分"] === "未確認")) return result("精算待ち", null);
+  const pool = rows[0];
+  const refunded = String(pool["返還馬番"] || "").split(",").filter(Boolean).map(Number);
+  if (pool["精算区分"] === "返還" || ticket.some(u => refunded.includes(+u))) return result("返還", 100);
+  if (pool["精算区分"] === "特払") return result("特払", num(pool["払戻金"]));
+  const norm = us => (kind === "馬単" || kind === "3連単" ? us.map(Number) : us.map(Number).sort((a, b) => a - b)).join("-");
+  const key = norm(ticket);
+  const win = rows.find(r => norm(String(r["組み合わせ"]).split("-")) === key);
+  return win ? result("的中", num(win["払戻金"])) : result("はずれ", 0);
+}
+function hitPayout(rid, kind, t) {   // 当たっていれば 100円あたりの払戻(返還・特払・はずれ・精算待ちは null)
+  const s = ticketSettlement(rid, kind, t, 100);
+  return s.status === "的中" ? s.per100 : null;
+}
+function settlementText(s) {
+  return s.back > 0 ? s.status + " " + s.back.toLocaleString() + "円" : s.status;
+}
+function calcTicketResults(rid, kind, tickets) {
+  const rows = tickets.map(r => ticketSettlement(rid, kind, r.t, r.a));
+  if (!rows.length || rows.some((s, i) => tickets[i].a > 0 && s.back == null)) return null;
+  return { rows, cost: tickets.reduce((s, r) => s + r.a, 0), back: rows.reduce((s, r) => s + (r.back || 0), 0) };
 }
 function reviewHits(rid, tickets) {
   tickets = tickets.filter(x => ticketEligible(state.races.get(rid), x));
-  // 買い目(券種・馬番・金額)の当たりと払戻。馬単・3連単は順番どおり、ほかは順不同で照らし合わせる
-  const pays = state.pays.get(rid) || [];
-  const norm = (kind, t) => (kind === "馬単" || kind === "3連単" ? t.map(Number) : t.map(Number).sort((a, b) => a - b)).join("-");
-  const table = new Map(pays.map(p => [`${p["券種"]}|${norm(p["券種"], String(p["組み合わせ"]).split("-"))}`, num(p["払戻金"])]));
-  let cost = 0, back = 0, hit = 0;
+  let cost = 0, back = 0, hit = 0, n = 0, pending = 0;
   for (const x of tickets) {
-    const amt = num(x.amount) || 0; if (!amt) continue;
-    cost += amt;
-    const pay = table.get(`${x.kind}|${norm(x.kind, x.t)}`);
-    if (pay) { back += pay * amt / 100; hit++; }
+    const amt = num(x.amount) || 0;
+    if (!amt) continue;
+    const s = ticketSettlement(rid, x.kind, x.t, amt);
+    if (s.back == null) { pending++; continue; }
+    cost += amt; back += s.back; n++;
+    if (s.status === "的中") hit++;
   }
-  return { cost, back, hit, n: tickets.filter(x => num(x.amount)).length };
+  return { cost, back, hit, n, pending };
 }
 // 予想の質(0〜100点): 勝ち馬の対数損失と、予想順位と着順の順位相関を、検証期間(2019〜2023年)の全レースの中の位置にして平均する。
 // 基準は回顧の CSV の「質の基準_勝ち馬」「質の基準_順番」(0,1,…,100% 点)。計算は raceday.quality_values と同じ
@@ -1146,6 +1160,26 @@ function paceGap(r0, rv, t1000, t1000p) {
     `<span class="muted">(ペースの位置 予想 ${pred} → 実際 ${act}。0〜100 で速いほど大きい。前半1000m が出せない距離なので目安)</span></dd>`;
 }
 
+function paceComparison(rid, rows) {
+  const res = state.results.get(rid), rv = state.review.get(rid);
+  if (!res || !rv || !rows.length) return "";
+  const r0 = rows[0], info = state.info.get(rid), laps = String(rv["ラップ"] || "").split(",").filter(Boolean).map(Number);
+  const pl = predictedLaps(r0, info), predLaps = pl && pl.laps.length === laps.length ? pl.laps : null;
+  const top3 = res.filter(r => { const n = num(r["着順"]); return n != null && n >= 1 && n <= 3; });
+  const predEsc = rows.filter(r => styleOf(r) === "逃").map(r => r.horse_name || r["馬名"]).filter(Boolean);
+  const realEsc = res.filter(r => r["脚質"] === "逃").map(r => r["馬名"]).filter(Boolean);
+  const predFront = rows.filter(r => ["逃", "先"].includes(styleOf(r))).length;
+  const realFront = res.filter(r => ["逃", "先"].includes(r["脚質"])).length;
+  const lines = paceGap(r0, rv, num(rv["前半1000m"]), num(r0["前半1000mの予想"])) +
+    winGap(info, num(rv["勝ちタイム"])) + lapGap(laps, predLaps, pl?.marks || []) +
+    (predLaps && laps.length ? `<dt>ラップ</dt><dd>予想 ${predLaps.map(v => v.toFixed(1)).join("-")}<br>実際 <b>${laps.map(v => v.toFixed(1)).join("-")}</b></dd>` : "") +
+    settleGap(rows, top3, res.length) +
+    (r0["ペース予想の目安"] && rv["ペース"] ? `<dt>ペース</dt><dd>予想 ${esc(String(r0["ペース予想の目安"]).split("(")[0])} → 実際 <b>${esc(rv["ペース"])}</b></dd>` : "") +
+    (predEsc.length || realEsc.length ? `<dt>逃げ</dt><dd>予想 ${esc(predEsc.join("・") || "なし")} → 実際 <b>${esc(realEsc.join("・") || "-")}</b></dd>` : "") +
+    (res.some(r => r["脚質"]) ? `<dt>逃げ・先行の頭数</dt><dd>予想 ${predFront}頭 → 実際 <b>${realFront}頭</b></dd>` : "");
+  return lines ? `<div class="note"><b>結果との比較</b><dl class="rv">${lines}</dl>判定はレース回顧と同じ基準です。</div>` : "";
+}
+
 // k着以内の確率(予想 CSV の1〜5着の確率の合計。1〜5着の帯と同じ値)
 const upTo = (r, k) => { const v = [...Array(k)].map((_, i) => num(r[`${i + 1}着の確率`])); return v.some(x => x == null) ? null : v.reduce((a, b) => a + b, 0); };
 
@@ -1216,6 +1250,7 @@ function renderReview(rid, rows) {
     const x = reviewHits(rid, t);
     if (x.n) h += `<dt>${label}</dt><dd>${x.n}点・${x.cost.toLocaleString()}円 → <b class="${x.back >= x.cost ? "hi" : ""}">${Math.round(x.back).toLocaleString()}円</b>` +
       `(的中 ${x.hit}点・回収率 ${x.cost ? Math.round(x.back / x.cost * 100) : 0}%)</dd>`;
+    if (x.pending) h += `<dt>${label}の精算待ち</dt><dd>${x.pending}点</dd>`;
   }
   h += `</dl></div></div>`;
   // 馬ごとの予想と結果
@@ -1755,7 +1790,7 @@ function renderRace(rid) {
         `${r0[`${label}の確度の根拠`] ? "確度の根拠: " + esc(r0[`${label}の確度の根拠`]) : ""}</div>` : "") + `</div></div>`;
   }).join("");
   const info = RACE_INFO.filter(has).map(c => `<dt>${esc(c)}</dt><dd>${esc(r0[c])}</dd>`).join("");
-  pace = levelRow(r0) + t1000Row(r0) + winTimeRow(state.info.get(rid)) + predLapRow(r0, state.info.get(rid)) + settleRow(rows) + pace;
+  pace = levelRow(r0) + t1000Row(r0) + winTimeRow(state.info.get(rid)) + predLapRow(r0, state.info.get(rid)) + settleRow(rows) + pace + paceComparison(rid, rows);
   // 馬場傾向: 3項目 × 内外・前後を、図(縦 内外・横 前後)と表の1枚に(11/23)
   const cell = label => {
     const g = BIAS.find(x => x[0] === label);
@@ -1832,12 +1867,13 @@ function renderRace(rid) {
       `${fix(num(r["妥当オッズ_複勝"]))}${gapMark(num(r["複勝オッズ_下限"]), num(r["妥当オッズ_複勝"]), "複勝(下限)")}${colMove(r, "妥当オッズ_複勝", 1, true)}</td>` +
       `<td class="n ev" data-uma="${esc(r.umaban)}">${evCell(getOdds(rid, r.umaban, r), num(r["妥当オッズ_単勝"]))}${evMove(getOdds(rid, r.umaban, r), r, "妥当オッズ_単勝")}</td>` +
       `<td class="n">${placeOdds(r)}</td><td class="n">${evCell(num(r["複勝オッズ_下限"]), num(r["妥当オッズ_複勝"]))}${evMove(num(r["複勝オッズ_下限"]), r, "妥当オッズ_複勝")}</td><td>${finBar(r)}</td>` +
+      (hasHorseResults(rid) ? `<td class="n">${horseResultRank(rid, r) ?? "-"}</td>` : "") +
       `<td class="n">${fix(num(r["予想着順"]))}${colMove(r, "予想着順", 1, true)}${cdot(r, "予想")}</td>` +
       `<td class="n">${bandStr(rankBand(rid, "平均", r.umaban, state.favActive ? rows : null))}</td><td>${esc(styleOf(r))}${cdot(r, "脚質")}</td>` +
       `<td class="n">${passing(r)}${colMove(r, "前半の番手", 0, true)}${colMove(r, "4角の番手", 0, true)}${cdot(r, "通過予想")}</td><td class="n">${lastThree(r)}${colMove(r, "上がり3Fの予想", 1, true)}${cdot(r, "上がり予想")}</td>` +
       `<td class="hide-sm">${split ? `<span class="chip warn" title="モデルの順位の幅 ${spread}">割れ</span>` : ""}</td></tr>`;
-    if (why && (!simpleView() || state.whyOpen?.has(key))) html += `<tr class="why" data-key="${key}" title="押すとモデルごとの数字を開く・たたむ" style="cursor:pointer"><td></td><td colspan="21">${why}</td></tr>`;
-    if (state.open.has(key)) html += `<tr class="detail"><td colspan="22">${detail(r, ms)}</td></tr>`;
+    if (why && (!simpleView() || state.whyOpen?.has(key))) html += `<tr class="why" data-key="${key}" title="押すとモデルごとの数字を開く・たたむ" style="cursor:pointer"><td></td><td colspan="${horseCols(rid).length}">${why}</td></tr>`;
+    if (state.open.has(key)) html += `<tr class="detail"><td colspan="${horseCols(rid).length + 1}">${detail(r, ms)}</td></tr>`;
   }
   html += `</table></div>${favNote}<div class="note">勝率・3着内は6モデルの平均。妥当オッズの横の印は実際のオッズとの差(▲▲ 1.5倍以上・▲ 1.2倍以上高い、▼ 0.8倍未満・▼▼ 0.5倍未満に低い。上にのせると比)。期待値 = オッズ ÷ 妥当オッズ(1 を超えると予想の上では得。緑は 1.0 以上、太字は 1.2 以上。複勝は下限のオッズで計算)。単勝オッズの横は人気(オッズの低い順)。「割れ」はモデルの順位の幅が4以上。馬名・予想着順・脚質・通過予想・上がり予想の横の印は確度(○ ◔ ◑ ◕ ● の5段階で、●ほど当たりやすい。色は緑 = 高・灰 = 中・橙 = 低。上にのせると0〜100の点と、検証期間の同じ条件での平均のずれ)。馬名の横は勝率・3着内・期待値を含む予想全体の確度。通過予想は前半(最初のコーナー)→ 4コーナーの番手、上がり予想は秒(かっこ内はレースで速い順、緑は3位まで)。根拠は説明用の LightGBM で、▲が評価を上げた項目、▼が下げた項目。数字は点数の差(レースの平均と比べた分)と、勝つ見込みのおおよその倍率(×)。総合・能力・適性・調子・人・展開は、根拠の項目を分類ごとに足したもの(総合は全部の合計)。1行目の「相対値」はこのレースの中の順位から星(点は1位が100・最下位が0)、2行目の「絶対値」は検証期間 2019〜2023年の全出走馬の中の位置(点は上位何%かで、80以上が★5)。横の高・中・低は確度(元になった出走数・調教などのデータの量。総合は能力・適性・調子のうち一番低いもの)で、低いものは薄く出す。</div></div>`;
 
@@ -2060,6 +2096,19 @@ function renderRace(rid) {
 // ---------- 出走馬の表: 列の見出しで並べ替え・枠の色 ----------
 // [見出し, 並べ替えの値, 最初に押したときの向き(1 = 小さい順、-1 = 大きい順), th の class, title]
 const STYLE_ORDER = { "逃": 1, "先行": 2, "差": 3, "追込": 4, "自在": 5, "不明": 6 };
+function horseResultRank(rid, r) {
+  const result = (state.results.get(rid) || []).find(x => String(+x["馬番"]) === String(+r.umaban));
+  const rank = num(result?.["着順"]);
+  return rank != null && rank > 0 ? rank : null;
+}
+function hasHorseResults(rid) {
+  return (state.results.get(rid) || []).some(r => { const rank = num(r["着順"]); return rank != null && rank > 0; });
+}
+function horseSortState(rid) {
+  const visible = hasHorseResults(rid);
+  if (state.horseSort && state.horseSort.resultsVisible !== undefined && state.horseSort.resultsVisible !== visible) state.horseSort = null;
+  return state.horseSort || { i: 0, dir: 1 };
+}
 // V6(11/23・11/28 ユーザーの指示「1(ふだんに置き換える)にして」): 馬場傾向を抜いた予想。出走馬の下に、✓のときだけ今の予想と並べて出す
 function nobiasOn() { try { return localStorage.getItem("keiba-viewer:nobias") === "1"; } catch (e) { return !!state.nobiasOn; } }
 function nobiasCard(rid, rows) {
@@ -2108,6 +2157,7 @@ function horseCols(rid) {
     ["複勝<br>オッズ", r => num(r["複勝オッズ_下限"]), 1, "n", "下限で並べる"],
     ["複勝<br>期待値", r => ratio(num(r["複勝オッズ_下限"]), num(r["妥当オッズ_複勝"])), -1, "n", ""],
     ["1〜5着", r => upTo(r, 3), -1, "", "3着以内の確率で並べる"],
+    ...(hasHorseResults(rid) ? [["結果<br>着順", r => horseResultRank(rid, r), 1, "n", "実際の着順。取消・中止など着順のない馬は末尾"]] : []),
     ["予想<br>着順", r => num(r["予想着順"]), 1, "n", ""],
     // 着順の見込み(2026-11-22 ユーザーの指示「予想着順列の右に列を追加して出したい」): 平均の勝率から作った着順の分布の真ん中の半分
     ["着順の<br>見込み", r => -(num(r["平均_勝率"]) ?? 0), 1, "n", "平均の勝率から作った着順の分布の、真ん中の半分(25%〜75%)。実際の着順が半々でこの範囲に入る見込み。勝率の高い順に並べる"],
@@ -2222,13 +2272,13 @@ function jockeyOf(rid, r) {
   return x?.["騎手"] || "";
 }
 function horseHead(rid) {
-  const cur = state.horseSort || { i: 0, dir: 1 };
+  const cur = horseSortState(rid);
   return horseCols(rid).map(([label, , , cls, tip], i) =>
     `<th class="${cls} sortable${cur.i === i ? " sorted" : ""}" data-sort="${i}" title="${esc((tip ? tip + "。" : "") + "押すと並べ替え(もう一度で逆順)")}">` +
     `${label}${cur.i === i ? `<span class="sortmark">${cur.dir === 1 ? "▲" : "▼"}</span>` : ""}</th>`).join("");
 }
 function sortHorses(rid, rows) {
-  const cur = state.horseSort || { i: 0, dir: 1 };
+  const cur = horseSortState(rid);
   const f = horseCols(rid)[cur.i][1];
   return [...rows].sort((a, b) => {
     const x = f(a), y = f(b);
@@ -2240,8 +2290,8 @@ function sortHorses(rid, rows) {
 }
 function setupHorseSort(root, rid) {
   root.querySelectorAll("th.sortable").forEach(th => th.onclick = () => {
-    const i = +th.dataset.sort, cur = state.horseSort || { i: 0, dir: 1 };
-    state.horseSort = cur.i === i ? { i, dir: -cur.dir } : { i, dir: horseCols(rid)[i][2] };
+    const i = +th.dataset.sort, cur = horseSortState(rid);
+    state.horseSort = { i, dir: cur.i === i ? -cur.dir : horseCols(rid)[i][2], resultsVisible: hasHorseResults(rid) };
     renderRace(rid);
   });
 }
@@ -2776,6 +2826,21 @@ function harville(raceRows) {
   }
   return out;
 }
+function planTickets(parts, rows) {
+  const out = [];
+  const places = placeCount(rows);
+  const scratched = new Set(rows.filter(r => num(r["オッズで取消"]) === 1).map(r => String(r.umaban)));
+  for (const x of parts) {
+    if (x["券種"] === "複勝" && !places) continue;
+    const odds = (x["買い目のオッズ"] || "").split(" / ");
+    (x["買い目"] || "").split(" / ").forEach((ticket, i) => {
+      if (!/^\d+(?:[-→]\d+)*$/.test(ticket)) return;
+      const t = ticket.split(/[-→]/);
+      if (!t.some(u => scratched.has(u))) out.push({ kind: x["券種"], t, csvOdds: num(odds[i]) });
+    });
+  }
+  return out;
+}
 function hits(kind, t, [a, b, c], places) {
   // 着順 a-b-c(3着まで)で、買い目 t(馬番の配列)が当たるか
   const top2 = [a, b], top3 = [a, b, c];
@@ -2877,7 +2942,7 @@ function renderPlan(rid) {
     FUND_MODE_OVERRIDE = psel;
     const opts = fundOptions(rid);
     const amount = budget ?? (BUDGET_TIERS.find(([, n]) => n === tab)?.[0] ?? 500);
-    autoOpt = opts.length ? fundChoose(opts, Number.isFinite(amount) ? amount : 100000) : null;
+    autoOpt = opts.length ? fundChoose(opts, Number.isFinite(amount) ? amount : 100000, budget ? mode : "均等") : null;
     FUND_MODE_OVERRIDE = null;
     if (autoOpt) parts = autoOpt.parts;
   }
@@ -2886,12 +2951,7 @@ function renderPlan(rid) {
   const tosu = activeRows(raceRows).length, places = placeCount(raceRows);
   if (!probabilityReady(raceRows) || places == null) return `<div class="card">予想値・補正係数または発売条件が不一致のため計算できません</div>`;
   // 買い目を全部の買い方から集める(券種・組・CSV のオッズ)
-  const tickets = [];
-  for (const x of parts) {
-    const odds = (x["買い目のオッズ"] || "").split(" / ");
-    (x["買い目"] || "").split(" / ").filter(t => /\d/.test(t)).forEach((t, i) =>
-      tickets.push({ kind: x["券種"], t: t.split(/[-→]/), csvOdds: num(odds[i]) }));
-  }
+  const tickets = planTickets(parts, raceRows);
   for (let i = tickets.length - 1; i >= 0; i--) if (!ticketEligible(raceRows, tickets[i])) tickets.splice(i, 1);
   const kinds = [...new Set(parts.map(x => x["券種"]))];
   const roi = num(r?.["過去の回収率"]), honest = num(r?.["確かめの回収率"]);
@@ -2963,13 +3023,13 @@ function renderPlan(rid) {
   tickets.forEach((x, i) => {
     const o = oddsOf(x), p = probs[i], lower = x.kind === "複勝" || x.kind === "ワイド";
     const backI = amt[i] && o ? `${Math.round(amt[i] * o).toLocaleString()}円` + (lower ? "〜" : "") : `<span class="dim">-</span>`;
-    const hp = hitPayout(rid, x.kind, x.t);
+    const s = ticketSettlement(rid, x.kind, x.t, amt[i]), hp = s.status === "的中" ? s.per100 : null;
     h += `<tr class="${amt[i] ? "" : "dim"}${hp != null ? " hit" : ""}"${hp != null ? ` title="的中(100円あたり ${hp.toLocaleString()}円)"` : ""}><td><input type="checkbox" class="planPick" data-i="${i}"></td>${many ? `<td>${esc(x.kind)}</td>` : ""}<td><b>${esc(x.t.join(x.kind === "馬単" || x.kind === "3連単" ? "→" : "-"))}</b></td>` +
       `<td class="n">${pct(p)}</td><td class="n">${p > 0 ? fix(1 / p) + gapMark(o, 1 / p, x.kind + (lower ? "(下限)" : "")) : ""}</td>` +
       `<td class="n">${o ? fix(o) + (lower ? "〜" : "") : `<span class="dim">オッズなし</span>`}</td><td class="n">${o && p ? evCell(o, 1 / p) : ""}</td>` +
       `<td class="n">${amt[i] ? amt[i].toLocaleString() + "円" : "買わない"}</td><td class="n">${backI}</td>` +
       // 当たり・はずれ(2026-11-21 ユーザーの指示)
-      `<td class="n">${!state.pays.has(rid) ? `<span class="dim">結果待ち</span>` : hp != null ? `<b class="hi">的中</b>${amt[i] ? ` ${Math.round(hp * amt[i] / 100).toLocaleString()}円` : ""}` : `<span class="dim">はずれ</span>`}</td></tr>`;
+      `<td class="n">${amt[i] ? esc(settlementText(s)) : "買わない"}</td></tr>`;
   });
   h += `</table></div><div class="calc" style="margin-top:8px"><button id="planSendAll">↓ 全部を買い目候補に送る</button>` +
     `<button id="planSendPick">↓ 選んだものを買い目候補に送る</button>` +
@@ -3020,10 +3080,11 @@ function renderCalc(rid) {
   if (c.box) c.rows = [0, 1, 2].map(() => [...c.rows[0]]);
   const horses = [...valid].sort((a, b) => a - b);
   const cols = c.rows.slice(0, n).map(r => horses.filter(u => r.includes(u)));
-  const tickets = cols.every(x => x.length) ? expandTickets(c.kind, cols) : [];
+  const places = placeCount(raceRows);
+  const tickets = (c.kind !== "複勝" || places > 0) && cols.every(x => x.length) ? expandTickets(c.kind, cols) : [];
   const unit = roundYen(c.unit);
   const odds = state.odds.get(rid);
-  const tri = harville(raceRows), places = placeCount(raceRows);
+  const tri = harville(raceRows);
   const lower = c.kind === "複勝" || c.kind === "ワイド";
   let h = `<div class="card"><h3>買い目を入れて計算(フォーメーション)</h3>` +
     `<div class="calc">` +
@@ -3072,18 +3133,21 @@ function renderCalc(rid) {
     }).sort(tSortCmp(state.calcSort?.[rid]) || ((x, y) => y.p - x.p));
     const anyP = tri.reduce((s, x) => s + (tickets.some(t => hits(c.kind, t, x, places)) ? x[3] : 0), 0);
     const sep = CALC_KINDS[c.kind][1] && n > 1 ? "→" : "-";
+    const actual = calcTicketResults(rid, c.kind, prev);
     h += `<div class="kpis" style="margin:6px 0 8px">` +
       kpi(`${c.kind} ${tickets.length}点・${prev.reduce((s, r) => s + r.a, 0).toLocaleString()}円`, `1点 ${unit.toLocaleString()}円${prev.some(r => r.a !== unit) ? "(金額を変えた買い目あり)" : ""}`) +
       kpi(pct(anyP), "どれか当たる確率(予想の上で)") +
       kpi(pc ? `${Math.round(pb).toLocaleString()}円` : "-", "払戻の期待値") +
-      kpi(pc ? `<span class="${pb / pc >= 1 ? "hi" : ""}">${fix(pb / pc * 100)}%</span>` : "-", "回収率の期待値(予想の上で)") + `</div>` +
+      kpi(pc ? `<span class="${pb / pc >= 1 ? "hi" : ""}">${fix(pb / pc * 100)}%</span>` : "-", "回収率の期待値(予想の上で)") +
+      (actual ? kpi(`${Math.round(actual.back).toLocaleString()}円`, "実際の払戻") + kpi(actual.cost ? `${fix(actual.back / actual.cost * 100)}%` : "-", "実際の回収率") : "") + `</div>` +
       `<div class="scroll" style="max-height:320px;overflow-y:auto"><table><tr><th><input type="checkbox" class="prevAll" title="全部選ぶ"></th>${tSortHead("t", "買い目", state.calcSort?.[rid], "psort", "")}${tSortHead("p", "確率", state.calcSort?.[rid], "psort")}<th class="n">妥当オッズ</th>` +
-      `${tSortHead("o", "オッズ" + (lower ? "(下限)" : ""), state.calcSort?.[rid], "psort")}${tSortHead("ev", "期待値", state.calcSort?.[rid], "psort")}<th class="n">金額</th><th class="n">当たったときの払戻</th></tr>` +
-      prev.map(r => `<tr><td><input type="checkbox" class="prevPick" data-k="${esc(r.t.join("-"))}"></td><td><b>${esc(r.t.join(sep))}</b></td><td class="n">${pct(r.p, 2)}</td><td class="n">${r.p > 0 ? fix(1 / r.p) : ""}</td>` +
+      `${tSortHead("o", "オッズ" + (lower ? "(下限)" : ""), state.calcSort?.[rid], "psort")}${tSortHead("ev", "期待値", state.calcSort?.[rid], "psort")}<th class="n">金額</th><th class="n">当たったときの払戻</th>${actual ? '<th class="n">結果</th>' : ''}</tr>` +
+      prev.map((r, i) => `<tr><td><input type="checkbox" class="prevPick" data-k="${esc(r.t.join("-"))}"></td><td><b>${esc(r.t.join(sep))}</b></td><td class="n">${pct(r.p, 2)}</td><td class="n">${r.p > 0 ? fix(1 / r.p) : ""}</td>` +
         `<td class="n">${r.o ? fix(r.o) : `<span class="dim">オッズなし</span>`}</td><td class="n">${r.o && r.p ? evCell(r.o, 1 / r.p) : ""}</td>` +
         `<td class="n"><input class="odds calcAmt" data-k="${esc(r.t.join("-"))}" type="number" min="0" step="100" value="${r.a}" style="width:90px" title="この買い目の金額(100円単位。0円にすると買い目候補に移さない)"> 円</td>` +
-        `<td class="n">${r.o && r.a ? Math.round(r.a * r.o).toLocaleString() + "円" + (lower ? "〜" : "") : "-"}</td></tr>`).join("") +
-      `</table></div>`;
+        `<td class="n">${r.o && r.a ? Math.round(r.a * r.o).toLocaleString() + "円" + (lower ? "〜" : "") : "-"}</td>` +
+        (actual ? `<td class="n">${!r.a ? '<span class="dim">買わない</span>' : esc(settlementText(actual.rows[i]))}</td>` : "") + `</tr>`).join("") +
+      `</table></div>` + (actual ? `<div class="note">結果は払戻CSVに基づく。精算区分付きCSVでは返還・特払を区別する。旧CSVでは返還額は不明。</div>` : "");
   }
   h += `<div class="calc" style="margin-top:8px">` +
     `<button id="calcAdd" ${tickets.length ? "" : "disabled"}>↓ 全部を買い目候補に移す</button>` +
@@ -3328,7 +3392,8 @@ function renderBand(target = document.getElementById("bandBody")) {
   if (!state.band || !target) return;
   const rows = state.band;
   const cols = Object.keys(rows[0]);
-  const ms = [...new Set(rows.map(r => r["モデル"]))];
+  const names = [...new Set(rows.map(r => r["モデル"]))];
+  const ms = names.includes("総合") ? ["総合", ...names.filter(m => m !== "総合")] : names;
   const tab = ms.includes(state.bandTab) ? state.bandTab : ms[0];
   const list = rows.filter(r => r["モデル"] === tab);
   let h = `<div class="card"><h2>自信の区分ごとの回収率</h2><div class="muted">検証期間(2019〜2023年)の予想を12区分に分け、予想順位どおりに各1点買ったときの回収率(かっこ内は的中率)。</div></div>` +
@@ -3345,6 +3410,7 @@ function renderBand(target = document.getElementById("bandBody")) {
     h += `<td class="n">${esc(r["レース数"])}</td></tr>`;
   }
   h += `</table></div><div class="note">緑は回収率 100% 以上。</div></div>`;
+  if (tab === "総合") h += '<div class="note">総合は各モデルの勝率を平均・補正し、その順位で各券種を1点ずつ購入した成績です。</div>';
   h += strengthCards(tab);
   target.innerHTML = h;
   target.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { state.bandTab = b.dataset.m; renderBand(target); });
@@ -3457,6 +3523,7 @@ function renderDayPage(date) {
     };
     const dItems = BP_ITEMS.map(([n, color]) => ({ name: n, color, inner: cellOf(n + "の内外"), front: cellOf(n + "の前後") })).filter(x => x.inner || x.front);
     const dNorm = { inner: biasNorm(dItems.find(x => x.inner)?.inner.guide || ""), front: biasNorm(dItems.find(x => x.front)?.front.guide || "") };
+    const historyTrail = blockTrail(date, bj, s);
     const items = dItems.length ? biasPanel(dItems, dNorm, act?.done && (act.inner != null || act.front != null) ? { inner: act.inner, front: act.front, name: final ? "この日の結果" : "この日の結果(途中)" } : null, stateBiasPts(rs[0]), "馬場傾向マップ",
       blockTrail(date, bj, s)) : "";
     // 実際の馬場傾向(結果)。場の最終レースまで結果がそろうまでは「確定前」(途中の値は薄く出す)
@@ -3474,8 +3541,13 @@ function renderDayPage(date) {
     const cAvg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
     const clockItem = !cp.length ? "" : `<div class="pace"><div class="pl">時計(勝ちタイム)</div><div><b>${pctFmt(cAvg(cp))}</b> <span class="chip ${cAvg(cp) >= CLOCK_FLAT ? "warn" : cAvg(cp) <= -CLOCK_FLAT ? "up" : "gray"}">${esc(clockWord(cAvg(cp)))}</span>` +
       (ca.length ? ` <span class="muted">結果 ${pctFmt(cAvg(ca))}(${esc(clockWord(cAvg(ca)))}・${ca.length}レース)</span>` : "") +
-      clockGraph([Math.min(...cp), Math.max(...cp)], cAvg(ca)) +
-      `<div class="note" style="margin:0">勝ちタイムの予想の、基準(同じ競馬場・芝ダ・距離・馬場状態の過去3年の平均)との差の平均。帯はレースごとの幅。プラスは時計がかかる</div></div></div>`;
+      clockGraph([Math.min(...cp), Math.max(...cp)], cAvg(ca), [
+        ...cks.map((c, i) => c.pred == null ? null : { v: c.pred, label: `${+rs[i].slice(14, 16)}R の予想` }).filter(Boolean),
+        ...cks.map((c, i) => c.act == null ? null : { v: c.act, label: `${+rs[i].slice(14, 16)}R の結果`, actual: true }).filter(Boolean),
+        { v: cAvg(cp), label: "予想の平均", mean: true }
+      ]) +
+      `<div class="note" style="margin:0">勝ちタイムと基準(同じ競馬場・芝ダ・距離・馬場状態の過去3年の平均)との差。青い小点は各レースの予想、黄色い小点は各レースの結果、白縁の青い点は予想の平均、黄色い◆は結果の平均。プラスは時計がかかる</div></div></div>`;
+    const measurementRow = rs.map(rid => state.races.get(rid)?.[0]).find(r => r && ["含水率_ゴール前", "含水率_4角", "クッション値"].some(k => num(r[k]) != null)) || r0;
     return `<div class="day-bias"><h4 style="margin:4px 0">${esc(s)}<span class="muted" style="font-weight:400">(${rs.length}レース: ${rs.map(rid => +rid.slice(14, 16) + "R").join("・")})</span></h4>` +
       babaCompare(rs[0]) + res + clockItem + clockCompare(rs[0]) + (items ? items + biasEvidence(state.races.get(rs[0])?.[0], state.info.get(rs[0]), blockTrail(date, bj, s)) : `<span class="muted">馬場傾向の列がありません</span>`) + `</div>`;
   }).join("");
@@ -3501,7 +3573,10 @@ function renderDayPage(date) {
   const skRank = prioRank(fundPlan(date, { ...fundOf(date), budget: fundOf(date).budget || 5000, picks: {}, past: true, offJyo: [], diffOnly: skDiff }));
   const skKeep = new Set(skRank.slice(0, prioCount(skSel, skRank.length)).map(x => x.rid));
   const skPos = new Map(skRank.map((x, i) => [x.rid, i + 1]));
-  for (const j of judged) if (j[1] && !j[1].skip && skDiff && favSame(j[0]) === true) j[1] = { ...j[1], skip: true, outFav: true };
+  for (const j of judged) if (j[1] && !j[1].skip && skDiff) {
+    const same = favSame(j[0]);
+    if (same !== false) j[1] = { ...j[1], skip: true, outFav: diffReason(same) };
+  }
   for (const j of judged) if (j[1] && !j[1].skip && skPos.has(j[0]) && !skKeep.has(j[0])) j[1] = { ...j[1], skip: true, outRank: skPos.get(j[0]) };
   const skips = judged.filter(([, x]) => x?.skip), unknown = judged.filter(([, x]) => !x);
   const fromCsv = judged.some(([, x]) => x?.src === "csv");
@@ -3519,7 +3594,7 @@ function renderDayPage(date) {
       const r0 = state.races.get(rid)[0], inf = state.info.get(rid) || {}, c = confLevel(state.races.get(rid));
       h += `<tr><td>${raceLink(rid)}</td><td>${hhmm(r0.hasso_time)}</td><td>${esc((inf["芝ダ"] || "") + (inf["距離"] || ""))}</td><td>${esc(inf["レース名"] || "")}</td>` +
         `<td class="n" title="10段階で ${c?.lv ?? "-"}">${c?.score ?? "-"}</td><td class="n">${esc(r0["混戦の段階"] || "-")}</td>` +
-        (x.outFav ? `<td colspan="${fromCsv ? 1 : 3}">${DIFF_WHY}</td>` : x.outRank ? `<td colspan="${fromCsv ? 1 : 3}">優先順位の外(この日の ${x.outRank}位)</td>` : fromCsv ? `<td>${esc(x.why || "")}</td>` : `<td>${esc(x.how || "")}${x.pending ? ` <span class="chip gray" title="推奨買い目がまだ無いので、同じ自信・混戦の組の ${esc(raceName(x.borrowed))} の値">仮</span>` : ""}</td>` +
+        (x.outFav ? `<td colspan="${fromCsv ? 1 : 3}">${esc(x.outFav)}</td>` : x.outRank ? `<td colspan="${fromCsv ? 1 : 3}">優先順位の外(この日の ${x.outRank}位)</td>` : fromCsv ? `<td>${esc(x.why || "")}</td>` : `<td>${esc(x.how || "")}${x.pending ? ` <span class="chip gray" title="推奨買い目がまだ無いので、同じ自信・混戦の組の ${esc(raceName(x.borrowed))} の値">仮</span>` : ""}</td>` +
           `<td class="n">${x.past ?? "-"}%</td><td class="n"><span class="down">${x.honest}%</span></td>`) + `</tr>`;
     }
     h += `</table></div>`;
@@ -3540,12 +3615,12 @@ function renderDayPage(date) {
   const rows = bought.map((x, i) => {
     const excluded = ticketExclusion(state.races.get(x.rid), x);
     const { p, o } = ticketValue(x.rid, x.kind, x.t, tc);
-    const settled = !excluded && state.pays.has(x.rid), hp = settled ? hitPayout(x.rid, x.kind, x.t) : null;
-    const back = settled ? (hp || 0) * x.amount / 100 : null;
+    const s = ticketSettlement(x.rid, x.kind, x.t, x.amount), settled = !excluded && s.back != null;
+    const back = settled ? s.back : null;
     if (!excluded) cost += x.amount; if (!excluded && x.amount > 0) allRaces.add(x.rid);
     if (p != null && o) { evBack += p * o * x.amount; evCost += x.amount; }
     if (settled && x.amount > 0) { setCost += x.amount; setBack += back; setRaces.add(x.rid); }
-    return { ...x, i, p, o, settled, back, excluded };
+    return { ...x, i, p, o, settled, back, excluded, settlement: s };
   }).sort((a, b) => a.rid.localeCompare(b.rid) || a.i - b.i);
   h += `<div class="card day-fold" data-sec="bought"><h3>購入した馬券</h3>`;
   // 買い目編集モード(11/28 ユーザーの指示): ✓のときだけ金額の変更・×で消すができる
@@ -3592,11 +3667,11 @@ function renderDayPage(date) {
       const rb = raceBack.get(r.rid);
       const cRsum = first(k, kRace) ? `<td class="n bform" rowspan="${span(k, kRace)}"><b>${(raceSum.get(r.rid) || 0).toLocaleString()}円</b>${rb != null ? `<div class="${rb ? "hi" : "dim"}">払戻 ${Math.round(rb).toLocaleString()}円</div>` : ""}</td>` : "";
       const cJyo = first(k, kJyo) ? `<td class="n bform" rowspan="${span(k, kJyo)}">${(jyoSum.get(jyoOf(r.rid)) || 0).toLocaleString()}円<div class="dim">${esc(JYO[r.rid.slice(8, 10)] || "")}</div></td>` : "";
-      h += `<tr class="${r.amount ? "" : "dim"}${r.settled && r.back ? " hit" : ""}">${cRace}${cForm}<td>${esc(r.kind)}</td><td><b>${esc(r.t.join(sep))}</b></td>` +
+      h += `<tr class="${r.amount ? "" : "dim"}${!r.excluded && r.settlement.status === "的中" ? " hit" : ""}">${cRace}${cForm}<td>${esc(r.kind)}</td><td><b>${esc(r.t.join(sep))}</b></td>` +
         (state.boughtEdit ? `<td class="n"><input class="odds boughtAmt" data-i="${r.i}" type="number" min="0" step="100" value="${r.amount}" style="width:90px"> 円</td>` : `<td class="n">${(r.amount || 0).toLocaleString()}円</td>`) + `<td class="n">${r.p != null ? pct(r.p, 2) : "-"}</td>` +
         `<td class="n">${r.o ? fix(r.o) + (lower ? "〜" : "") : `<span class="dim">オッズなし</span>`}</td><td class="n">${r.o && r.p ? evCell(r.o, 1 / r.p) : ""}</td>` +
         `<td class="n">${r.o && r.p != null ? Math.round(r.p * r.o * r.amount).toLocaleString() + "円" : "-"}</td>` +
-        `<td class="n">${r.excluded ? `<span class="dim">${esc(r.excluded)}</span>` : !r.amount ? `<span class="dim">買わない</span>` : !r.settled ? `<span class="dim">結果待ち</span>` : r.back ? `<b class="hi">${Math.round(r.back).toLocaleString()}円</b>` : `<span class="dim">はずれ</span>`}</td>` + cRsum + cJyo +
+        `<td class="n">${r.excluded ? `<span class="dim">${esc(r.excluded)}</span>` : !r.amount ? `<span class="dim">買わない</span>` : esc(settlementText(r.settlement))}</td>` + cRsum + cJyo +
         `<td>${state.boughtEdit ? `<button class="boughtDel" data-i="${r.i}" title="この馬券を一覧から消す">×</button>` : ""}</td></tr>`;
     });
     h += `</table></div>` + (state.boughtEdit ? `<div class="calc" style="margin-top:8px"><button id="boughtClear">この日の購入した馬券を全部消す</button></div>` : "");
@@ -3844,7 +3919,7 @@ function biasPanel(items, norm, act, extra = [], title = "馬場傾向マップ"
       g += `<rect x="${x(fi.lo) - 4}" y="${y(ii.lo) - 4}" width="${x(fi.hi) - x(fi.lo) + 8}" height="${y(ii.hi) - y(ii.lo) + 8}" rx="5" fill="${it.color}" fill-opacity=".25" stroke="${it.color}"><title>${esc(lab)}(レースで違う)</title></rect>`;
     g += `<circle cx="${x(fi.v)}" cy="${y(ii.v)}" r="${it.r || 6}" fill="${it.color}" fill-opacity="${it.op ?? 1}" stroke="var(--panel)" stroke-width="1.5"><title>${esc(lab)}</title></circle>`;
   }
-  if (act && act.inner != null && act.front != null) labels.push([x(act.front), y(act.inner), "結果", "#d4a800"]);
+  if (act && act.inner != null && act.front != null) labels.push([x(act.front), y(act.inner), act.name || "結果", "#d4a800"]);
   // この開催の日ごとの実績を線でつなぐ(✓のときだけ。初期は出さない)
   const showTrail = trail.length && bpTrailOn();
   if (showTrail) {
@@ -3916,7 +3991,7 @@ function biasPanel(items, norm, act, extra = [], title = "馬場傾向マップ"
 }
 // 馬場傾向・時計の横棒グラフ(11/23 ユーザーの指示「数値だとわかりづらいので横のグラフで」「答え合わせを点で重ねて」)。
 // pred: 予想(値か [下, 上] の幅。青の点・帯)、norm: ふだん(灰色の縦線)、act: 結果(黄色の◆)。値は min〜max に収める
-function biasGraph({ pred, norm, act, min = -0.3, max = 0.3, left = "内", right = "外", fmt = v => `${v >= 0 ? "+" : ""}${v.toFixed(3)}`, ticks = [-0.2, -0.1, 0, 0.1, 0.2] }) {
+function biasGraph({ pred, norm, act, points = [], min = -0.3, max = 0.3, left = "内", right = "外", fmt = v => `${v >= 0 ? "+" : ""}${v.toFixed(3)}`, ticks = [-0.2, -0.1, 0, 0.1, 0.2] }) {
   const x = v => Math.max(0, Math.min(100, (v - min) / (max - min) * 100));
   let h = `<div class="bg-wrap"><span class="bg-l">← ${esc(left)}</span><div class="viz-track"><div class="bg-axis"></div>` +
     ticks.map(t => `<div class="viz-grid" style="left:${x(t)}%;${t === 0 ? "opacity:.9" : ""}"></div>`).join("");
@@ -3924,6 +3999,7 @@ function biasGraph({ pred, norm, act, min = -0.3, max = 0.3, left = "内", right
   const lo = Array.isArray(pred) ? pred[0] : pred, hi = Array.isArray(pred) ? pred[1] : pred;
   if (lo != null) h += hi - lo > 1e-9 ? `<div class="viz-b" style="left:${x(lo)}%;width:${Math.max(1, x(hi) - x(lo))}%" title="予想 ${fmt(lo)}〜${fmt(hi)}"></div>`
     : `<div class="viz-dot" style="left:${x(lo)}%" title="予想 ${fmt(lo)}"></div>`;
+  for (const p of points) if (p.v != null) h += `<div class="viz-dot" style="left:${x(p.v)}%;${p.mean ? "border:2px solid white;z-index:3" : p.actual ? "width:6px;height:6px;margin-left:-3px;top:10px;background:#f5c400;z-index:2" : "width:6px;height:6px;margin-left:-3px;top:2px;z-index:2"}" title="${esc(p.label)} ${fmt(p.v)}"></div>`;
   if (act != null) h += `<div class="viz-res" style="left:${x(act)}%" title="結果 ${fmt(act)}"></div>`;
   return h + `</div><span class="bg-r">${esc(right)} →</span>` +
     `<div class="bg-ticks">${ticks.map(t => `<span class="viz-tick" style="left:${x(t)}%">${fmt(t).replace(/\.?0+$/, "") || "0"}</span>`).join("")}</div></div>`;
@@ -3939,8 +4015,8 @@ function clockPct(rid) {
 const CLOCK_FLAT = 0.4;   // 基準との差(%)がこれ未満なら「ふつう」
 function clockWord(p) { return p == null ? "" : p <= -CLOCK_FLAT * 2 ? "高速(時計が速い)" : p <= -CLOCK_FLAT ? "やや速い" : p >= CLOCK_FLAT * 2 ? "時計がかかる" : p >= CLOCK_FLAT ? "やや時計がかかる" : "ふつう"; }
 const pctFmt = v => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
-function clockGraph(pred, act) {
-  return biasGraph({ pred, act, norm: 0, min: -3, max: 3, left: "速い", right: "かかる", fmt: pctFmt, ticks: [-2, -1, 0, 1, 2] });
+function clockGraph(pred, act, points = []) {
+  return biasGraph({ pred, act, points, norm: 0, min: -3, max: 3, left: "速い", right: "かかる", fmt: pctFmt, ticks: [-2, -1, 0, 1, 2] });
 }
 function biasNorm(guide) {
   // 目安の文言の「芝のふだん -0.01」の値(無い古い CSV は 0 = 全馬の平均と同じ)
@@ -4030,7 +4106,8 @@ let FUND_MODE_OVERRIDE = null;   // 「もし推奨馬券を〜」の計算の�
 const FUND_MODES = [["roi", "回収率重視", "配分額の区分の推奨買い目「おすすめ」を買う"],
   ["hit2", "的中重視(ワイド抜き)", "配分額の区分の券種別の候補のうち、馬連・馬単・3連複・枠連 で点数が収まり過去の的中率が一番高い買い方を買う(無ければおすすめ)"],
   ["wide", "ワイド", "配分額の区分の券種別のワイドを買う(無ければおすすめ)"],
-  ["hit", "超的中重視", "配分額の区分の候補(おすすめ・組み合わせ・券種別)のうち、点数が収まり過去の的中率が一番高い買い方を買う(複勝・ワイドが多くなる)"]];
+  ["hit", "超的中重視", "配分額の区分の候補(おすすめ・組み合わせ・券種別)のうち、点数が収まり過去の的中率が一番高い買い方を買う(複勝・ワイドが多くなる)"],
+  ["joint", "1点以上の的中確率（試用）", "既存の買い方を、100円単位の配分後にこのレースで少なくとも1点当たる推定確率で選ぶ。予想や買い目が未着なら過去的中率で仮選択"]];
 // ワイドは「ワイド」で切り出し、「的中重視」はワイド抜きにした(2026-11-21 ユーザーの指示「ワイドはワイドで切り出して、ワイド抜きのボタンも」)
 const MODE_KINDS = { hit2: new Set(["馬連", "馬単", "3連複", "枠連"]), wide: new Set(["ワイド"]) };
 const modeOk = m => FUND_MODES.some(([k]) => k === m) ? m : "roi";
@@ -4055,20 +4132,30 @@ function prioRank(P0) {
   return cand.sort((a, b) => b.score - a.score);
 }
 // 「1位≠1番人気だけ」(2026-11-22 ユーザーの指示、docs/model-todo.md P2): モデルの1位(平均の勝率が一番高い馬)が単勝の1番人気と同じレースは買わない。
-// 1番人気は予想 CSV の今の単勝オッズ(発走20分前からは1分ごと、発走後は確定)。同じオッズの1番人気が2頭以上なら、そのどれかなら「同じ」。オッズが無ければ判定しない(絞らない)
+// 一つの速報発表で全頭を比較する。予想1位が同率1番人気に含まれるときも「一致」。
 function favSame(rid) {
-  const rows = state.races.get(rid);
-  if (!rows?.length) return null;
-  // 単勝オッズは 予想 CSV → オッズ CSV の単勝 → 結果の単勝オッズ(確定) の順で使う
-  const res = new Map((state.results.get(rid) || []).map(x => [String(+x["馬番"]), num(x["単勝オッズ"])]));
-  const oddsOf = r => getOdds(rid, r.umaban, r) ?? state.odds.get(rid)?.get(ticketKey("単勝", [String(+r.umaban)])) ?? res.get(String(+r.umaban)) ?? null;
-  const xs = rows.map(r => ({ p: num(r["平均_勝率"]), o: oddsOf(r) }));
-  const ps = xs.filter(x => x.p != null), os = xs.filter(x => x.o != null && x.o > 0);
-  if (!ps.length || os.length < 2) return null;
-  const top = ps.reduce((a, b) => b.p > a.p ? b : a), mo = Math.min(...os.map(x => x.o));
-  return top.o != null && top.o === mo;
+  const all = state.races.get(rid) || [];
+  if (all.some(r => num(r["平均_順位"]) === 1 && num(r["オッズで取消"]) === 1)) return null;
+  const rows = activeRows(all);
+  if (rows.length < 2) return null;
+  let top = rows.findIndex(r => num(r["平均_順位"]) === 1);
+  if (top < 0) {
+    const ps = rows.map(r => num(r["平均_勝率"]));
+    if (ps.some(p => !Number.isFinite(p))) return null;
+    top = ps.indexOf(Math.max(...ps));
+  }
+  const stamp = rows[0]["オッズの時刻"];
+  const live = s => /\d{1,2}:\d{2}/.test(s || "") && !String(s).includes("確定");
+  let odds = rows.map(r => num(r["単勝オッズ"]));
+  if (!live(stamp) || !rows.every(r => r["オッズの時刻"] === stamp) || !odds.every(x => Number.isFinite(x) && x > 0)) {
+    if (!live(state.oddsKind.get(rid))) return null;
+    odds = rows.map(r => state.odds.get(rid)?.get(ticketKey("単勝", [String(+r.umaban)])));
+  }
+  return odds.every(x => Number.isFinite(x) && x > 0) ? odds[top] === Math.min(...odds) : null;
 }
-const DIFF_WHY = "モデルの1位が1番人気と同じ(「1位≠1番人気だけ」で外した)";
+function diffReason(same) {
+  return same ? "モデルの1位が1番人気と同じ" : "全頭分の速報単勝オッズがそろわず人気を判定できない";
+}
 function diffOn(k) {
   try { return localStorage.getItem("keiba-viewer:" + k) === "1"; } catch (e) { return !!state[k]; }
 }
@@ -4097,8 +4184,10 @@ function fundOptions(rid) {
   }).filter(x => x["点数"] > 0);
   const kindOf = x => x["種類"] || "おすすめ";
   const hitMode = fundMode() !== "roi";
-  const make = (tier, name, label, parts) => ({ tier, name, label, how: parts.map(x => x["買い方"]).join(" + "),
-    n: parts.reduce((s, x) => s + (num(x["点数"]) || 0), 0), honest: num(parts[0]["確かめの回収率"]), hit: num(parts[0]["過去の的中率"]), parts });
+  const field = state.races.get(rid);
+  const make = (tier, name, label, parts) => ({ rid, tier, name, label, how: parts.map(x => x["買い方"]).join(" + "),
+    n: field ? planTickets(parts, field).length : parts.reduce((s, x) => s + (num(x["点数"]) || 0), 0),
+    honest: num(parts[0]["確かめの回収率"]), hit: num(parts[0]["過去の的中率"]), parts });
   return BUDGET_TIERS.flatMap(([, name], tier) => {
     const rows = all.filter(x => x["予算"] === name);
     const out = [];
@@ -4112,7 +4201,46 @@ function fundOptions(rid) {
     return out;
   });
 }
-function fundChoose(opts, amount) {
+// 同じ日の判定・再配分で馬券ごとの該当着順を再利用する。候補配列が不要になればキャッシュも解放される。
+const jointCache = new WeakMap();
+function chooseByJoint(opts, candidates, amount, mode) {
+  const rid = candidates[0]?.rid, rows = state.races.get(rid);
+  if (!rows?.length || candidates.some(o => o.borrowed)) return null;
+  const probs = activeRows(rows).map(r => num(r["平均_勝率"]));
+  if (!probs.every(p => Number.isFinite(p) && p >= 0 && p <= 1) || !probs.some(p => p > 0)) return null;
+  let cache = jointCache.get(opts);
+  if (!cache) {
+    cache = { tri: harville(rows), matches: new Map() };
+    jointCache.set(opts, cache);
+  }
+  const places = placeCount(rows);
+  let best = null, bestP = -1;
+  for (const opt of candidates) {
+    const ts = planTickets(opt.parts, rows);
+    if (!ts.length) continue;
+    const matches = ts.map(x => {
+      const key = ticketKey(x.kind, x.t);
+      if (!cache.matches.has(key)) {
+        const ix = [];
+        let p = 0;
+        cache.tri.forEach((y, i) => { if (hits(x.kind, x.t, y, places)) { ix.push(i); p += y[3]; } });
+        cache.matches.set(key, { ix, p });
+      }
+      return cache.matches.get(key);
+    });
+    const odds = ts.map(x => x.csvOdds);
+    const stakes = allocate(amount, matches.map(m => m.p), mode, odds);
+    const covered = new Set();
+    matches.forEach((m, i) => { if (stakes[i]) for (const j of m.ix) covered.add(j); });
+    let p = 0;
+    for (const j of covered) p += cache.tri[j][3];
+    if (p > bestP + 1e-12 || (Math.abs(p - bestP) <= 1e-12 && (opt.honest ?? -1) > (best.honest ?? -1))) {
+      best = opt; bestP = p;
+    }
+  }
+  return best;
+}
+function fundChoose(opts, amount, allocation = "均等") {
   // 配分額の区分の買い方。点数 × 100円 が配分額を超えるなら、収まる下の区分(どれも収まらなければ一番下)。
   // 回収率重視はおすすめ。的中重視は、収まる候補のうち過去の的中率が一番高いもの(同じなら確かめの回収率が高いもの)
   const byHit = xs => [...xs].sort((a, b) => (b.hit ?? -1) - (a.hit ?? -1) || (b.honest ?? -1) - (a.honest ?? -1))[0];
@@ -4128,8 +4256,8 @@ function fundChoose(opts, amount) {
     const low2 = opts.filter(x => x.tier === 0 && ok2(x));
     if (low2.length) return byHit(low2);
   }
-  const best = xs => fundMode() === "hit" ?
-    [...xs].sort((a, b) => (b.hit ?? -1) - (a.hit ?? -1) || (b.honest ?? -1) - (a.honest ?? -1))[0] :
+  const best = xs => fundMode() === "joint" ? (chooseByJoint(opts, xs, amount, allocation) || byHit(xs)) :
+    fundMode() === "hit" ? byHit(xs) :
     (xs.find(x => fundLabel(x) === "おすすめ") || xs[0]);
   const t = fundTierIndex(amount);
   for (let k = t; k >= 0; k--) {
@@ -4220,8 +4348,11 @@ function fundPlan(date, fOver = null) {
       x.autoWhy = `見込みの回収率 ${fix(x.est0)}%(${o0.name}の${fundLabel(o0)}${x.pending ? "。推奨買い目がまだ無いので、同じ自信・混戦の組の " +
         raceName(o0.borrowed) + " の値" : ""})${x.autoBuy ? "" : ` < ${FUND_RULE.skip}%`}`;
     }
-    if ((f.diffOnly ?? diffOn("diffFund")) && x.autoBuy && favSame(x.rid) === true) {
-      x.autoBuy = false; x.wait = false; x.diffOut = true; x.autoWhy = DIFF_WHY;
+    if ((f.diffOnly ?? diffOn("diffFund")) && x.autoBuy) {
+      const same = favSame(x.rid);
+      if (same !== false) {
+        x.autoBuy = false; x.wait = false; x.diffOut = true; x.autoWhy = diffReason(same);
+      }
     }
     x.pick = f.only ? f.only.has(x.rid) : x.rid in f.picks ? !!f.picks[x.rid] : x.autoBuy;
   }
@@ -4244,12 +4375,9 @@ function fundPlan(date, fOver = null) {
     if (x.pending) return;
     // 買い目(推奨買い目 CSV の並び)と、配分額を1点100円から均等に(余りは確率の高い順)
     x.tickets = [];
-    for (const part of x.opt.parts) {
-      const odds = (part["買い目のオッズ"] || "").split(" / ");
-      (part["買い目"] || "").split(" / ").filter(t => /\d/.test(t)).forEach((t, j) => {
-        const tk = t.split(/[-→]/), v = ticketValue(x.rid, part["券種"], tk, tc);
-        if (ticketEligible(state.races.get(x.rid), {kind: part["券種"], t: tk})) x.tickets.push({ kind: part["券種"], t: tk, p: v.p ?? 0, o: v.o ?? num(odds[j]) });
-      });
+    for (const ticket of planTickets(x.opt.parts, state.races.get(x.rid) || [])) {
+      const v = ticketValue(x.rid, ticket.kind, ticket.t, tc);
+      if (ticketEligible(state.races.get(x.rid), ticket)) x.tickets.push({ kind: ticket.kind, t: ticket.t, p: v.p ?? 0, o: v.o ?? ticket.csvOdds });
     }
     const ta = allocate(x.amount, x.tickets.map(y => y.p), "均等");
     x.tickets.forEach((y, j) => y.amount = ta[j]);
@@ -4321,16 +4449,10 @@ function renderDaySim(date, raceLink) {
   for (const x of P.ok) {
     if (!x.pick) { rows.push({ x, skip: true, out: rank.has(x.rid) }); continue; }
     if (!x.tickets?.length) { rows.push({ x, none: true }); continue; }
-    const settled = state.pays.has(x.rid);
-    let rc = 0, rb = 0;
-    const ts = x.tickets.filter(t => t.amount > 0).map(t => {
-      const hp = settled ? hitPayout(x.rid, t.kind, t.t) : null;
-      const b = settled ? (hp || 0) * t.amount / 100 : null;
-      rc += t.amount; if (b) rb += b;
-      return { ...t, back: b };
-    });
+    const { tickets: ts, cost: rc, back: rb, settled, hit } = fundSettlement(x.rid, x.tickets);
+    if (!rc) { rows.push({ x, none: true }); continue; }
     cost += rc;
-    if (settled) { setCost += rc; back += rb; setRaces++; if (rb > 0) hitRaces++; } else waitRaces++;
+    if (settled) { setCost += rc; back += rb; setRaces++; if (hit) hitRaces++; } else waitRaces++;
     rows.push({ x, ts, rc, rb, settled });
   }
   const sign = v => `${v >= 0 ? "+" : "−"}${Math.abs(Math.round(v)).toLocaleString()}円`;
@@ -4359,7 +4481,7 @@ function renderDaySim(date, raceLink) {
               .map(v => `<td class="n" rowspan="${r.ts.length}">${v}</td>`).join("") +
             `<td rowspan="${r.ts.length}">${esc(r.x.opt?.how || "")}<div class="dim" style="font-size:11px">${r.rc.toLocaleString()}円</div></td>`) +
           `<td>${esc(t.kind)}</td><td><b>${esc(t.t.join(sep))}</b></td><td class="n">${t.amount.toLocaleString()}円</td>` +
-          `<td class="n">${!r.settled ? `<span class="dim">結果待ち</span>` : t.back ? `<b class="hi">${Math.round(t.back).toLocaleString()}円</b>` : `<span class="dim">はずれ</span>`}</td>` +
+          `<td class="n">${esc(settlementText(t))}</td>` +
           (i ? "" : `<td class="n" rowspan="${r.ts.length}">${r.settled ? `<b class="${r.rb >= r.rc ? "hi" : ""}">${sign(r.rb - r.rc)}</b>` : `<span class="dim">${r.rc.toLocaleString()}円 結果待ち</span>`}</td>`) + `</tr>`;
       });
     }
@@ -4370,6 +4492,7 @@ function renderDaySim(date, raceLink) {
     `予算は選んだレースに、見込みの回収率が 80% を超えた分に比例して100円単位で配り(見込みの高いレースほど多い)、配分額の区分の推奨買い目(この欄の${modeName(mode)}のモード)を1点ずつ均等に買う。` +
     `資金配分案の ✔ の付け外し・予算とは別で、ここでの選択は覚えておくだけ。推奨買い目は発走55分前ごろの版なので、実際に買えたものとは違うことがある。結果は表示だけで、モデルには使わない。</div></div>`;
 }
+
 function raceName(rid) { return rid ? `${JYO[rid.slice(8, 10)] || rid.slice(8, 10)} ${+rid.slice(14, 16)}R` : ""; }
 function renderFund(date, raceLink) {
   const P = fundPlan(date), f = P.f;
@@ -4457,12 +4580,19 @@ function renderFund(date, raceLink) {
     `検証期間での確かめ(1日ずつ配ったときの回収率・最大の連敗など)は docs/fund-plan.md。過去の回収率は100%を下回るものが多く、儲かることを約束するものではない。</div></div>`;
   return h;
 }
+function fundSettlement(rid, items) {
+  const tickets = items.filter(t => t.amount > 0).map(t => ({ ...t, ...ticketSettlement(rid, t.kind, t.t, t.amount) }));
+  const settled = tickets.length > 0 && tickets.every(t => t.back != null);
+  return { tickets, settled, hit: tickets.some(t => t.status === "的中"), cost: tickets.reduce((s, t) => s + t.amount, 0),
+    back: tickets.reduce((s, t) => s + (t.back || 0), 0) };
+}
 function fundPayCell(x, tk) {
   // 払戻の列(2026-11-22 ユーザーの指示)。結果(払戻の CSV)が出たレースだけ
   if (!state.pays.has(x.rid)) return `<span class="dim">${tk.length ? "結果待ち" : "-"}</span>`;
   if (!tk.length) return `<span class="dim">-</span>`;
   const cost = tk.reduce((a, y) => a + y.amount, 0);
-  const back = tk.reduce((a, y) => a + (hitPayout(x.rid, y.kind, y.t) || 0) * y.amount / 100, 0);
+  const { back, settled } = fundSettlement(x.rid, tk);
+  if (!settled) return '<span class="dim">精算待ち</span>';
   return back ? `<b class="${back >= cost ? "hi" : ""}">${Math.round(back).toLocaleString()}円</b><div class="dim">収支 ${back - cost >= 0 ? "+" : "−"}${Math.abs(Math.round(back - cost)).toLocaleString()}円</div>` :
     `<span class="dim">はずれ</span>`;
 }

@@ -24,8 +24,16 @@
   var showWait = function (t) { if (!wbox.parentNode) document.body.appendChild(wbox); var m = wbox.querySelector("#kbbWaitMsg"); if (m && t) m.textContent = t; };
   var hideWait = function () { if (wbox.parentNode) wbox.parentNode.removeChild(wbox); };
   var ordered = function (k) { return k === "馬単" || k === "3連単"; };
+  // href="javascript:void(0)" のリンクを押すと、拡張機能の CSP でリンク先の実行が止められエラーになる(1.4.1)。
+  // 既定の動き(リンク先へ進む)だけ止めて、ページの onclick はそのまま動かす
+  function tap(el) {
+    if (el.tagName === "A" && /^\s*javascript:/i.test(el.getAttribute("href") || "")) {
+      var stop = function (e) { e.preventDefault(); };
+      el.addEventListener("click", stop, true); el.click(); el.removeEventListener("click", stop, true);
+    } else el.click();
+  }
   function clearSel() { q("td.Horse_Select input:checked").forEach(function (x) { (x.parentNode.querySelector("label") || x).click(); }); }
-  function houshiki(name) { var a = q("dl.houshiki dd a, .houshiki a").filter(function (x) { return x.textContent.trim() === name; })[0]; if (a) a.click(); return !!a; }
+  function houshiki(name) { var a = q("dl.houshiki dd a, .houshiki a").filter(function (x) { return x.textContent.trim() === name; })[0]; if (a) tap(a); return !!a; }
   function kensu() { var e = document.getElementById("kumiawase_kensu"); return e ? +e.textContent.trim() : -1; }
   // 買い目: [券種, 馬番の並び, 金額](通常)か { f: 1, kind, cols: [[馬番…], …], amt, n: 点数, names, t: [[馬番…], …] }(フォーメーション。1.4.0)
   // フォーメーションは中の金額がすべて同じときだけビューアが作る。選んだあとの点数が n と違えば、1点ずつ(通常)に切り替える
@@ -39,7 +47,7 @@
                     : kind + " " + b[1].join(ordered(kind) ? "→" : "-");
     var tb = tab(kind);
     if (!tb) { ng.push(name + "(券種が無い)"); return step(); }
-    tb.click();
+    tap(tb);
     setTimeout(function () {
       if (!houshiki(form ? "フォーメーション" : "通常") && form) {   // フォーメーションが選べなければ1点ずつ
         d.b.splice.apply(d.b, [i, 0].concat(b.t.map(function (t) { return [kind, t, amt]; }))); return step();
@@ -74,7 +82,7 @@
             clearSel();
             return setTimeout(step, 500);
           }
-          add.click(); adds++; ok += pts; yen += Math.max(1, Math.round(amt / 100)) * 100 * pts;
+          tap(add); adds++; ok += pts; yen += Math.max(1, Math.round(amt / 100)) * 100 * pts;
           if (form) okNames.push.apply(okNames, b.names); else okNames.push(name);
           setTimeout(step, 900);
         }, 600);

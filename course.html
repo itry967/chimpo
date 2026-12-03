@@ -48,6 +48,8 @@ function goalModel(p, rail, venue, surface) {
   const [x,z,elevation]=p, y0=(elevation-base)*zScale;
   let best=Infinity,tx=1,tz=0;
   for(let i=0;i<rail.length;i++) { const a=rail[i],b=rail[(i+1)%rail.length],dx=b[0]-a[0],dz=b[1]-a[1],l=dx*dx+dz*dz;if(!l)continue;const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/l)),dist=(x-a[0]-dx*t)**2+(z-a[1]-dz*t)**2;if(dist<best){best=dist;const n=Math.sqrt(l);tx=dx/n;tz=dz/n} }
+  // 中山ダートはスタンド側に文字面が向くよう模型全体を反転する。
+  if(venue.includes('中山')&&surface==='dirt'){tx=-tx;tz=-tz}
   // The face follows the rail tangent; heights are metres above the local ground.
   const v=(u,h,depth=0)=>[x+tx*u-tz*depth,y0+h,z+tz*u+tx*depth];
   const tri=(a,b,c,color)=>{for(const q of [a,b,c,c,b,a])push(v(...q),color)};

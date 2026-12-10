@@ -5,13 +5,16 @@ const source = [
  'const num = v => (v === "" || v == null || isNaN(+v)) ? null : +v;',
  'const esc = s => String(s ?? "");',
  'const location = {pathname:"/viewer/"};',
+ 'const document = {addEventListener(){}};',
+ 'const state={races:new Map(),basketSort:{},oddsKind:new Map(),people:new Map()};',
+ 'const jockeyOf = (_rid,r) => r.jockey_name || "";',
  'const CALC_KINDS={"単勝":[1,true],"複勝":[1,true],"馬連":[2,false],"3連単":[3,true]};',
  cut('function calibrationInfo(rows) {','// 騎手名: 予想 CSV'),
  cut('function activeRows(rows) {','function hits(kind, t,'),
  cut('function raceFactors(rows) {','// 勝率 p から、1〜5着の確率'),
  cut('function finishDist(p, n = 4000', 'const honmei ='),
  cut('function comboProbs(raceRows) {', 'function renderCombos(rid) {'),
- 'globalThis.tests={calibrationInfo,horseRating,jockeyRating,jockeyRatingTitle,ratingCell,harville,favRows,finishDist,comboProbs,raceFactors,probabilityReady,canFavorite,placeCount,ticketExclusion,ticketEligible};'
+ 'globalThis.tests={calibrationInfo,horseRating,jockeyRating,jockeyRatingTitle,ratingCell,harville,favRows,finishDist,comboProbs,raceFactors,probabilityReady,canFavorite,placeCount,ticketExclusion,ticketEligible,state};'
 ].join('\n');
 const ctx = vm.createContext({}); vm.runInContext(source,ctx); const t=ctx.tests;
 const rows = [.4,.3,.2,.1].map((p,i)=>({umaban:String(i+1),'平均_勝率':p,'着順の補正_2着':.8,'着順の補正_3着':.6}));
@@ -24,7 +27,9 @@ const fav=[{'m_勝率':.8,'m_順位':1,'平均の温度':2},{'m_勝率':.2,'m_�
 assert.ok(Math.abs(t.favRows(fav,['m'])[0]['平均_勝率']-16/17)<1e-10);
 assert.ok(t.ratingCell({'馬レーティング':3},'馬レーティング').includes('125.0'));
 assert.ok(t.ratingCell({'騎手レーティング':.02456,'騎手レーティング対象数':100},'騎手レーティング').includes('52.5'));
-assert.ok(t.jockeyRatingTitle({'騎手レーティング':.02456,'騎手レーティング対象数':100}).includes('52.456'));
+assert.ok(t.jockeyRatingTitle({'騎手レーティング':.02456,'騎手レーティング対象数':100}).includes('52.5'));
+t.state.people.set('20000101',[{'区分':'騎手','名前':'試験騎手','3年':0.12,'3年_走数':10,'確度':'低'}]);
+assert.ok(t.ratingCell({race_id:'2000010105010101',jockey_name:'試験騎手'},'騎手レーティング').includes('62.0'));
 assert.ok(t.calibrationInfo([{'平均の温度':1.2,'着順の補正_2着':.8,'着順の補正_3着':.6}]).includes('平均 1.200'));
 assert.strictEqual(t.calibrationInfo([{}]),'');
 const a=t.finishDist([.6,.3,.1],10000,[1,1]);
@@ -61,7 +66,6 @@ assert.strictEqual(t.probabilityReady(rows.map(r=>({...r,'着順の補正_2着':
 assert.ok(t.calibrationInfo(rows.map(r=>({...r,'着順の補正_2着':'bad'}))).includes('不一致'));
 assert.strictEqual(t.probabilityReady(rows.map(r=>({...r,'平均_勝率':2}))),false);
 const basketSource = source + `
-const state={races:new Map(),basketSort:{},oddsKind:new Map()};
 const sample=[{kind:'単勝',t:['1'],amount:300},{kind:'複勝',t:['2'],amount:400},{kind:'単勝',t:['2'],amount:200}];
 const basketOf=()=>sample, boughtOf=()=>[], nkBetSentTag=()=>'', nkBetItemsOf=()=>({}), nkBetCell=()=>'', hitPayout=()=>1000;
 const ticketKey=(k,t)=>k+'|'+t.join('-');

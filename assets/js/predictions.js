@@ -2317,10 +2317,10 @@ function ratingCell(r, name) {
   const u71 = name === "馬レーティング" && "馬レーティング_U71" in r;
   if (name === "馬レーティング" && !u71) {
     const score = Math.max(0, 50 + 25 * v);
-    const title = "U27の試用換算: 0を50点、1を75点とし、下限を0点としています。勝率ではありません";
+    const title = "馬の強さの推定値を見やすい点数に換算しています。勝率ではありません";
     return `<span title="${esc(title)}">${score.toFixed(1)}</span>`;
   }
-  const title = name === "騎手レーティング" && n != null ? `対象 ${n}走` : u71 ? "U71: 前日までの推定値（JRA公式値ではない）" : "U27: 前日までの馬の強さ（初期値0）";
+  const title = name === "騎手レーティング" && n != null ? `対象 ${n}走` : u71 ? "前日までの推定値（JRA公式値ではありません）" : "前日までの馬の強さの推定値";
   return `<span title="${esc(title)}">${!u71 && v >= 0 ? "+" : ""}${v.toFixed(name === "騎手レーティング" ? 3 : 2)}</span>`;
 }
 // 騎手名: 予想 CSV の列(11/23 から)。無い古い CSV は、結果の CSV の騎手で補う
@@ -2566,7 +2566,7 @@ function confMeter(rows) {
   const c = confLevel(rows), r0 = rows[0];
   if (!c) return "";
   return `<div class="mt"><div class="mh"><span class="ml">自信</span><b class="mv">${c.score}</b><span class="dim">/100</span>` +
-    `<span class="chip ${c.lv >= 7 ? "up" : c.lv <= 3 ? "gray" : ""}">${CONF_WORDS[c.lv]}</span><span class="dim" title="推奨買い目・資金配分の組分けに使う10段階">(10段階で ${c.lv})</span></div>${meter(c.lv, "conf")}` +
+    `<span class="chip ${c.lv >= 7 ? "up" : c.lv <= 3 ? "gray" : ""}">${CONF_WORDS[c.lv]}</span></div>${meter(c.lv, "conf")}` +
     `<div class="note" style="margin:4px 0 0">予想1位の勝率 ${pct(num(r0["平均_自信"]))}。検証期間(2019〜2023年)のレースの中で上位 ${fix(c.top, 0)}%` +
     (c.exact ? "" : "(各モデルの平均で代用)") + `</div></div>`;
 }
@@ -2576,7 +2576,7 @@ function mixMeter(rows) {
   if (!lv && n == null) return "";
   // 11/28 ユーザーの指示: 自信と同じく100段階で出す(混戦の上位% から。100 に近いほど混戦)
   const mtop = num(r0["混戦の上位%"]), score = mtop != null ? Math.min(100, Math.max(1, Math.round(100 - mtop))) : lv * 10;
-  const head = lv ? `<b class="mv">${score}</b><span class="dim">/100</span><span class="chip ${lv >= 7 ? "warn" : "gray"}">${MIX_WORDS[lv]}</span><span class="dim" title="推奨買い目・資金配分の組分けに使う10段階">(10段階で ${lv})</span>` : "";
+  const head = lv ? `<b class="mv">${score}</b><span class="dim">/100</span><span class="chip ${lv >= 7 ? "warn" : "gray"}">${MIX_WORDS[lv]}</span>` : "";
   return `<div class="mt"><div class="mh"><span class="ml">混戦</span>${head}</div>${lv ? meter(lv, "mix") : ""}` +
     `<div class="note" style="margin:4px 0 0">有力頭数 ${fix(n, 1)}頭(勝率が均等なら頭数と同じ、1強なら 1 に近い)・1位と2位の勝率差 ${pct(gap)}` +
     (lv ? `。混戦の度合いは上位 ${fix(num(r0["混戦の上位%"]), 0)}%` : "") + `</div></div>`;
@@ -2671,7 +2671,7 @@ function renderViz(rid, rows, favBox = "") {
   const sb = (k, l, tip) => `<span class="vizSort${sort === k ? " on" : ""}" data-k="${k}" title="${tip}で並べる">${l}${sort === k ? (dir === 1 ? " ▲" : " ▼") : ""}</span>`;
   let h = `<div class="card day-fold viz-card"><h3>ビジュアライズ予想<button class="help" data-help="viz" title="ビジュアライズ予想の各項目の説明">？</button>${updTag(["予想"], rid)}</h3>` +
     `<div class="calc" style="margin-bottom:6px;gap:10px">` +
-    favBox + (secs ? `<span class="tabs" style="margin:0"><button class="vizAxis on" data-v="rank">着順</button><button class="vizAxis" data-v="sec" title="走破タイムの予想と幅(U69。予想の勝ちタイムを 0 にそろえる)">走破タイム</button></span>` : "") + (hasPreV ? `<label title="馬体重が出る前(枠順確定の時点)の予想の勝率で描く"><input type="checkbox" id="vizPre" ${pre ? "checked" : ""}> 馬体重確定前の予想</label>` : "") +
+    favBox + (secs ? `<span class="tabs" style="margin:0"><button class="vizAxis on" data-v="rank">着順</button><button class="vizAxis" data-v="sec" title="走破タイムの予想と幅（予想の勝ちタイムを 0 にそろえる）">走破タイム</button></span>` : "") + (hasPreV ? `<label title="馬体重が出る前(枠順確定の時点)の予想の勝率で描く"><input type="checkbox" id="vizPre" ${pre ? "checked" : ""}> 馬体重確定前の予想</label>` : "") +
     `<span class="muted" style="font-size:12px">列の見出し(馬番・人気・単勝・予想着順・結果)を押すと並べ替え</span>` +
     `<button class="nkMarksBtn" title="このページの印を netkeiba のこのレースに転記する(確認のダイアログが出る。使い方は右の ？)">netkeiba に印を転記</button><button class="help nkHelpBtn" title="netkeiba への印の転記の使い方(ブックマークの登録)">？</button>${nkSentTag(rid)}</div>` +
     `<div class="viz"><div class="viz-row viz-axis"><div class="viz-mark muted">印</div><div class="viz-name">${sb("uma", "馬番・馬名", "馬番")}</div><div class="viz-jk muted">騎手</div><div class="viz-n">${sb("ninki", "人気", "人気")}</div><div class="viz-n">${sb("odds", "単勝", "単勝オッズ")}</div><div class="viz-n">${sb("pred", "予想着順", "予想着順")}</div><div class="viz-n">${sb("res", "結果", "結果")}</div><div class="viz-track">` +
@@ -2755,10 +2755,10 @@ function renderVizSec(rid, rows, secs, favBox) {
       `<span class="viz-dot" style="left:${x(v.s)}"></span>` + (k != null ? `<span class="viz-res${inB ? " in" : ""}" style="left:${x(k)}" title="結果 ${tm(k)}"></span>` : "") +
       `</div><div class="viz-txt">${v.b1 != null ? `${v.b1.toFixed(1)}〜${v.b2.toFixed(1)}` : ""}</div></div>`;
   }
-  return h + `</div><div class="note">走破タイムの予想(U69。LightGBM の分位回帰で 1着からの秒差の 20%・50%・80% を予想し、勝ちタイムの予想に足したもの)。` +
+  return h + `</div><div class="note">走破タイムの予想（LightGBM の分位回帰で 1着からの秒差の 20%・50%・80% を予想し、勝ちタイムの予想に足したもの）。` +
     `横の軸の 0 は、このレースの予想の勝ちタイム${hasT ? `(${clock(t0)})` : ""}で、右へいくほど遅い。点は予想、太い帯は半々(50%)で入る範囲、細い線は 80% の範囲(モデルの 20・50・80% の予想から正規分布の比で広げた近似)、◆ は実際の走破タイム(結果が出たら。帯の中なら緑)。` +
     `右端の数字は 50% の帯(予想の勝ちタイムからの秒)。2023年で確かめると、モデルの 20〜80% の幅に実際が入った割合は 56%(狙いの 60% より少し狭い)ので、帯・線も少し狭めに出ている見込み。勝ちタイムの予想のぶれはまだ幅に入っていない。予想(勝率)には使っていない。<br>` +
-    `<b>着順の版と並びが違うことがある理由</b>: ①別のモデル(着順の版は本番の6本の平均の勝率、こちらは U69 の1本で、馬のレーティング U71 は入っていない)、` +
+    `<b>着順の版と並びが違うことがある理由</b>: ①別のモデル(着順の版は6本のモデルの平均勝率、こちらは走破タイム用のモデル1本で、馬のレーティングは入っていない)、` +
     `②予想するものが違う(着順の版は「1着になる確率」、こちらは「ふつうに走ったときのタイム」。ぶれの大きい馬は勝率では上でも、真ん中のタイムでは下になりやすい)、` +
     `③隣の馬との差が 0.1秒未満のことが多く、わずかな差で入れ替わる。${usePre ? "今は馬体重が出る前の版。" : ""}</div></div>`;
 }

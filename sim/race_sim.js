@@ -1,0 +1,462 @@
+/* 予想どおりに馬を走らせるレースシミュレーションの計算部分(docs/race-sim-plan-20261205.md)。
+ * 画面(DOM・WebGL)には依存しない。入力は予想 CSV の行(発走前に分かる値だけ)、出力は各馬の
+ * 「時刻 → 発走からの距離 s(m)・内ラチからの横の距離 lat(m)」。コース上の座標への変換は画面側(コース模型の経路)で行う。
+ * ブラウザでは window.RaceSim、node では require() で使う。
+ *
+ * 使い方:
+ *   const input = RaceSim.fromCsv(raceInfoRow, predRows, timeRows, {homeStraight: 310});
+ *   const plan = RaceSim.buildPlan(input);
+ *   RaceSim.state(plan, t)  // → [{umaban, s, remain, lat, speed, finished}]
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.RaceSim = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // 目安の数字(フェーズ2で 2019〜2023年の通過順・着差から作り直す。docs の 3-5)
+  const DEFAULTS = {
+    spread16: 2.4,        // 16頭立て・普通のペースの序盤の隊列の長さ(秒)
+    earlyDist: 300,       // 発走からこの距離で序盤の隊列ができる(m。距離の 20% と小さい方)
+    homeStraight: 400,    // 直線の長さ(m)。画面側がコース模型から渡す
+    turnStart: 250,       // 直線の入口のこの距離手前から差が詰まり始める・外へ持ち出し始める(m)
+    stallWidth: 1.15,     // ゲートの1枠の幅(m)
+    railGap: 1.0,         // 一番内を走る馬の、内ラチからの距離(m)
+    railSpare: 1.15,      // 道中(発走後〜直線の入口)は安全のため内ラチ沿いを馬1頭分(ゲートの1枠ぶん)空ける不文律(m)。直線ではラチ沿いまで入ってよい
+    laneGap: 1.3,         // 横に並ぶときに空けたい間隔(m)
+    hardGap: 1.0,         // 前後に重なる馬との横の最低の間隔(m。馬体の幅 約0.7m に余裕を足したもの。ゲートの1枠 1.15m より狭い)
+    escapeSpeed: 3.0,     // 挟まれたときに横に逃げられる速さ(m/秒)
+    lookMargin: 3,        // 前の馬をよけ始める余裕(m。追いつく前に空いている所へ出る)
+    catchUp: 1.5,         // 前が詰まって遅れた分を取り戻すときに、予想の速さより速く走れる分(m/秒)
+    bodyLength: 2.6,      // 前後で重なるとみなす長さ(m、馬と騎手で約2.4m)
+    lateralSpeed: 1.0,    // 横に動ける速さ(m/秒)
+    lookAhead: 3,         // 前の馬に追いつくまでの先読み(秒)
+    closerSwing: [1.3, 3.9], // 差し・追込が4角で外へ持ち出す幅(m、1〜3頭分)
+    dt: 0.2,              // 計算の刻み(秒)
+    runOut: 6,            // ゴールのあと走り続ける時間(秒)
+    minGap: 0.02,         // ゴールでの最小の差(秒)。同じ予想秒差の馬を順にずらす
+    laneLead: 350,        // 直線の進路へ寄せ始める位置(4角の始まり sTurn のこの距離手前から、m)
+    laneSpeed: 1.0,       // 直線の進路へ寄せるあいだの横の速さの上限(m/秒)
+    clashMargin: 2.0,     // 直線の進路を分ける組: 前後がこれ + bodyLength より近づく組(m)
+    laneSpare: 0.3,       // 直線の進路どうしの間隔の、laneGap に足す余裕(m)
+    laneInward: true,     // 直線の進路を内側にも探すか(false なら今の位置から外だけ)
+    laneCross: 3.0,       // 直線の進路を選ぶとき、途中で横切る近くの馬1頭を何 m 分の遠回りとみるか
+    crossWindow: 15,      // 「近くの馬」とみる前後の範囲(m)
+    cutClear: 5.2,        // 最後の直線で、後ろの馬の前を横切ってよい前後の差(m、約2馬身)。これより近い横・後ろの馬の進路には寄らない(斜行しない)
+    slowClear: 1.0,       // 遅い後ろの馬の前に入るときも、1馬身にこれ(m)を足した分は離れている
+    cutSpeed: 0.1,        // 後ろの馬がこれ(m/秒)以上遅ければ、前に入ってもふさがないとみる
+  };
+  const PACE_SPREAD = { '速い': 1.25, 'やや速い': 1.1, '普通': 1.0, 'やや遅い': 0.92, '遅い': 0.85 };
+  // 勝ちタイムの予想が無いときの平均の速さの目安(m/秒)。長いほど遅い(芝1600m 16.8・3600m 16.0、ダート1200m 16.5・1800m 16.1)
+  const avgSpeed = (surface, D) => surface === 'ダート' ? 17.4 - 0.75 * D / 1000 : 17.4 - 0.4 * D / 1000;
+
+  const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
+
+  // 単調な3次補間(PCHIP)。xs は増加、ys は任意。行き過ぎ(オーバーシュート)が起きない。
+  function pchip(xs, ys) {
+    const n = xs.length, h = [], d = [], m = new Array(n);
+    for (let i = 0; i < n - 1; i++) { h[i] = xs[i + 1] - xs[i]; d[i] = (ys[i + 1] - ys[i]) / h[i]; }
+    if (n === 2) { m[0] = m[1] = d[0]; }
+    else {
+      for (let i = 1; i < n - 1; i++) {
+        if (d[i - 1] * d[i] <= 0) m[i] = 0;
+        else { const w1 = 2 * h[i] + h[i - 1], w2 = h[i] + 2 * h[i - 1]; m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]); }
+      }
+      const end = (h0, h1, d0, d1) => { let v = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1); if (v * d0 <= 0) v = 0; else if (d0 * d1 <= 0 && Math.abs(v) > Math.abs(3 * d0)) v = 3 * d0; return v; };
+      m[0] = end(h[0], h[1], d[0], d[1]);
+      m[n - 1] = end(h[n - 2], h[n - 3], d[n - 2], d[n - 3]);
+    }
+    return x => {
+      if (x <= xs[0]) return ys[0] + m[0] * (x - xs[0]);
+      if (x >= xs[n - 1]) return ys[n - 1] + m[n - 1] * (x - xs[n - 1]);
+      let lo = 0, hi = n - 1;
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (xs[mid] <= x) lo = mid; else hi = mid; }
+      const t = (x - xs[lo]) / h[lo], t2 = t * t, t3 = t2 * t;
+      return (2 * t3 - 3 * t2 + 1) * ys[lo] + (t3 - 2 * t2 + t) * h[lo] * m[lo] + (-2 * t3 + 3 * t2) * ys[lo + 1] + (t3 - t2) * h[lo] * m[lo + 1];
+    };
+  }
+
+  // 先頭の線: 発走からの距離 s → 時刻。ラップの形を勝ちタイムの予想に合わせて伸び縮みさせる。
+  function leaderCurve(distance, winTime, laps) {
+    const segs = [], n = Math.ceil(distance / 200), first = distance - 200 * (n - 1);
+    for (let i = 0; i < n; i++) segs.push(i === 0 ? first : 200);
+    let times = laps && laps.length === n ? laps.slice() : null;
+    if (!times) {   // ラップの形が無い・長さが合わない: 1ハロン目だけ遅い平らなラップ
+      const base = winTime / distance * 200;
+      times = segs.map((len, i) => base * len / 200 * (i === 0 ? 1.08 : 1));
+    }
+    const scale = winTime / times.reduce((a, b) => a + b, 0);
+    const xs = [0], ys = [0];
+    for (let i = 0; i < n; i++) { xs.push(xs[i] + segs[i]); ys.push(ys[i] + times[i] * scale); }
+    // 発走直後の加速: 最初の区間の真ん中に、平均より遅い点を足す(止まった状態からの出だし)
+    const firstMid = segs[0] / 2, firstAvg = (ys[1] - ys[0]) / segs[0];
+    xs.splice(1, 0, firstMid); ys.splice(1, 0, firstMid * firstAvg * 1.18);
+    return { s2t: pchip(xs, ys), knots: { xs, ys } };
+  }
+
+  // 予想の列 → buildPlan の入力
+  function fromCsv(info, preds, times, opts = {}) {
+    const distance = num(info['距離']);
+    const surface = info['芝ダ'];
+    let winTime = num(info['勝ちタイムの予想']), approx = false;
+    if (!winTime) { winTime = distance / avgSpeed(surface, distance); approx = true; }
+    let laps = String(info['ラップの形'] || '').split(',').map(num).filter(v => v != null);
+    if (!laps.length || laps.length !== Math.ceil(distance / 200)) { laps = null; approx = true; }
+    const paceText = String(preds[0] && preds[0]['ペース予想の目安'] || '');
+    const pace = Object.keys(PACE_SPREAD).sort((a, b) => b.length - a.length).find(k => paceText.startsWith(k)) || '普通';
+    const tmap = {};
+    for (const r of times || []) tmap[String(num(r.umaban))] = r;
+    const horses = preds.filter(r => num(r['平均_勝率']) != null).map(r => {
+      const u = String(num(r.umaban)), t = tmap[u] || {};
+      return {
+        umaban: +u, name: r.horse_name || '',
+        expectedRank: num(r['予想着順']), winProb: num(r['平均_勝率']),
+        gap: num(t['予想秒差']), gapLo: num(t['秒差_下']), gapHi: num(t['秒差_上']),
+        frontRank: num(r['前に行く順位']), style: r['脚質の予想'] || '',
+      };
+    });
+    return Object.assign({ distance, surface, winTime, laps, pace, horses, approx }, opts);
+  }
+
+  // 確定結果 CSV と回顧 CSV → buildPlan の入力。これは表示用だけで、学習・評価側には渡さない。
+  function resultTime(v) {
+    const text = String(v == null ? '' : v).trim();
+    if (!text) return null;
+    const m = text.match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
+    return m ? (+m[1] || 0) * 60 + +m[2] : num(text);
+  }
+  function fromResult(info, preds, result, review, opts = {}) {
+    const distance = num(info['距離']), surface = info['芝ダ'];
+    const byNo = {}, predByNo = {};
+    (result || []).forEach(r => { byNo[String(num(r['馬番'] ?? r.umaban))] = r; });
+    (preds || []).forEach(r => { predByNo[String(num(r.umaban ?? r['馬番']))] = r; });
+    const rows = Object.keys(byNo).map(k => byNo[k]);
+    const starters = rows.filter(r => num(r['着順']) != null || resultTime(r['走破タイム']) != null);
+    const winner = starters.slice().sort((a, b) => num(a['着順']) - num(b['着順']))[0];
+    const winnerTime = winner && resultTime(winner['走破タイム']);
+    const reviewRow = Array.isArray(review) ? review.find(r => !r.race_id || r.race_id === info.race_id) || review[0] : review;
+    let laps = String(reviewRow && reviewRow['ラップ'] || '').split(',').map(num).filter(v => v != null);
+    let winTime = resultTime(reviewRow && reviewRow['勝ちタイム']) || winnerTime;
+    let approx = false;
+    if (!winTime) { winTime = distance / avgSpeed(surface, distance); approx = true; }
+    if (laps.length !== Math.ceil(distance / 200)) { laps = null; approx = true; }
+    const minGap = opts.minGap ?? DEFAULTS.minGap, ordered = starters.slice().sort((a, b) => num(a['着順']) - num(b['着順']) || num(a['馬番']) - num(b['馬番']));
+    let previous = -Infinity;
+    const finish = {};
+    ordered.forEach((r, i) => {
+      let gap = Math.max(0, (resultTime(r['走破タイム']) ?? winTime) - winTime);
+      if (i && gap < previous + minGap) gap = previous + minGap;
+      finish[+num(r['馬番'])] = { gap, order: i + 1 }; previous = gap;
+    });
+    const cornerCount = Math.max(0, ...starters.map(r => String(r['通過'] || '').split('-').filter(Boolean).length));
+    const sHome = distance - (opts.homeStraight || DEFAULTS.homeStraight);
+    const cornerS = Array.from({ length: cornerCount }, (_, i) => cornerCount === 1 ? sHome - 5 : Math.min(sHome - 5, distance * .30 + (sHome - 5 - distance * .30) * i / (cornerCount - 1)));
+    const horses = rows.filter(r => {
+      // 着順・走破タイム・通過が全部空なら取消・除外。人気だけある空行は競走中止として残す。
+      return num(r['着順']) != null || resultTime(r['走破タイム']) != null || String(r['通過'] || '').trim() || String(r['人気'] || '').trim();
+    }).map(r => {
+      const u = +num(r['馬番']), p = predByNo[String(u)] || {}, pass = String(r['通過'] || '').split('-').map(num).filter(v => v != null);
+      const stopped = num(r['着順']) == null && resultTime(r['走破タイム']) == null;
+      if (stopped) finish[u] = { gap: (previous > 0 ? previous : 0) + 4, order: ordered.length + 1 };
+      const points = pass.map((rank, i) => [cornerS[i], Math.max(0, rank - 1) * .17]);
+      const rise = resultTime(r['上がり3F']), winRise = winner && resultTime(winner['上がり3F']);
+      if (rise != null && winRise != null) points.push([Math.max(0, distance - 600), Math.max(0, ((resultTime(r['走破タイム']) ?? winTime) - rise) - (winTime - winRise))]);
+      return { umaban: u, name: r['馬名'] || p.horse_name || '', expectedRank: num(r['着順']) ?? 999, frontRank: pass[0] ?? 999,
+        style: r['脚質'] || p['脚質の予想'] || '', gapPoints: points, status: stopped ? '中止' : '' };
+    });
+    return Object.assign({ distance, surface, winTime, laps, pace: '普通', horses, finish, approx, resultMode: true }, opts);
+  }
+
+  // ゴールの順と差を決める。着順は予想着順(期待値)の小さい順、差は予想秒差を小さい順に並べ替えて割り当てる。
+  function finishGaps(horses, minGap) {
+    const order = horses.slice().sort((a, b) => (a.expectedRank ?? 99) - (b.expectedRank ?? 99) || a.umaban - b.umaban);
+    const gaps = horses.map(h => h.gap).filter(v => v != null).sort((a, b) => a - b);
+    const out = {};
+    let prev = -Infinity;
+    order.forEach((h, i) => {
+      let g = gaps.length ? (gaps[Math.min(i, gaps.length - 1)] - gaps[0]) : i * 0.15;
+      if (i === 0) g = 0;
+      if (g < prev + minGap) g = prev + minGap;
+      out[h.umaban] = { gap: +g.toFixed(4), order: i + 1 };
+      prev = g;
+    });
+    return out;
+  }
+
+  const isCloser = style => style === '差' || style === '追込';
+
+  function buildPlan(input) {
+    const p = Object.assign({}, DEFAULTS, input.params || {});
+    const D = input.distance, n = input.horses.length;
+    const homeStraight = input.homeStraight || p.homeStraight;
+    const lead = leaderCurve(D, input.winTime, input.laps);
+    const fin = input.finish || finishGaps(input.horses, p.minGap);
+    const spread = p.spread16 * Math.max(n - 1, 1) / 15 * (PACE_SPREAD[input.pace] || 1);
+    // 前に行く順位を 1..n の並びに直す(同順位・欠損は予想着順で並べる)
+    const byFront = input.horses.slice().sort((a, b) => (a.frontRank ?? 99) - (b.frontRank ?? 99) || (a.expectedRank ?? 99) - (b.expectedRank ?? 99));
+    const frontPos = {}; byFront.forEach((h, i) => { frontPos[h.umaban] = i; });
+    const sEarly = Math.min(p.earlyDist, D * 0.2), sTurn = Math.max(sEarly + 50, D - homeStraight - p.turnStart), sHome = D - homeStraight;
+
+    const horses = input.horses.map(h => {
+      const rank = frontPos[h.umaban] / Math.max(n - 1, 1);
+      const gEarly = spread * Math.pow(rank, 0.9);
+      const gEnd = fin[h.umaban].gap;
+      // 道中は序盤の差をほぼ保ち(4角の手前で少し詰まる)、直線の入口から差が決まっていく
+      const gTurn = gEarly * 0.85 + gEnd * 0.15;
+      const gHome = gEarly * 0.55 + gEnd * 0.45;
+      let xs = [0, sEarly, sTurn, sHome, D], ys = [0, gEarly, gTurn, gHome, gEnd];
+      if (h.gapPoints && h.gapPoints.length) {
+        const knots = h.gapPoints.concat([[D, gEnd]]).filter(x => x[0] > 0 && x[0] < D || x[0] === D).sort((a, b) => a[0] - b[0]);
+        xs = [0]; ys = [0];
+        for (const point of knots) { if (point[0] > xs[xs.length - 1]) { xs.push(point[0]); ys.push(point[1]); } }
+        if (xs[xs.length - 1] < D) { xs.push(D); ys.push(gEnd); }
+      }
+      return { umaban: h.umaban, name: h.name, style: h.style, status: h.status || '', order: fin[h.umaban].order, finishGap: gEnd, gap: pchip(xs, ys) };
+    });
+
+    // 各馬の時刻 → s。t = 先頭の時刻(s) + 差(s) を s について解く(右辺は s について増加)。
+    const timeOf = (h, s) => lead.s2t(s) + h.gap(s);
+    const finishTime = h => timeOf(h, D);
+    const tEnd = Math.max(...horses.map(finishTime)) + p.runOut;
+    const steps = Math.ceil(tEnd / p.dt) + 1, times = [];
+    for (let k = 0; k < steps; k++) times.push(+(k * p.dt).toFixed(6));
+    const sOf = h => {
+      const out = new Float64Array(steps), tFin = finishTime(h), vFin = 1 / ((timeOf(h, D) - timeOf(h, D - 1)));
+      let lo = 0;
+      for (let k = 0; k < steps; k++) {
+        const t = times[k];
+        if (t >= tFin) { // ゴール後はゆっくり減速しながら進む
+          const u = t - tFin; out[k] = D + vFin * (u - u * u / (4 * p.runOut)); continue;
+        }
+        let a = lo, b = D;
+        for (let it = 0; it < 50; it++) { const m = (a + b) / 2; if (timeOf(h, m) < t) a = m; else b = m; }
+        out[k] = lo = Math.max(0, (a + b) / 2);
+      }
+      return out;
+    };
+    horses.forEach(h => { h.s = sOf(h); h.finishTime = finishTime(h); });
+
+    // 横の位置: 刻みごとに、目標の位置へ動き(横の速さに上限)、前後に重なる馬とは体が重ならないよう外へ押し出す。
+    const gateLat = h => p.railGap + (h.umaban - 1) * p.stallWidth;
+    const lat = horses.map(h => { const a = new Float64Array(steps); a[0] = gateLat(h); return a; });
+    const maxMove = p.lateralSpeed * p.dt, maxPush = p.escapeSpeed * p.dt, stats = { escapes: 0, squeezed: 0, blocked: 0, impeded: 0, maxLateralSpeed: 0, maxDelay: 0 };
+    // 縦の位置は予想どおりの値(planS)を目標にし、前が詰まったら待つ(actual)。遅れた分は catchUp(m/秒)まで速く走って取り戻す。
+    const planS = horses.map(h => h.s), act = horses.map(h => { const a = new Float64Array(steps); a[0] = h.s[0]; return a; });
+    // 直線の進路(斜行しないため): 各馬が 4角の手前(sLane)に着いた刻みで、そのときの横の位置から決める。
+    //   そこからゴールまでに予想どおりの走り(planS)で抜く・抜かれる、または前後が bodyLength + clashMargin より近づく馬
+    //   (ぶつかる馬)・今すぐ近くにいる馬と、横に laneGap + laneSpare 以上離れた、今の位置に一番近い進路にする。ぶつかる馬の位置は、進路が決まっていれば
+    //   その進路、まだなら今の位置。ぶつかる馬がいなければ今の位置のまま(差し・追込は外へ持ち出す幅より内には入れない)。
+    const lane = new Array(n).fill(null);
+    const clash = (i, j, k0) => {
+      let sign = 0;
+      for (let k = k0; k < steps; k++) {
+        if (planS[i][k] >= D && planS[j][k] >= D) break;
+        const d = planS[i][k] - planS[j][k];
+        if (Math.abs(d) < p.bodyLength + p.clashMargin) return true;
+        if (sign && Math.sign(d) !== sign) return true;
+        sign = Math.sign(d);
+      }
+      return false;
+    };
+    let laneRank = 0;
+    const assignLanes = (k, cur) => {
+      for (const x of cur.slice().sort((a, b) => b.s - a.s)) {
+        if (lane[x.i] != null || x.s < sLane) continue;
+        const h = horses[x.i], [a, b] = p.closerSwing, gap = p.laneGap + p.laneSpare;
+        let c = Math.max(x.prev, p.railGap + p.railSpare + (isCloser(h.style) ? a + (b - a) * laneRank / Math.max(n - 1, 1) : 0));
+        const near = q => Math.abs(q.s - x.s) < p.bodyLength + p.lookMargin;   // 今すぐ近くにいる馬(進路へ寄る途中でぶつかる)
+        const refs = cur.filter(q => q !== x && (clash(x.i, q.i, k) || near(q))).flatMap(q => lane[q.i] != null && !near(q) ? [lane[q.i]] : lane[q.i] != null ? [lane[q.i], q.prev] : [q.prev]);
+        // 横に並ぶ馬(前後が bodyLength + clashMargin 未満)とは、内外の順を入れ替える進路を取らない(横切ると押し出しが起きる)
+        const beside = cur.filter(q => q !== x && Math.abs(q.s - x.s) < p.bodyLength + p.clashMargin && Math.abs(q.prev - x.prev) > 1e-9);
+        const keepsOrder = v => beside.every(q => Math.sign(v - (lane[q.i] ?? q.prev)) === Math.sign(x.prev - q.prev) && Math.sign(v - q.prev) === Math.sign(x.prev - q.prev));
+        const free = (v, g = gap) => v >= p.railGap + p.railSpare - 1e-9 &&   // 直線の進路も道中と同じく内ラチから1頭分空けたところから(直線に入って内へ切れ込まない)
+           !refs.some(o => Math.abs(o - v) < g);
+        // 空いた進路のうち「今の位置からの横の距離 + 途中で横切る近くの馬の数 × laneCross」が一番小さいもの
+        // (馬群を横切る進路には着けないため)。内外の順を保てる進路が無ければ順は問わない
+        const crowd = cur.filter(q => q !== x && Math.abs(q.s - x.s) < p.crossWindow);
+        const cost = v => Math.abs(v - c) + p.laneCross * crowd.filter(q => (q.prev - c) * (q.prev - v) < 0).length;
+        let best = null;
+        // 1. 間隔を取り内外の順も保つ 2. 間隔を hardGap まで詰めて順を保つ 3. 順は問わない
+        for (const [strict, g] of [[true, gap], [true, p.hardGap], [false, gap]]) {
+          if (best != null) break;
+          let bc = Infinity;
+          for (let st = -400; st <= 400; st++) {
+            const v = c + st * 0.1;
+            if ((st < 0 && !p.laneInward) || !free(v, g) || (strict && !keepsOrder(v))) continue;
+            const cv = cost(v) + (st < 0 ? 1e-6 : 0);   // 同じなら外
+            if (cv < bc) { bc = cv; best = v; }
+          }
+        }
+        lane[x.i] = best ?? c; laneRank++;
+      }
+    };
+    const sLane = Math.max(sEarly, sTurn - p.laneLead);
+    for (let k = 1; k < steps; k++) {
+      // 1) 各馬の目標の横位置を決める(ほかの馬は1刻み前の位置で見る)
+      const cur = horses.map((h, i) => {
+        const vPlan = planS[i][k] - planS[i][k - 1], sc = Math.min(planS[i][k], act[i][k - 1] + vPlan + p.catchUp * p.dt);
+        return { i, s: sc, sPrev: act[i][k - 1], v: (sc - act[i][k - 1]) / p.dt, vp: vPlan / p.dt, prev: lat[i][k - 1] };   // vp: 予想どおりの速さ
+      });
+      assignLanes(k, cur);
+      for (const x of cur) {
+        const h = horses[x.i], s = x.s;
+        const inner = s < sHome ? p.railGap + p.railSpare : p.railGap;   // 道中は内ラチ沿いを1頭分空ける
+        let want = inner;
+        if (s < sEarly) want = Math.max(inner, gateLat(h) * (1 - s / sEarly) + inner * (s / sEarly)); // ゲートから内へ寄っていく
+        if (lane[x.i] != null && s < D) want = lane[x.i];   // 4角から直線の進路へ(差し・追込は外へ持ち出す)
+        // 前の馬に追いつきそうなら、早めに(速さの差 × 先読みの秒数ぶん手前から)空いている所へ出る
+        const blocked = c => cur.some(q => {
+          if (q === x) return false;
+          const ahead = q.s - s, reach = p.bodyLength + p.lookMargin + Math.max(0, x.v - q.v) * p.lookAhead;
+          return ahead > -p.bodyLength && ahead < reach && Math.abs(q.prev - c) < p.laneGap;
+        });
+        // 最後の直線では斜行しない: 横に並ぶ馬・cutClear より近い後ろの馬の方へは、その馬の進路(laneGap の幅)に入る・横切る動きをしない。
+        //   ふさがれた馬は横に出られず、前の馬の後ろで待つ(下の 3)。離れる方向への動きはしてよい。
+        const inStraight = s >= sHome && x.sPrev < D;
+        const cuts = c => inStraight && cur.some(q => {
+          if (q === x) return false;
+          // 前後の差は、今の刻み(待つ前)と1刻み前のどちらかで範囲に入れば近いとみる(待つと差が変わるため)
+          const l1 = s - q.s, l0 = x.sPrev - q.sPrev, side = Math.sign(q.prev - x.prev), mv = c - x.prev;
+          const clear = p.cutClear + Math.max(0, Math.max(q.v, q.vp) - x.v) * p.lookAhead;   // 後ろの馬が速く迫ってくるほど広く見る(寄ったあとで追いつかれて待たせない)
+          if (!(Math.max(l0, l1) > -p.bodyLength && Math.min(l0, l1) < clear) || side === 0 || Math.sign(mv) !== side) return false;
+          // 前後に重ならず(bodyLength 以上前)、後ろの馬が自分より遅ければ、前に入っても進路はふさがない
+          if (Math.min(l0, l1) >= p.bodyLength + p.slowClear && Math.max(q.v, q.vp) < x.v - p.cutSpeed) return false;   // 待たされて遅いだけの馬は「遅い」とみない
+          return Math.abs(c - q.prev) < p.laneGap + maxMove || Math.sign(q.prev - c) !== side;   // 相手も1刻みで寄ってくる分の余裕
+        });
+        let best = null;
+        for (let step = 0; step <= 200 && best == null; step++)   // 目標から外へ・内へ交互に探す(外を先に)
+          for (const c of [want + step * 0.1, want - step * 0.1]) if (c >= inner - 1e-9 && !blocked(c) && !cuts(c)) { best = c; break; }
+        if (best == null) best = x.prev;
+        const mm = s > sTurn - p.laneLead && s < sHome ? Math.max(maxMove, p.laneSpeed * p.dt) : maxMove;
+        x.proposed = Math.max(Math.min(inner, x.prev + mm), Math.max(x.prev - mm, Math.min(x.prev + mm, best)));   // 内ラチ側に入りすぎていれば横の速さの上限で外へ
+      }
+      // 2) 体が重ならないように横へ押し出す: 1刻み前の内外の順(内から)に確定し、前後に重なる内側の馬から hardGap 以上外に置く。
+      //    内外の順を保つので、並んでいる馬がすり抜けて入れ替わることはない。押されるのは外側の馬だけで、押される速さには上限(escapeSpeed)。
+      const order = cur.slice().sort((a, b) => a.prev - b.prev || horses[a.i].umaban - horses[b.i].umaban), done = [];
+      //    最後の直線では外へ押し出さない(押された馬が外の馬の進路に入るため)。重なる分は後ろの馬が待つ(下の 3)。
+      for (const x of order) {
+        let lo = x.proposed;
+        for (const y of done) if (Math.abs(y.s - x.s) < p.bodyLength) lo = Math.max(lo, y.final + p.hardGap);
+        const push = x.s >= sHome && x.sPrev < D ? 0 : maxPush;
+        x.final = Math.min(lo, x.prev + Math.max(push, x.proposed - x.prev));
+        done.push(x);
+      }
+      // 3) それでも前後に重なる(横に逃げきれない)馬は、前の馬の後ろで待つ(縦の位置を下げる。後ろには下がらない)
+      const front = [];
+      for (const x of cur.slice().sort((a, b) => b.s - a.s)) {
+        for (let again = true, guard = 0; again && guard < 50; guard++) {   // 下げた先でまた別の馬と重ならなくなるまで
+          again = false;
+          for (const y of front) if (Math.abs(y.final - x.final) < p.hardGap - 1e-9 && Math.abs(x.s - y.s) < p.bodyLength - 1e-9) {
+            const held = y.s - p.bodyLength;
+            if (held < x.sPrev - 1e-9) { stats.squeezed++; continue; }
+            x.s = held; stats.blocked++; again = true;
+            // 走行妨害(JRA の審議の考え方): 直線で、1秒前には自分の進路にいなかった前の馬が(自分が動いたのではなく)寄ってきたために待たされた
+            if (x.s >= sHome && x.sPrev < D && y.sPrev < D && k >= 5 && Math.abs(lat[y.i][k - 5] - lat[x.i][k - 5]) >= p.hardGap && Math.abs(lat[y.i][k - 5] - y.final) > Math.abs(lat[x.i][k - 5] - x.final)) stats.impeded++;
+          }
+        }
+        front.push(x);
+      }
+      // 4) 最後の直線で、2)・3) を経た確定の位置で見て斜行になった横の動きは、その刻みだけ取り消す
+      //    (目標を決めた 1) は1刻み前の位置で見ているため、確定の位置で見直す)
+      for (const x of cur) {
+        if (x.s < sHome || x.sPrev >= D) continue;
+        for (const q of cur) {
+          if (q === x) continue;
+          const ahead = x.s - q.s;
+          const vx = (x.s - x.sPrev) / p.dt, vq = Math.max((q.s - q.sPrev) / p.dt, q.vp);
+          if (!(ahead > -p.bodyLength && ahead < p.cutClear + Math.max(0, vq - vx) * p.lookAhead) ||
+              (ahead >= p.bodyLength + p.slowClear && vq < vx - p.cutSpeed)) continue;
+          const d0 = Math.abs(x.prev - q.prev), d1 = Math.abs(x.final - q.final), move = x.final - x.prev;
+          if (Math.abs(move) > 1e-9 && d1 < p.laneGap - 1e-6 && d1 < d0 - 1e-6 &&
+              Math.sign(q.prev - x.prev) === Math.sign(move)) {
+            x.final = x.prev;
+            break;
+          }
+        }
+      }
+      for (const x of cur) {
+        const jump = Math.abs(x.final - x.prev) / p.dt;
+        if (jump > p.lateralSpeed + 1e-9) stats.escapes++;
+        stats.maxLateralSpeed = Math.max(stats.maxLateralSpeed, jump);
+        lat[x.i][k] = x.final;
+        act[x.i][k] = x.s;
+        stats.maxDelay = Math.max(stats.maxDelay, planS[x.i][k] - x.s);
+      }
+    }
+    // 待った馬はゴールの時刻が予想より遅れる。実際に走った位置からゴールの時刻を出し直す。
+    horses.forEach((h, i) => {
+      h.s = act[i];
+      const k = h.s.findIndex(v => v >= D);
+      if (k > 0) h.finishTime = times[k - 1] + (D - h.s[k - 1]) / Math.max(h.s[k] - h.s[k - 1], 1e-9) * p.dt;
+    });
+    horses.forEach((h, i) => { h.lat = lat[i]; });
+    return { distance: D, winTime: input.winTime, pace: input.pace, approx: !!input.approx, times, dt: p.dt, horses, params: p, stats, lanes: Object.fromEntries(horses.map((h, i) => [h.umaban, lane[i]])),
+             order: horses.slice().sort((a, b) => a.order - b.order).map(h => h.umaban) };
+  }
+
+  // 時刻 t の各馬の状態(刻みの間は線形に補間)
+  function state(plan, t) {
+    const k = Math.max(0, Math.min(plan.times.length - 2, Math.floor(t / plan.dt)));
+    const u = Math.max(0, Math.min(1, (t - plan.times[k]) / plan.dt));
+    return plan.horses.map(h => {
+      const s = h.s[k] + (h.s[k + 1] - h.s[k]) * u, lat = h.lat[k] + (h.lat[k + 1] - h.lat[k]) * u;
+      return { umaban: h.umaban, s, remain: plan.distance - s, lat, speed: (h.s[k + 1] - h.s[k]) / plan.dt, finished: t >= h.finishTime, order: h.order };
+    });
+  }
+
+  // 今の順位(先頭からの距離の大きい順)
+  function standings(plan, t) {
+    return state(plan, t).map(x => x).sort((a, b) => {
+      if (a.finished && b.finished) return a.order - b.order;
+      return b.s - a.s;
+    }).map(x => x.umaban);
+  }
+
+  // 乱数のモード(フェーズ2): 着順を勝率から順に引き(Plackett–Luce)、差を秒差の幅の中で引く
+  function mulberry32(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function sampleFinish(horses, rand, minGap = DEFAULTS.minGap) {
+    const left = horses.slice(), order = [];
+    while (left.length) {
+      const tot = left.reduce((a, h) => a + Math.max(h.winProb || 0, 1e-6), 0);
+      let r = rand() * tot, i = 0;
+      for (; i < left.length - 1; i++) { r -= Math.max(left[i].winProb || 0, 1e-6); if (r <= 0) break; }
+      order.push(left.splice(i, 1)[0]);
+    }
+    const gaps = horses.map(h => { const lo = h.gapLo ?? h.gap ?? 0, hi = h.gapHi ?? h.gap ?? lo; return lo + (hi - lo) * rand(); }).sort((a, b) => a - b);
+    const out = {}; let prev = -Infinity;
+    order.forEach((h, i) => { let g = i === 0 ? 0 : gaps[i] - gaps[0]; if (g < prev + minGap) g = prev + minGap; out[h.umaban] = { gap: g, order: i + 1 }; prev = g; });
+    return out;
+  }
+  function sampleRun(input, seed) {
+    const rand = mulberry32(seed >>> 0);
+    return buildPlan(Object.assign({}, input, { finish: sampleFinish(input.horses, rand) }));
+  }
+
+  // 先頭が各地点を通過した時刻。シーク後も同じ結果になるよう走行計画から求める。
+  function leaderSplit(plan, distance) {
+    if (!plan || distance > plan.distance || !(plan.dt > 0)) return null;
+    let first = Infinity;
+    for (const horse of plan.horses || []) {
+      const s = horse.s;
+      if (!s || s.length < 2 || s[0] >= distance) continue;
+      for (let i = 1; i < s.length; i++) {
+        if (s[i] >= distance && s[i - 1] < distance) {
+          const time = (i - 1 + (distance - s[i - 1]) / (s[i] - s[i - 1])) * plan.dt;
+          if (time < first) first = time;
+          break;
+        }
+      }
+    }
+    return Number.isFinite(first) ? first : null;
+  }
+
+  // 前3Fと次2Fの1F平均を比較した簡易判定。発走直後の加速を含む。
+  function replayPace(first600, first1000) {
+    if (!Number.isFinite(first600) || !Number.isFinite(first1000) || first600 <= 0 || first1000 <= first600) return null;
+    const difference = first600 / 3 - (first1000 - first600) / 2;
+    return difference < -0.2 ? 'ハイ' : difference > 0.2 ? 'スロー' : '平均';
+  }
+
+  return { DEFAULTS, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
+});

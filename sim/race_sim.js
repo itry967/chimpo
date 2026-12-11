@@ -36,7 +36,7 @@
     dt: 0.2,              // 計算の刻み(秒)
     runOut: 6,            // ゴールのあと走り続ける時間(秒)
     minGap: 0.02,         // ゴールでの最小の差(秒)。同じ予想秒差の馬を順にずらす
-    laneLead: 75,         // 直線の進路は4角付近で決め、向こう正面では空きを探し続ける
+    laneLead: 40,         // 最後の直線の入口の手前で進路を決めるまで、空いている位置に寄る
     laneSpeed: 1.0,       // 直線の進路へ寄せるあいだの横の速さの上限(m/秒)
     clashMargin: 2.0,     // 直線の進路を分ける組: 前後がこれ + bodyLength より近づく組(m)
     laneSpare: 0.3,       // 直線の進路どうしの間隔の、laneGap に足す余裕(m)
@@ -243,7 +243,7 @@
     const maxMove = p.lateralSpeed * p.dt, maxPush = p.escapeSpeed * p.dt, stats = { escapes: 0, squeezed: 0, blocked: 0, impeded: 0, maxLateralSpeed: 0, maxDelay: 0 };
     // 縦の位置は予想どおりの値(planS)を目標にし、前が詰まったら待つ(actual)。遅れた分は catchUp(m/秒)まで速く走って取り戻す。
     const planS = horses.map(h => h.s), act = horses.map(h => { const a = new Float64Array(steps); a[0] = h.s[0]; return a; });
-    // 直線の進路(斜行しないため): 各馬が 4角の手前(sLane)に着いた刻みで、そのときの横の位置から決める。
+    // 直線の進路(斜行しないため): 各馬が直線入口の直前(sLane)に着いた刻みで決める。
     //   そこからゴールまでに予想どおりの走り(planS)で抜く・抜かれる、または前後が bodyLength + clashMargin より近づく馬
     //   (ぶつかる馬)・今すぐ近くにいる馬と、横に laneGap + laneSpare 以上離れた、今の位置に一番近い進路にする。ぶつかる馬の位置は、進路が決まっていれば
     //   その進路、まだなら今の位置。ぶつかる馬がいなければ今の位置のまま(差し・追込は外へ持ち出す幅より内には入れない)。
@@ -270,7 +270,7 @@
         // 横に並ぶ馬(前後が bodyLength + clashMargin 未満)とは、内外の順を入れ替える進路を取らない(横切ると押し出しが起きる)
         const beside = cur.filter(q => q !== x && Math.abs(q.s - x.s) < p.bodyLength + p.clashMargin && Math.abs(q.prev - x.prev) > 1e-9);
         const keepsOrder = v => beside.every(q => Math.sign(v - (lane[q.i] ?? q.prev)) === Math.sign(x.prev - q.prev) && Math.sign(v - q.prev) === Math.sign(x.prev - q.prev));
-        const free = (v, g = gap) => v >= p.railGap + p.railSpare - 1e-9 &&   // 直線の進路も道中と同じく内ラチから1頭分空けたところから(直線に入って内へ切れ込まない)
+        const free = (v, g = gap) => v >= p.railGap + p.railSpare - 1e-9 &&   // 直線の進路もラチとの最低距離を保つ
            !refs.some(o => Math.abs(o - v) < g);
         // 空いた進路のうち「今の位置からの横の距離 + 途中で横切る近くの馬の数 × laneCross」が一番小さいもの
         // (馬群を横切る進路には着けないため)。内外の順を保てる進路が無ければ順は問わない
@@ -291,7 +291,7 @@
         lane[x.i] = best ?? c; laneRank++;
       }
     };
-    const sLane = Math.max(sEarly, sTurn - p.laneLead);
+    const sLane = Math.max(sEarly, sHome - p.laneLead);
     for (let k = 1; k < steps; k++) {
       // 1) 各馬の目標の横位置を決める(ほかの馬は1刻み前の位置で見る)
       const cur = horses.map((h, i) => {
@@ -328,7 +328,7 @@
         for (let step = 0; step <= 200 && best == null; step++)   // 目標から外へ・内へ交互に探す(外を先に)
           for (const c of [want + step * 0.1, want - step * 0.1]) if (c >= inner - 1e-9 && !blocked(c) && !cuts(c)) { best = c; break; }
         if (best == null) best = x.prev;
-        const mm = s > sTurn - p.laneLead && s < sHome ? Math.max(maxMove, p.laneSpeed * p.dt) : maxMove;
+        const mm = s > sLane && s < sHome ? Math.max(maxMove, p.laneSpeed * p.dt) : maxMove;
         x.proposed = Math.max(Math.min(inner, x.prev + mm), Math.max(x.prev - mm, Math.min(x.prev + mm, best)));   // 内ラチ側に入りすぎていれば横の速さの上限で外へ
       }
       // 2) 体が重ならないように横へ押し出す: 1刻み前の内外の順(内から)に確定し、前後に重なる内側の馬から hardGap 以上外に置く。

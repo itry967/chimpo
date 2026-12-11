@@ -1790,7 +1790,7 @@ function renderRace(rid) {
   const has = c => c in r0;
 
   const simVenue = ({'05':'tokyo','06':'nakayama','07':'chukyo','09':'hanshin'})[rid.slice(8,10)];
-  const simLink = simVenue ? ` <a class="nk-link" href="./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(rid.slice(0,8))}&venue=${simVenue}" target="_blank" rel="opener" onclick="event.stopPropagation()">模型で見る ↗</a>` : '';
+  const simLink = simVenue ? ` <a class="nk-link" href="./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(rid.slice(0,8))}&venue=${simVenue}" target="_blank" rel="opener" onclick="event.stopPropagation()">3Dレースシミュ ↗</a>` : '';
   // 見出し
   let html = `<div class="card"><h2>${title(rid)} <span class="muted" style="font-size:14px;font-weight:400">` +
     `${ymdw(rid.slice(0, 8))} 発走 ${hhmm(r0.hasso_time)}・${rows.length}頭</span>` +

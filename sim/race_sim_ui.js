@@ -11,7 +11,7 @@
     const out=[], rows=[]; let row=[], cell='', quoted=false;
     for(let i=0;i<text.length;i++){const c=text[i];if(quoted){if(c==='"'&&text[i+1]==='"'){cell+='"';i++}else if(c==='"')quoted=false;else cell+=c}else if(c==='"')quoted=true;else if(c===','){row.push(cell);cell=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);cell='';if(row.length>1||row[0])rows.push(row);row=[]}else cell+=c}if(cell||row.length){row.push(cell);rows.push(row)}if(!rows.length)return out;const head=rows.shift().map(x=>x.replace(/^\uFEFF/,''));return rows.map(r=>Object.fromEntries(head.map((h,i)=>[h,r[i]??''])));
   };
-  const homeStraight = (venue, surface, distance) => { const course=data?.home_straight;if(course){if(surface==='ダート')return course.dirt;return data?.turf_course_by_distance?.[Number(distance)]?.includes('外')?course.turf_outer:course.turf_inner}return venue === 'tokyo' ? (surface === 'ダート' ? 501.6 : 525.9) : (surface === 'ダート' ? 308 : 310) };
+  const homeStraight = (venue, surface, distance) => { const course=data?.home_straight;if(course){if(surface==='ダート')return course.dirt;return String(data?.turf_course_by_distance?.[Number(distance)]||'').endsWith('外')?course.turf_outer:course.turf_inner}return venue === 'tokyo' ? (surface === 'ダート' ? 501.6 : 525.9) : (surface === 'ダート' ? 308 : 310) };
   const state = { plan:null, path:null, input:null, time:0, endTime:0, last:0, paused:true, selected:null, rows:new Map(), mode:'prediction' };
   const regularAdvance = advanceRun;
   function simulationFiles(list, date, rid) {

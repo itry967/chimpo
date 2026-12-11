@@ -1767,6 +1767,20 @@ function reasonChips(r) {
   return up.length || dn.length ? `<div class="reasons">${up.join("")}${dn.join("")}</div>` : "";
 }
 
+// ユーザー操作から開くことで、ポップアップ制限と既存のログイン引継ぎに対応する。
+function openRaceSimulation(event, link) {
+  event.stopPropagation();
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return true;
+  const url = new URL(link.href, location.href);
+  if (url.origin !== location.origin) return true;
+  let popup;
+  try { popup = window.open(url.href, '_blank', 'popup=yes,width=1200,height=850,resizable=yes,scrollbars=yes'); }
+  catch (_) { return true; }
+  if (!popup) return true;
+  try { popup.focus(); } catch (_) { /* 開いた画面があればフォーカス失敗は無視する。 */ }
+  return false;
+}
+
 function renderRace(rid) {
   const base = [...state.races.get(rid)];
   const fav = favModels(base);
@@ -1790,7 +1804,7 @@ function renderRace(rid) {
   const has = c => c in r0;
 
   const simVenue = ({'05':'tokyo','06':'nakayama','07':'chukyo','09':'hanshin'})[rid.slice(8,10)];
-  const simLink = simVenue ? ` <a class="nk-link" href="./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(rid.slice(0,8))}&venue=${simVenue}" target="_blank" rel="opener" onclick="event.stopPropagation()">3Dレースシミュ ↗</a>` : '';
+  const simLink = simVenue ? ` <a class="nk-link" href="./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(rid.slice(0,8))}&venue=${simVenue}" target="_blank" rel="opener" onclick="return openRaceSimulation(event,this)">3Dレースシミュ ↗</a>` : '';
   // 見出し
   let html = `<div class="card"><h2>${title(rid)} <span class="muted" style="font-size:14px;font-weight:400">` +
     `${ymdw(rid.slice(0, 8))} 発走 ${hhmm(r0.hasso_time)}・${rows.length}頭</span>` +

@@ -23,7 +23,7 @@
     turnStart: 250,       // 直線の入口のこの距離手前から差が詰まり始める・外へ持ち出し始める(m)
     stallWidth: 1.15,     // ゲートの1枠の幅(m)
     railGap: 1.0,         // 一番内を走る馬の、内ラチからの距離(m)
-    railSpare: 1.15,      // 道中(発走後〜直線の入口)は安全のため内ラチ沿いを馬1頭分(ゲートの1枠ぶん)空ける不文律(m)。直線ではラチ沿いまで入ってよい
+    railSpare: 0,         // 道中も内ラチから railGap を確保し、空いた内側へ寄れる
     laneGap: 1.3,         // 横に並ぶときに空けたい間隔(m)
     hardGap: 1.0,         // 前後に重なる馬との横の最低の間隔(m。馬体の幅 約0.7m に余裕を足したもの。ゲートの1枠 1.15m より狭い)
     escapeSpeed: 3.0,     // 挟まれたときに横に逃げられる速さ(m/秒)
@@ -36,7 +36,7 @@
     dt: 0.2,              // 計算の刻み(秒)
     runOut: 6,            // ゴールのあと走り続ける時間(秒)
     minGap: 0.02,         // ゴールでの最小の差(秒)。同じ予想秒差の馬を順にずらす
-    laneLead: 350,        // 直線の進路へ寄せ始める位置(4角の始まり sTurn のこの距離手前から、m)
+    laneLead: 75,         // 直線の進路は4角付近で決め、向こう正面では空きを探し続ける
     laneSpeed: 1.0,       // 直線の進路へ寄せるあいだの横の速さの上限(m/秒)
     clashMargin: 2.0,     // 直線の進路を分ける組: 前後がこれ + bodyLength より近づく組(m)
     laneSpare: 0.3,       // 直線の進路どうしの間隔の、laneGap に足す余裕(m)
@@ -301,7 +301,7 @@
       assignLanes(k, cur);
       for (const x of cur) {
         const h = horses[x.i], s = x.s;
-        const inner = s < sHome ? p.railGap + p.railSpare : p.railGap;   // 道中は内ラチ沿いを1頭分空ける
+        const inner = s < sHome ? p.railGap + p.railSpare : p.railGap;   // 道中も内ラチとの距離を確保する
         let want = inner;
         if (s < sEarly) want = Math.max(inner, gateLat(h) * (1 - s / sEarly) + inner * (s / sEarly)); // ゲートから内へ寄っていく
         if (lane[x.i] != null && s < D) want = lane[x.i];   // 4角から直線の進路へ(差し・追込は外へ持ち出す)

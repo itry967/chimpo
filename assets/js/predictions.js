@@ -384,7 +384,7 @@ function overview(rid) {
   return `<div class="overview"><b>${esc(course)}</b><span class="rname">${esc(i["レース名"] || "")}</span>` +
     (i["グレード"] ? `<span class="chip grade">${esc(i["グレード"])}</span>` : "") +
     // 11/29 ユーザーの指示: ハンデ戦・牝馬限定戦はレース名の横に印
-    String(i["条件の印"] || "").split("・").filter(Boolean).map(x => `<span class="chip gray" title="${x === "ハンデ" ? "ハンデキャップ競走(馬ごとに斤量が違う)" : "牝馬だけのレース"}">${esc(x)}</span>`).join("") +
+    String(i["条件の印"] || "").split("・").filter(Boolean).map(x => `<span class="chip ${x === "牝馬限定" ? "filly" : "gray"}" title="${x === "ハンデ" ? "ハンデキャップ競走(馬ごとに斤量が違う)" : "牝馬だけのレース"}">${esc(x)}</span>`).join("") +
     (i["馬場状態"] ? `<span class="muted">馬場 ${esc(i["馬場状態"])}</span>` : "") +
     (stage ? `<span class="chip ${stage === "馬体重あり" ? "up" : "warn"}" title="予想 CSV の段階。枠順確定の版は馬体重・当日の馬場の計測値を入れる前の予想で、馬体重が出ると作り直す">予想: ${esc(stage)}</span>` : "") +
     `<span class="chip ${STATUS_TONE[i["レースの状態"]] ?? ""}" title="DB にあるデータから決めた状態">${esc(i["レースの状態"] || "")}</span>` +

@@ -217,6 +217,9 @@ a.nk-bm:hover { background: var(--accent); color: var(--panel); }
 .chip.down { background: var(--down-soft); color: var(--down); }
 .chip.warn { background: var(--warn-soft); color: var(--warn); }
 .chip.gray { background: var(--bg); color: var(--muted); }
+.chip.filly { background: #fce5ef; color: #9e245e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chip.filly { background: #51283d; color: #ffa9cf; } }
+:root[data-theme="dark"] .chip.filly { background: #51283d; color: #ffa9cf; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }

@@ -18,12 +18,12 @@ const PACE = [  // 展開の数字: [表示名, 値の列, 目安の列, 値の�
    v => `前に行く3頭のテン: コースの基準より ${Math.abs(v).toFixed(1)}% ${v >= 0 ? "速い" : "遅い"}`]];
 const state = { races: new Map(), combos: new Map(), plans: new Map(), odds: new Map(), oddsKind: new Map(), calc: {},
   info: new Map(), results: new Map(), pays: new Map(), review: new Map(), paceEst: new Map(), fileUpdated: new Map(), fileTime: new Map(),
-  band: null, strength: null, current: null, dayPage: null, open: new Set(),
+  band: null, strength: null, current: null, dayPage: null, open: new Set(), training: new Map(),
   loaded: new Map() };   // Drive から読んだ CSV: パス → 更新日時|サイズ(次の更新で変わったものだけ読むため)
 
 // 読んだデータを空にする(見ているレースと開いている行はそのまま)
 function clearData() {
-  for (const k of ["races", "combos", "plans", "odds", "oddsKind", "info", "results", "pays", "review", "paceEst", "fileUpdated", "fileTime", "loaded"]) state[k].clear();
+  for (const k of ["races", "combos", "plans", "odds", "oddsKind", "info", "results", "pays", "review", "paceEst", "fileUpdated", "fileTime", "loaded", "training"]) state[k].clear();
   state.band = null; state.strength = null;
 }
 
@@ -82,6 +82,10 @@ async function readFile(file, path, modifiedTime) {
   const rows = parseCSV(await file.text());
   if (!rows.length) return 0;
   const cols = Object.keys(rows[0]);
+  if (cols.includes("調教区分")) {   // 調教_<日>.csv(U87 調教の仕上がり。表示だけ)
+    rows.forEach(r => { if (!state.training.has(r.race_id)) state.training.set(r.race_id, new Map()); state.training.get(r.race_id).set(+r["馬番"], r); });
+    return rows.length;
+  }
   const name = (path || file.webkitRelativePath || file.name).replace(/\\/g, "/");
   const raceFolder = name.match(/(?:^|\/)([^/]+_\d{2}R)\/[^/]*_(\d{8})_[^/]+$/);
   const stamp = modifiedTime || (file.lastModified ? new Date(file.lastModified).toISOString() : "");
@@ -1781,6 +1785,23 @@ function openRaceSimulation(event, link) {
   return false;
 }
 
+// 調教の仕上がり(調教_<日>.csv。表示だけで予想には使わない)
+function trainingCard(rid, rows) {
+  const tip = (name, text) => `<th title="${esc(text)}" style="cursor:help;text-decoration:underline dotted">${name}</th>`;
+  const t = state.training.get(rid);
+  if (!t) return "";
+  const list = [...rows].sort((a, b) => num(a.umaban) - num(b.umaban)).map(r => [r, t.get(num(r.umaban))]).filter(x => x[1]);
+  if (!list.length) return "";
+  const cell = (v, d, sign) => num(v) == null ? "—" : (sign && num(v) > 0 ? "+" : "") + num(v).toFixed(d);
+  const body = list.map(([r, x]) => `<tr><td>${num(r.umaban)}</td><td style="text-align:left">${esc(r.horse_name || r["馬名"] || "")}</td><td>${esc(x["調教区分"])}</td>` +
+    `<td>${cell(x["仕上がり点"], 0)}</td><td>${cell(x["ふだんとの差"], 2, true)}</td>` +
+    `<td>${cell(x["坂路4F"], 1)}</td><td>${cell(x["ウッド5F"], 1)}</td><td>${cell(x["14日の本数"], 0)}</td><td>${cell(x["最後の調教から"], 0)}</td></tr>`).join("");
+  return `<div class="card training-card"><h3>調教の仕上がり(参考・予想には使わない)</h3>` +
+    `<p class="muted" style="font-size:13px">調教の時計とコースだけから。仕上がり点は同じ開催日の同じ区分(新馬どうし・2戦目以降どうし)の中の百分位(高いほど速い追い切り)。` +
+    `ふだんとの差は、1年以内の過去のレースの追い切りと比べた今回の速さ(プラスが速い)。ふだんとの差だけで上位を選んでも、無作為に選ぶのと当たりは変わりません(2020〜2023年の確認)。</p>` +
+    `<div class="scroll"><table><thead><tr><th>馬番</th><th>馬名</th><th>区分</th>${tip("仕上がり点", "レース前14日で一番速い追い切り(坂路・ウッドそれぞれ)を、その調教日の全馬の時計と比べて平均し、同じ開催日の同じ区分(新馬どうし・2戦目以降どうし)の中で順位にした点。100が一番速く、50が真ん中。ほかの馬との比較で、この馬のふだんとは比べていません")}${tip("ふだんとの差", "今回の追い切りの速さ − この馬の1年以内の過去のレース前の追い切りの速さの平均。プラスはいつもより速い、マイナスは遅い(単位は、その日の時計のばらつきを1とした値)。比べる過去のレースが無ければ —")}<th>坂路4F</th><th>ウッド5F</th>${tip("14日の本数", "開催日の前14日間(当日は含まない)に記録された坂路とウッドの調教の本数の合計。軽い調教も1本に数え、1日に2本なら2本")}<th>最後の調教から(日)</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+}
+
 function renderRace(rid) {
   const base = [...state.races.get(rid)];
   const fav = favModels(base);
@@ -1935,6 +1956,7 @@ function renderRace(rid) {
   }
   html += `</table></div>${favNote}<div class="note">勝率・3着内は6モデルの平均。妥当オッズの横の印は実際のオッズとの差(▲▲ 1.5倍以上・▲ 1.2倍以上高い、▼ 0.8倍未満・▼▼ 0.5倍未満に低い。上にのせると比)。期待値 = オッズ ÷ 妥当オッズ(1 を超えると予想の上では得。緑は 1.0 以上、太字は 1.2 以上。複勝は下限のオッズで計算)。単勝オッズの横は人気(オッズの低い順)。「割れ」はモデルの順位の幅が4以上。馬名・予想着順・脚質・通過予想・上がり予想の横の印は確度(○ ◔ ◑ ◕ ● の5段階で、●ほど当たりやすい。色は緑 = 高・灰 = 中・橙 = 低。上にのせると0〜100の点と、検証期間の同じ条件での平均のずれ)。馬名の横は勝率・3着内・期待値を含む予想全体の確度。馬名の横の「進路注意」は、発走前の位置取り・枠・頭数・コースから見て直線の入りで進路がふさがりやすい馬(全体の約2割。過去の映像で学んだ指数80以上、上にのせると指数)で、勝率には入れていない。通過予想は前半(最初のコーナー)→ 4コーナーの番手、上がり予想は秒(かっこ内はレースで速い順、緑は3位まで)。根拠は説明用の LightGBM で、▲が評価を上げた項目、▼が下げた項目。数字は点数の差(レースの平均と比べた分)と、勝つ見込みのおおよその倍率(×)。総合・能力・適性・調子・人・展開は、根拠の項目を分類ごとに足したもの(総合は全部の合計)。1行目の「相対値」はこのレースの中の順位から星(点は1位が100・最下位が0)、2行目の「絶対値」は検証期間 2019〜2023年の全出走馬の中の位置(点は上位何%かで、80以上が★5)。横の高・中・低は確度(元になった出走数・調教などのデータの量。総合は能力・適性・調子のうち一番低いもの)で、低いものは薄く出す。</div></div>`;
 
+  html += trainingCard(rid, rows);
   html += nobiasCard(rid, rows);
   html += renderViz(rid, rows, favBox);
   html += renderPlan(rid);
@@ -1951,6 +1973,8 @@ function renderRace(rid) {
     const anchor = review ? (top.after(review), review) : top;
     if (anchor && viz) anchor.after(viz);
     if (viz && horse) viz.after(horse); else if (anchor && horse) anchor.after(horse);
+    const training = main.querySelector(".training-card");   // 調教の仕上がりは出走馬のすぐ下
+    if (horse && training) horse.after(training);
   }
   setupCardFolds(document.getElementById("main"), ".card", true);   // 個別レース: 概要・出走馬・ビジュアライズ予想のほかは最初たたむ
   setupHelpButtons(document.getElementById("main"));

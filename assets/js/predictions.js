@@ -2059,7 +2059,7 @@ function renderRace(rid) {
   document.getElementById("vizPre")?.addEventListener("change", e => { state.vizPre = e.target.checked; renderRace(rid); });
   document.querySelectorAll("button.vizAxis").forEach(b => b.onclick = () => { state.vizAxis = b.dataset.v; renderRace(rid); });
   document.querySelectorAll(".vizSort").forEach(b => b.onclick = () => {
-    const cur = ["res", "uma", "ninki", "odds"].includes(state.vizSort) ? state.vizSort : "pred";
+    const cur = ["res", "uma", "ninki", "odds", "prank"].includes(state.vizSort) ? state.vizSort : "pred";
     state.vizDir = cur === b.dataset.k && state.vizDir !== -1 ? -1 : 1; state.vizSort = b.dataset.k; renderRace(rid);
   });
   document.getElementById("simpleView")?.addEventListener("change", e => {
@@ -2748,9 +2748,10 @@ function renderVizSec(rid, rows, secs, favBox) {
   const anyRes = items.some(it => it.k != null);   // 11/28 ユーザーの指示: 結果が出ていないときは結果の列ごと出さない
   const oddsSorted = items.map(o => o.o).filter(v => v != null && v > 0).sort((a, b) => a - b);
   for (const o of items) o.nk = o.o != null && o.o > 0 ? oddsSorted.indexOf(o.o) + 1 : null;
-  const sort = ["uma", "res", "ninki", "odds"].includes(state.vizSort) ? state.vizSort : "pred";
+  const sort = ["uma", "res", "ninki", "odds", "prank"].includes(state.vizSort) ? state.vizSort : "pred";
   const dir = state.vizDir === -1 ? -1 : 1;
-  const val = o => sort === "uma" ? +o.r.umaban : sort === "res" ? o.k : sort === "ninki" ? o.nk : sort === "odds" ? o.o : o.v.s;
+  const prk = r => num(r[usePre ? "枠順時_順位" : "平均_順位"]);   // 予想着順(着順の版と同じ値。2026-12-13 ユーザーの指示「予想タイムの左に予想着順の列」)
+  const val = o => sort === "uma" ? +o.r.umaban : sort === "res" ? o.k : sort === "ninki" ? o.nk : sort === "odds" ? o.o : sort === "prank" ? prk(o.r) : o.v.s;
   items.sort((a, b) => val(a) == null ? (val(b) == null ? +a.r.umaban - +b.r.umaban : 1) :
     val(b) == null ? -1 : dir * (val(a) - val(b)) || +a.r.umaban - +b.r.umaban);
   const sb = (k, label, tip) => `<span class="vizSort${sort === k ? " on" : ""}" data-k="${k}" title="${tip}で並べる">${label}${sort === k ? (dir === 1 ? " ▲" : " ▼") : ""}</span>`;
@@ -2765,16 +2766,16 @@ function renderVizSec(rid, rows, secs, favBox) {
   let h = `<div class="card day-fold viz-card"><h3>ビジュアライズ予想<button class="help" data-help="viz" title="ビジュアライズ予想の各項目の説明">？</button>${updTag(["予想", "タイム"], rid)}</h3>` +
     `<div class="calc" style="margin-bottom:6px;gap:10px">${favBox}<span class="tabs" style="margin:0"><button class="vizAxis" data-v="rank">着順</button><button class="vizAxis on" data-v="sec">走破タイム</button></span>` +
     (preT ? `<label title="馬体重が出る前の特徴量で予想した走破タイムで描く"><input type="checkbox" id="vizPre" ${usePre ? "checked" : ""}> 馬体重確定前の予想</label>` : "") +
-    `<span class="muted" style="font-size:12px">列の見出し(馬番・人気・単勝・予想タイム・結果)を押すと並べ替え</span></div>` +
-    `<div class="viz${anyRes ? "" : " nores"}"><div class="viz-row viz-axis"><div class="viz-mark muted">印</div><div class="viz-name">${sb("uma", "馬番・馬名", "馬番")}</div><div class="viz-jk muted">騎手</div>` +
-    `<div class="viz-n">${sb("ninki", "人気", "人気")}</div><div class="viz-n">${sb("odds", "単勝", "単勝オッズ")}</div><div class="viz-n">${sb("pred", "予想", "予想タイム")}</div>${anyRes ? `<div class="viz-n">${sb("res", "結果", "実際の走破タイム")}</div>` : ""}<div class="viz-track">` +
+    `<span class="muted" style="font-size:12px">列の見出し(馬番・人気・単勝・予想着順・予想タイム・結果)を押すと並べ替え</span></div>` +
+    `<div class="viz vizt${anyRes ? "" : " nores"}"><div class="viz-row viz-axis"><div class="viz-mark muted">印</div><div class="viz-name">${sb("uma", "馬番・馬名", "馬番")}</div><div class="viz-jk muted">騎手</div>` +
+    `<div class="viz-n">${sb("ninki", "人気", "人気")}</div><div class="viz-n">${sb("odds", "単勝", "単勝オッズ")}</div><div class="viz-n">${sb("prank", "予想着順", "予想着順")}</div><div class="viz-n">${sb("pred", "予想", "予想タイム")}</div>${anyRes ? `<div class="viz-n">${sb("res", "結果", "実際の走破タイム")}</div>` : ""}<div class="viz-track">` +
     ticks.map(t => `<span class="viz-tick" style="left:${x(t)}${t === 0 ? ";font-weight:700;color:var(--text)" : ""}">${lab(t)}</span>`).join("") + `</div><div></div></div>`;
   for (const { r, v, k, o, nk } of items) {
     const inB = k != null && v.b1 != null && k >= v.b1 - 1e-9 && k <= v.b2 + 1e-9;
     h += `<div class="viz-row" title="${esc(r.horse_name)}: 予想 ${tm(v.s)}(50% ${tm(v.b1)}〜${tm(v.b2)}・80% ${tm(v.w1)}〜${tm(v.w2)})${k != null ? `・結果 ${tm(k)}` : ""}">` +
       `<div class="viz-mark">${markSelect(rid, r.umaban)}</div><div class="viz-name">${umaBadge(r.umaban, n)} ${esc(r.horse_name)}</div><div class="viz-jk">${jkLink(rid, r)}</div>` +
       `<div class="viz-n">${nk ?? `<span class="dim">-</span>`}</div><div class="viz-n">${o != null ? fix(o) : `<span class="dim">-</span>`}</div>` +
-      `<div class="viz-n">${tm(v.s)}</div>${anyRes ? `<div class="viz-n">${k != null ? `<b class="${inB ? "hi" : ""}">${tm(k)}</b>` : `<span class="dim">-</span>`}</div>` : ""}<div class="viz-track">` +
+      `<div class="viz-n">${prk(r) ?? `<span class="dim">-</span>`}${cdot(r, "予想")}</div><div class="viz-n">${tm(v.s)}</div>${anyRes ? `<div class="viz-n">${k != null ? `<b class="${inB ? "hi" : ""}">${tm(k)}</b>` : `<span class="dim">-</span>`}</div>` : ""}<div class="viz-track">` +
       ticks.map(t => `<span class="viz-grid" style="left:${x(t)}${t === 0 ? ";opacity:.9;border-left-style:solid" : ""}"></span>`).join("") +
       (v.b1 != null ? `<span class="viz-w" style="left:${x(v.w1)};width:calc(${x(v.w2)} - ${x(v.w1)})"></span><span class="viz-b" style="left:calc(${x(v.b1)} - 6px);width:calc(${x(v.b2)} - ${x(v.b1)} + 12px)"></span>` : "") +
       `<span class="viz-dot" style="left:${x(v.s)}"></span>` + (k != null ? `<span class="viz-res${inB ? " in" : ""}" style="left:${x(k)}" title="結果 ${tm(k)}"></span>` : "") +

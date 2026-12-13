@@ -234,6 +234,7 @@ a.nk-bm:hover { background: var(--accent); color: var(--panel); }
 .chip.warn { background: var(--warn-soft); color: var(--warn); }
 .chip.gray { background: var(--bg); color: var(--muted); }
 .chip.filly { background: #fce5ef; color: #9e245e; }
+.chip.handicap { background: #d93025; color: #fff; font-weight: 700; }   /* 12/13 ユーザーの指示: ハンデ戦は赤く目立たせる */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chip.filly { background: #51283d; color: #ffa9cf; } }
 :root[data-theme="dark"] .chip.filly { background: #51283d; color: #ffa9cf; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }

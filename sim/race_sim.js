@@ -33,6 +33,7 @@
     lateralSpeed: 1.0,    // 横に動ける速さ(m/秒)
     lookAhead: 3,         // 前の馬に追いつくまでの先読み(秒)
     closerSwing: [1.3, 3.9], // 差し・追込が4角で外へ持ち出す幅(m、1〜3頭分)
+    laneAhead: 300,       // 自分の予想の内外へ寄せ始める、地点の手前の距離(m)
     dt: 0.2,              // 計算の刻み(秒)
     runOut: 6,            // ゴールのあと走り続ける時間(秒)
     minGap: 0.02,         // ゴールでの最小の差(秒)。同じ予想秒差の馬を順にずらす
@@ -93,6 +94,17 @@
     const firstMid = segs[0] / 2, firstAvg = (ys[1] - ys[0]) / segs[0];
     xs.splice(1, 0, firstMid); ys.splice(1, 0, firstMid * firstAvg * 1.18);
     return { s2t: pchip(xs, ys), knots: { xs, ys } };
+  }
+
+  // コース模型と予想ビューアで同じ直線を使う。旧形式の模型は従来の目安に戻す。
+  function homeStraight(data, venue, surface, distance) {
+    const course = data?.home_straight;
+    if (course) {
+      if (surface === 'ダート') return course.dirt;
+      // 途中で内外が切り替わる距離があるので、ゴール前(末尾)が外かで決める
+      return String(data.turf_course_by_distance?.[Number(distance)] || '').endsWith('外') ? course.turf_outer : course.turf_inner;
+    }
+    return venue === 'tokyo' ? (surface === 'ダート' ? 501.6 : 525.9) : (surface === 'ダート' ? 308 : 310);
   }
 
   // 予想の列 → buildPlan の入力
@@ -187,6 +199,18 @@
   const isCloser = style => style === '差' || style === '追込';
 
   function buildPlan(input) {
+    if (!input.horses.some(h => h.push?.relative)) return simulate(input, 0);
+    // 目標の着差が同じでも、直線で前が詰まると実際のゴールが遅れることがある。
+    // 仕掛け以外の条件をそろえ、全馬のゴール時刻を保てる範囲で強さの差を反映する。
+    const base = simulate(input, 0);
+    for (const scale of [1, 0.5, 0.25]) {
+      const plan = simulate(input, scale);
+      if (plan.horses.every((h, i) => Math.abs(h.finishTime - base.horses[i].finishTime) < 1e-8)) return plan;
+    }
+    return base;
+  }
+
+  function simulate(input, relativeScale) {
     const p = Object.assign({}, DEFAULTS, input.params || {});
     const D = input.distance, n = input.horses.length;
     const homeStraight = input.homeStraight || p.homeStraight;
@@ -197,6 +221,7 @@
     const byFront = input.horses.slice().sort((a, b) => (a.frontRank ?? 99) - (b.frontRank ?? 99) || (a.expectedRank ?? 99) - (b.expectedRank ?? 99));
     const frontPos = {}; byFront.forEach((h, i) => { frontPos[h.umaban] = i; });
     const sEarly = Math.min(p.earlyDist, D * 0.2), sTurn = Math.max(sEarly + 50, D - homeStraight - p.turnStart), sHome = D - homeStraight;
+    const sAt = { start: sEarly, c1: sEarly + (sTurn - sEarly) / 3, c2: sEarly + (sTurn - sEarly) * 2 / 3, c3: sTurn, c4: sHome, home: D - Math.min(200, homeStraight / 2) };
 
     const horses = input.horses.map(h => {
       const rank = frontPos[h.umaban] / Math.max(n - 1, 1);
@@ -206,13 +231,39 @@
       const gTurn = gEarly * 0.85 + gEnd * 0.15;
       const gHome = gEarly * 0.55 + gEnd * 0.45;
       let xs = [0, sEarly, sTurn, sHome, D], ys = [0, gEarly, gTurn, gHome, gEnd];
+      const relative = h.push?.relative;
       if (h.gapPoints && h.gapPoints.length) {
         const knots = h.gapPoints.concat([[D, gEnd]]).filter(x => x[0] > 0 && x[0] < D || x[0] === D).sort((a, b) => a[0] - b[0]);
         xs = [0]; ys = [0];
         for (const point of knots) { if (point[0] > xs[xs.length - 1]) { xs.push(point[0]); ys.push(point[1]); } }
         if (xs[xs.length - 1] < D) { xs.push(D); ys.push(gEnd); }
+      } else {
+        // 「自分の予想」(mypred_sim.js)の通過順位・仕掛け・内外。指定が無い馬は上の線のまま。
+        //   通過順位は、書いた地点だけを差し替え・追加する(空欄の地点はモデルの線のまま)。地点の距離はコースの形によらない近似。
+        let knots = xs.map((x, i) => [x, ys[i]]);
+        const put = (x, g) => { knots = knots.filter(k => k[0] === 0 || k[0] === D || Math.abs(k[0] - x) >= 1); if (x > 0 && x < D - 1) knots.push([x, g]); knots.sort((a, b) => a[0] - b[0]); };
+        for (const q of h.path || []) put(sAt[q.at], spread * Math.pow(Math.min(q.n - 1, n - 1) / Math.max(n - 1, 1), 0.9));
+        if (h.push && !relative) {   // 手入力の仕掛け: その地点から先を、強さ(1〜5)に応じてゴールの差へ早めに近づける
+          const from = Math.min(sAt[h.push.at], D - 4), mid = (from + D) / 2, line = pchip(knots.map(k => k[0]), knots.map(k => k[1]));
+          for (const x of [from, mid]) if (!knots.some(k => Math.abs(k[0] - x) < 1)) put(x, line(x));
+          knots = knots.map(([x, g]) => [x, x > from + 1 && x < D ? g + (gEnd - g) * h.push.level * 0.15 : g]);
+        }
+        // 差の詰め方が急すぎると「距離 → 時刻」が戻ってしまう(短い距離で地点が近いとき)ので、1m あたり 0.015 秒までにする
+        if (h.path || (h.push && !relative)) for (let i = knots.length - 2; i > 0; i--) knots[i] = [knots[i][0], Math.min(knots[i][1], knots[i + 1][1] + 0.015 * (knots[i + 1][0] - knots[i][0]))];
+        xs = knots.map(k => k[0]); ys = knots.map(k => k[1]);
       }
-      return { umaban: h.umaban, name: h.name, style: h.style, status: h.status || '', order: fin[h.umaban].order, finishGap: gEnd, gap: pchip(xs, ys) };
+      const lanes = h.lanes && h.lanes.map(q => [sAt[q.at], q.off]);
+      const baseGap = pchip(xs, ys);
+      let gap = baseGap;
+      if (relative && relativeScale) {
+        // 4角から残り10mまで滑らかに前後させ、ゴール時刻の補間区間は元の線に戻す。
+        // 1段階で最大0.15秒。短い直線では補正の傾きを最大0.004秒/mに抑える。
+        const from = sAt[h.push.at], length = D - 10 - from;
+        const shift = relativeScale * h.push.level * Math.min(0.15, 0.002 * length / Math.PI);
+        gap = s => s <= from || s >= D - 10 ? baseGap(s)
+          : baseGap(s) - shift * Math.sin(Math.PI * (s - from) / length) ** 2;
+      }
+      return { umaban: h.umaban, name: h.name, style: h.style, status: h.status || '', order: fin[h.umaban].order, finishGap: gEnd, gap, lanes };
     });
 
     // 各馬の時刻 → s。t = 先頭の時刻(s) + 差(s) を s について解く(右辺は s について増加)。
@@ -302,9 +353,11 @@
       for (const x of cur) {
         const h = horses[x.i], s = x.s;
         const inner = s < sHome ? p.railGap + p.railSpare : p.railGap;   // 道中も内ラチとの距離を確保する
-        let want = inner;
-        if (s < sEarly) want = Math.max(inner, gateLat(h) * (1 - s / sEarly) + inner * (s / sEarly)); // ゲートから内へ寄っていく
-        if (lane[x.i] != null && s < D) want = lane[x.i];   // 4角から直線の進路へ(差し・追込は外へ持ち出す)
+        // 自分の予想の内外: 書いた地点の laneAhead(m)手前から寄せる。それより前はモデルのまま
+        const mineLane = h.lanes && h.lanes.filter(q => q[0] - p.laneAhead <= s).pop(), off = mineLane ? mineLane[1] : 0;
+        let want = mineLane ? p.railGap + p.railSpare + off : inner;   // 書いた内外の基準は、直線でも道中と同じ
+        if (s < sEarly) { const to = want; want = Math.max(to, gateLat(h) * (1 - s / sEarly) + to * (s / sEarly)); } // ゲートから内へ寄っていく
+        if (lane[x.i] != null && s < D && !(mineLane && mineLane[0] >= sLane)) want = lane[x.i];   // 4角から直線の進路へ(差し・追込は外へ持ち出す)。3角より先の内外を書いた馬はそれを優先
         // 前の馬に追いつきそうなら、早めに(速さの差 × 先読みの秒数ぶん手前から)空いている所へ出る
         const blocked = c => cur.some(q => {
           if (q === x) return false;
@@ -391,7 +444,7 @@
       if (k > 0) h.finishTime = times[k - 1] + (D - h.s[k - 1]) / Math.max(h.s[k] - h.s[k - 1], 1e-9) * p.dt;
     });
     horses.forEach((h, i) => { h.lat = lat[i]; });
-    return { distance: D, winTime: input.winTime, pace: input.pace, approx: !!input.approx, times, dt: p.dt, horses, params: p, stats, lanes: Object.fromEntries(horses.map((h, i) => [h.umaban, lane[i]])),
+    return { distance: D, winTime: input.winTime, pace: input.pace, approx: !!input.approx, times, dt: p.dt, horses, params: p, stats, sAt, lanes: Object.fromEntries(horses.map((h, i) => [h.umaban, lane[i]])),
              order: horses.slice().sort((a, b) => a.order - b.order).map(h => h.umaban) };
   }
 
@@ -458,5 +511,5 @@
     return difference < -0.2 ? 'ハイ' : difference > 0.2 ? 'スロー' : '平均';
   }
 
-  return { DEFAULTS, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
+  return { DEFAULTS, homeStraight, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
 });

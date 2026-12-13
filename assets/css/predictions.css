@@ -171,6 +171,8 @@ header { min-width: 100%; }
 .nk-spin { width: 34px; height: 34px; border-radius: 50%; border: 4px solid var(--line); border-top-color: var(--accent); animation: nkspin 0.9s linear infinite; }
 @keyframes nkspin { to { transform: rotate(360deg); } }
 .nk-sent { font-size: 12px; margin-left: 6px; align-self: center; white-space: nowrap; }
+/* 印を転記した日時は、ボタンのある行の右端に出す(2026-12-13 ユーザーの指示)。買い目の送信の時刻(.nk-bet-sent)はボタンの横のまま */
+.nk-sent:not(.nk-bet-sent) { margin-left: auto; padding-left: 10px; }
 /* レース一覧のランプ(2026-11-22) */
 .lamp { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; flex: none; background: transparent; vertical-align: middle; }
 .lamp-gs, .lamp-gb { background: #22c55e; box-shadow: 0 0 6px #22c55e; }

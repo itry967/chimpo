@@ -5336,6 +5336,26 @@ document.getElementById("resOpen").onclick = () => {
 try { window.matchMedia("(max-width: 760px)").addEventListener("change", () => { if (state.races && state.races.size) renderNav(); }); } catch (e) {}
 // レース一覧の開閉(このブラウザに覚えておく)
 try { if (localStorage.getItem("keiba-viewer:nav-closed") === "1") document.body.classList.add("nav-closed"); } catch (e) {}
+// レース一覧の幅(右端をつかんで変える。このブラウザに覚えておく。ダブルクリックで元の 250px。2026-12-13 ユーザーの指示)
+(() => {
+  const KEY = "keiba-viewer:nav-w", MIN = 160, DEF = 250;
+  const max = () => Math.max(MIN, Math.min(640, window.innerWidth - 480));
+  const setW = w => { const v = Math.round(Math.max(MIN, Math.min(max(), w))); document.documentElement.style.setProperty("--nav-w", v + "px"); return v; };
+  try { const w = +localStorage.getItem(KEY); if (w) setW(w); } catch (e) {}
+  const h = document.getElementById("navResize");
+  if (!h) return;
+  h.addEventListener("pointerdown", e => {
+    e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add("drag"); document.body.classList.add("nav-resizing");
+    const move = ev => setW(ev.clientX);
+    const up = ev => {
+      h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
+      h.classList.remove("drag"); document.body.classList.remove("nav-resizing");
+      try { localStorage.setItem(KEY, String(setW(ev.clientX))); } catch (err) {}
+    };
+    h.addEventListener("pointermove", move); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
+  });
+  h.addEventListener("dblclick", () => { setW(DEF); try { localStorage.removeItem(KEY); } catch (e) {} });
+})();
 // 携帯: ヘッダの表示中のレース(青い欄)を押すと、レース一覧を開く・たたむ(2026-11-16 ユーザーの指示)
 // 11/28 ユーザーの指示でやめた(レース一覧の横帯はいつもヘッダのすぐ下に出す)
 document.getElementById("status").addEventListener("click", () => {

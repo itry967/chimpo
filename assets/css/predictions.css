@@ -96,12 +96,17 @@ details.mypred { margin-top: 12px; padding: 12px; border: 1px solid var(--line);
 #drop.over, body.dragging #drop { border-color: var(--accent); background: var(--accent-soft); }
 body.dragging::after { content: "ここに落とす"; position: fixed; inset: 0; display: grid; place-items: center;
   font-size: 28px; background: color-mix(in srgb, var(--accent-soft) 85%, transparent); color: var(--accent); z-index: 20; }
-#app { display: grid; grid-template-columns: 250px minmax(var(--main-min), 1fr); gap: 0; min-height: calc(100vh - 50px); }
+#app { display: grid; grid-template-columns: var(--nav-w, 250px) minmax(var(--main-min), 1fr); gap: 0; min-height: calc(100vh - 50px); }
 :root { --main-min: 960px; }   /* 右側の最低幅。窓が狭いときはページを横にスライドして見る */
 body.nav-closed #app { grid-template-columns: 0 minmax(var(--main-min), 1fr); }
 body.nav-closed nav { visibility: hidden; border: 0; }
 #navToggle { font-size: 16px; line-height: 1; padding: 4px 9px; }
 #app[hidden] { display: none; }
+/* レース一覧の右端をつかんで幅を変える(2026-12-13 ユーザーの指示「レース一覧の端っこをつかんで左右の領域を調節できるように」)。ダブルクリックで元の幅 */
+#navResize { position: fixed; top: 50px; bottom: 0; left: calc(var(--nav-w, 250px) - 2px); width: 7px; cursor: col-resize; z-index: 6; touch-action: none; }
+#navResize:hover, #navResize.drag { background: var(--accent-soft); box-shadow: inset -2px 0 0 var(--accent); }
+body.nav-closed #navResize, #app[hidden] ~ #navResize { display: none; }
+body.nav-resizing { cursor: col-resize; user-select: none; }
 nav { border-right: 1px solid var(--line); background: var(--panel); overflow-y: auto; max-height: calc(100vh - 50px);
   position: sticky; top: 50px; }
 nav .day { padding: 8px 12px 4px; font-weight: 600; color: var(--muted); font-size: 12px; }
@@ -125,7 +130,7 @@ nav .extra { padding: 8px 12px; border-top: 1px solid var(--line); margin-top: 8
 main { padding: 16px; min-width: 0; }
 /* 右側の結果の欄(結果があるレースだけ) */
 #result { display: none; }
-body.has-result:not(.result-closed) #app { grid-template-columns: 250px minmax(var(--main-min), 1fr) 420px; }
+body.has-result:not(.result-closed) #app { grid-template-columns: var(--nav-w, 250px) minmax(var(--main-min), 1fr) 420px; }
 body.has-result.nav-closed:not(.result-closed) #app { grid-template-columns: 0 minmax(var(--main-min), 1fr) 420px; }
 body.has-result:not(.result-closed) #result { display: block; border-left: 1px solid var(--line); background: var(--panel);
   overflow-y: auto; max-height: calc(100vh - 50px); position: sticky; top: 50px; padding: 8px 10px; font-size: 12px; }
@@ -361,6 +366,7 @@ table.grid td.gmark[data-m="消"] { color: var(--muted); text-decoration: line-t
 .pace .pl { color: var(--muted); font-size: 13px; }
 @media (max-width: 760px) {
   :root { --main-min: 720px; }
+  #navResize { display: none; }
   #app { grid-template-columns: minmax(var(--main-min), 1fr); }
   body.nav-closed #app { grid-template-columns: minmax(var(--main-min), 1fr); }
   body.nav-closed nav { display: none; }

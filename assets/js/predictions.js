@@ -147,6 +147,11 @@ async function readFile(file, path, modifiedTime) {
       t: num(r["予想タイム"]), tl: num(r["タイム_下"]), th: num(r["タイム_上"]) }])));
     return 1;
   }
+  if (cols.includes("race_id") && cols.includes("JRA風_前日まで")) {   // レーティング_….csv(JRA風。地方の走りからの値は 12/13 から)
+    state.jraRate = state.jraRate || new Map();
+    state.jraRate.set(rows[0].race_id, new Map(rows.map(r => [String(+r.umaban), r])));
+    return 1;
+  }
   if (cols.includes("race_id") && cols.includes("平均_勝率")) {
     const rid = rows[0].race_id;
     if (rows.some(r => r.race_id !== rid)) return 0;   // 複数のレースが入った CSV(昔の形)は読まない
@@ -2631,8 +2636,19 @@ document.addEventListener("click", e => {
   personModal(a.dataset.rid, "騎手", a.dataset.name);
 });
 const jkLink = (rid, r) => { const nm = jockeyOf(rid, r); return nm ? `<a href="#" class="jkLink" data-rid="${rid}" data-name="${esc(nm)}" title="押すと条件別のレーティング">${esc(nm)}</a>` : `<span class="dim">-</span>`; };
+// JRA で走っていない馬(地方・海外から来た馬)の、地方の走りから出した JRA風レーティング(2026-12-13 ユーザーの指示)。
+// ほかの馬の値(U27)とは尺度が違うので「地」を付けて薄く出し、並べ替えには入れない。
+function narRatingCell(r) {
+  const x = state.jraRate?.get(String(r.race_id))?.get(String(+r.umaban));
+  const v = num(x?.["JRA風_前日まで"]);
+  if (!x || num(x["JRA風_地方から"]) !== 1 || v == null) return `<span class="dim">-</span>`;
+  const title = `JRAで走っていないので、地方の走り(${num(x["JRA風_地方の走数"]) ?? "?"}走)から出したJRA風レーティング(前日まで)。` +
+    `ほかの馬の値とは尺度が違う(並べ替えには入れない)。2019〜2023年の確かめでは、地方の走りだけの馬の先着を当てた割合は65%(JRAの馬全体は66%)。確度は低`;
+  return `<span class="dim" title="${esc(title)}">地 ${v.toFixed(1)}</span>`;
+}
 function ratingCell(r, name) {
   const v = name === "騎手レーティング" ? jockeyRating(r) : horseRating(r);
+  if ((v == null || !Number.isFinite(v)) && name === "馬レーティング") return narRatingCell(r);
   if (v == null || !Number.isFinite(v)) return `<span class="dim">-</span>`;
   const n = num(r["騎手レーティング対象数"]);
   if (name === "騎手レーティング") {

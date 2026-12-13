@@ -1081,8 +1081,9 @@ function reviewHits(rid, tickets) {
   }
   return { cost, back, hit, n, pending };
 }
-// 予想の質(0〜100点): 勝ち馬の対数損失と、予想順位と着順の順位相関を、検証期間(2019〜2023年)の全レースの中の位置にして平均する。
-// 基準は回顧の CSV の「質の基準_勝ち馬」「質の基準_順番」(0,1,…,100% 点)。計算は raceday.quality_values と同じ
+// 予想の質(0〜100点): 勝ち馬の対数損失と、予想順位と着順の順位相関と、1〜3着の馬に付けていた勝率の合計(馬券内。12/13 から)を、
+// 検証期間(2019〜2023年)の全レースの中の位置にして平均する。
+// 基準は回顧の CSV の「質の基準_勝ち馬」「質の基準_順番」「質の基準_馬券内」(0,1,…,100% 点)。馬券内の基準が無い古い回顧は2つの平均。計算は raceday.quality_values と同じ
 function rankAvg(vals, desc) {
   const idx = vals.map((v, i) => [v, i]).sort((a, b) => desc ? b[0] - a[0] : a[0] - b[0]);
   const out = new Array(vals.length);
@@ -1110,6 +1111,7 @@ function posIn(q, v) {
 function predictionQuality(rows, res, rv) {
   const qll = String(rv["質の基準_勝ち馬"] || "").split(",").filter(Boolean).map(Number);
   const qrho = String(rv["質の基準_順番"] || "").split(",").filter(Boolean).map(Number);
+  const qt3 = String(rv["質の基準_馬券内"] || "").split(",").filter(Boolean).map(Number);
   if (qll.length < 2 || qrho.length < 2) return null;
   const juni = new Map(res.map(r => [String(+r["馬番"]), num(r["着順"])]));
   const xs = rows.map(r => ({ p: num(r["平均_勝率"]), j: juni.get(String(+r.umaban)) })).filter(x => x.p != null && x.j != null && x.j > 0);
@@ -1121,7 +1123,10 @@ function predictionQuality(rows, res, rv) {
   const rho = corr(rankAvg(xs.map(x => x.p), true), rankAvg(xs.map(x => x.j), false));
   if (rho == null) return null;
   const sWin = 100 - posIn(qll, ll), sOrder = posIn(qrho, rho);
-  return { score: Math.round((sWin + sOrder) / 2), sWin: Math.round(sWin), sOrder: Math.round(sOrder), ll, rho };
+  const top3 = xs.filter(x => x.j <= 3).reduce((a, x) => a + x.p, 0) / tot;   // 1〜3着の馬に付けていた勝率の合計
+  const sTop3 = qt3.length >= 2 ? posIn(qt3, top3) : null;
+  const score = sTop3 == null ? (sWin + sOrder) / 2 : (sWin + sOrder + sTop3) / 3;
+  return { score: Math.round(score), sWin: Math.round(sWin), sOrder: Math.round(sOrder), sTop3: sTop3 == null ? null : Math.round(sTop3), top3, ll, rho };
 }
 const qualityWord = s => s >= 80 ? ["とても良く当たった", "up"] : s >= 60 ? ["良く当たった", "up"] : s >= 40 ? ["ふつう", "gray"] : s >= 20 ? ["外れた", "warn"] : ["大きく外れた", "down"];
 
@@ -1259,7 +1264,8 @@ function renderReview(rid, rows) {
     const [word, tone] = qualityWord(q.score);
     h += `<div class="quality"><span class="ql">予想の質</span><b class="qs">${q.score}</b><span class="muted">/100</span>` +
       `<span class="chip ${tone}">${word}</span><span class="muted">勝ち馬の確率 ${q.sWin} 点(勝率 ${pct(Math.exp(-q.ll))})・` +
-      `順番の当たり方 ${q.sOrder} 点(予想順位と着順の相関 ${q.rho.toFixed(2)})</span>` +
+      `順番の当たり方 ${q.sOrder} 点(予想順位と着順の相関 ${q.rho.toFixed(2)})` +
+      (q.sTop3 != null ? `・馬券内の当たり方 ${q.sTop3} 点(1〜3着の馬の勝率の合計 ${pct(q.top3)})` : "") + `</span>` +
       `<div class="bar"><i style="width:${q.score}%"></i></div></div>`;
   }
   const pl = predictedLaps(r0, state.info.get(rid));
@@ -1321,7 +1327,7 @@ function renderReview(rid, rows) {
       `<td class="n">${l3p != null ? l3p.toFixed(1) : "-"}<span class="dim">→</span>${l3r != null ? l3r.toFixed(1) : "-"}</td>` +
       `<td>${esc(styleOf(pr))}<span class="dim">→</span>${esc(r["脚質"] || "-")}</td></tr>`;
   }
-  h += `</table></div><div class="note">予想の質は、勝ち馬に付けていた勝率(対数損失)と、予想順位と着順の順位相関を、` +
+  h += `</table></div><div class="note">予想の質は、勝ち馬に付けていた勝率(対数損失)と、予想順位と着順の順位相関と、1〜3着の馬に付けていた勝率の合計(馬券内。12/13 から。前の回顧は前の2つだけ)を、` +
     `検証期間(2019〜2023年)の全レースの中で上から何%かの点(0〜100)にして平均したもの。50 がふつうのレース。` +
     `ペースのずれは前半1000m の実際 − 予想(マイナスは予想より速い。±0.3秒以内は「ほぼ予想どおり」、1.0秒を超えると「大きく」)。` +
     `基準は同じ競馬場・芝ダ・距離の過去3年(前日まで)のレース。差は予想順位 − 着順で、緑は予想より5つ以上上、赤は5つ以上下。` +

@@ -271,6 +271,8 @@ tr.why:hover td, tr.horse:hover + tr.why td { background: var(--accent-soft); }
 .uma { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; font-weight: 700;
   border: 1px solid var(--line); }
 .name { font-weight: 600; white-space: nowrap; }
+.hn-sire { display: inline-flex; flex-direction: column; vertical-align: middle; line-height: 1.15; }
+.hn-sire .sire { align-self: flex-end; font-size: 10px; font-weight: 400; color: var(--muted); }
 .bar { position: relative; height: 18px; min-width: 90px; background: var(--bg); border-radius: 4px; overflow: hidden; }
 .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--bar); border-radius: 4px; }
 .bar.b2 i { background: var(--bar2); }

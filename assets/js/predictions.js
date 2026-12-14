@@ -800,6 +800,11 @@ const NK_BOOKMARKLET = `javascript:(function(){var m=location.hash.match(/kbm=([
   `var k=0;(function next(){if(k>=q.length){alert('netkeiba に印を転記しました(変えた馬 '+q.length+'頭)。OK でこのタブを閉じます');history.replaceState(null,'',location.pathname+location.search);setTimeout(function(){try{if(window.opener&&!window.opener.closed)window.opener.focus();}catch(e){}window.close();},800);return;}` +
   `var x=q[k++];if(window.jQuery)jQuery(x[0]).trigger('click');else x[0].click();setTimeout(next,400);})();})();`;
 // 外国招待馬の印(11/25 CodeX がローカルに入れたもの。11/29 ユーザーの指示で公開用にも)
+// 馬名の右下に小さく父の名前(2026-12-14 ユーザーの指示)。予想 CSV の「父」は表示だけの列。無い(古い CSV の)ときは馬名だけ
+function horseNameSire(r) {
+  const sire = String(r["父"] ?? "").trim();
+  return sire ? `<span class="hn-sire">${esc(r.horse_name)}<span class="sire" title="父 ${esc(sire)}">${esc(sire)}</span></span>` : esc(r.horse_name);
+}
 function foreignHorseNote(r) {
   return String(r["所属コード"] ?? "").trim() === "4" ? ` <span class="chip warn" title="海外の走は予想用の過去走に十分反映されないため、評価の確度は低めです">外国招待・確度注意</span>` : "";
 }
@@ -1949,7 +1954,7 @@ function renderRace(rid) {
     const w = num(r["馬体重"]), z = num(r["増減"]);
     const why = catChips(r) + reasonChips(r);
     html += `<tr class="horse${why ? " has-why" : ""}" data-key="${key}"><td class="rank">${esc(r["平均_順位"])}${changeView() ? moveMark(rankMove(r)) : ""}</td><td class="mark-col">${markSelect(rid, r.umaban)}</td>` +
-      `<td>${umaBadge(r.umaban, nUma)}</td><td class="name">${esc(r.horse_name)}${foreignHorseNote(r)}${blockCaution(r)}${num(r["オッズで取消"]) === 1 ? ' <span class="dim">取消</span>' : ""}${cdot(r, "予想")}</td><td class="n">${ratingCell(r, "馬レーティング")}</td><td>${bar(num(r["平均_勝率"]), maxWin)}${changeView() ? winMove(r) : ""}</td><td>${placeBar(top2(r), top3(r), maxTop3)}${preTops(r, ms)}</td>` +
+      `<td>${umaBadge(r.umaban, nUma)}</td><td class="name">${horseNameSire(r)}${foreignHorseNote(r)}${blockCaution(r)}${num(r["オッズで取消"]) === 1 ? ' <span class="dim">取消</span>' : ""}${cdot(r, "予想")}</td><td class="n">${ratingCell(r, "馬レーティング")}</td><td>${bar(num(r["平均_勝率"]), maxWin)}${changeView() ? winMove(r) : ""}</td><td>${placeBar(top2(r), top3(r), maxTop3)}${preTops(r, ms)}</td>` +
       `<td class="n hide-sm">${w == null ? "" : w + (z == null ? "" : `<span class="dim">(${z > 0 ? "+" : ""}${z})</span>`)}</td>` +
       `<td class="jk"${jockeyRatingTitle(r) ? ` title="${esc(jockeyRatingTitle(r))}" tabindex="0"` : ""}>${jkLink(rid, r)}</td>` +
       `<td class="n">${ratingCell(r, "騎手レーティング")}</td>` +

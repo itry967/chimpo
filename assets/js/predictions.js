@@ -1956,10 +1956,10 @@ function renderRace(rid) {
     const w = num(r["馬体重"]), z = num(r["増減"]);
     const why = catChips(r) + reasonChips(r);
     html += `<tr class="horse${why ? " has-why" : ""}" data-key="${key}"><td class="rank">${esc(r["平均_順位"])}${changeView() ? moveMark(rankMove(r)) : ""}</td><td class="mark-col">${markSelect(rid, r.umaban)}</td>` +
-      `<td>${umaBadge(r.umaban, nUma)}</td><td class="name">${horseNameSire(r)}${foreignHorseNote(r)}${blockCaution(r)}${num(r["オッズで取消"]) === 1 ? ' <span class="dim">取消</span>' : ""}${cdot(r, "予想")}</td><td class="n">${ratingCell(r, "馬レーティング")}</td><td>${bar(num(r["平均_勝率"]), maxWin)}${changeView() ? winMove(r) : ""}</td><td>${placeBar(top2(r), top3(r), maxTop3)}${preTops(r, ms)}</td>` +
+      `<td>${umaBadge(r.umaban, nUma)}</td><td class="name">${horseNameSire(r)}${foreignHorseNote(r)}${blockCaution(r)}${num(r["オッズで取消"]) === 1 ? ' <span class="dim">取消</span>' : ""}${cdot(r, "予想")}</td><td class="n">${ratingCell(r, "馬レーティング")}${ratingConf(r, "馬レーティング")}</td><td>${bar(num(r["平均_勝率"]), maxWin)}${changeView() ? winMove(r) : ""}</td><td>${placeBar(top2(r), top3(r), maxTop3)}${preTops(r, ms)}</td>` +
       `<td class="n hide-sm">${w == null ? "" : w + (z == null ? "" : `<span class="dim">(${z > 0 ? "+" : ""}${z})</span>`)}</td>` +
       `<td class="jk"${jockeyRatingTitle(r) ? ` title="${esc(jockeyRatingTitle(r))}" tabindex="0"` : ""}>${jkLink(rid, r)}</td>` +
-      `<td class="n">${ratingCell(r, "騎手レーティング")}</td>` +
+      `<td class="n">${ratingCell(r, "騎手レーティング")}${ratingConf(r, "騎手レーティング")}</td>` +
       `<td class="n">${odds != null ? `${fix(odds)}<span class="dim ninki">${ninki.get(String(r.umaban))}人気</span>` : `<span class="dim">—</span>`}</td>` +
       `<td class="n">${fix(num(r["妥当オッズ_単勝"]))}${gapMark(getOdds(rid, r.umaban, r), num(r["妥当オッズ_単勝"]), "単勝")}${colMove(r, "妥当オッズ_単勝", 1, true)} / ` +
       `${fix(num(r["妥当オッズ_複勝"]))}${gapMark(num(r["複勝オッズ_下限"]), num(r["妥当オッズ_複勝"]), "複勝(下限)")}${colMove(r, "妥当オッズ_複勝", 1, true)}</td>` +
@@ -2781,6 +2781,26 @@ function fairRange(r, ms, col) {
   const v = ms.map(m => num(r[`${m}_${col}`])).filter(x => x != null && x > 0);
   if (!v.length) return "";
   return `${fix(1 / Math.max(...v))}〜${fix(1 / Math.min(...v))}`;
+}
+// レーティングの確度の印(2026-12-14 ユーザーの指示「馬名の横に出てる確度みたいに」)。印と色は cdot の3段階(● 高・◐ 中・○ 低)と同じ。
+// 馬: レーティング_….csv の「確度」(前に走った数 5走以上で高・2〜4走で中・1走/外国馬/地方から来た馬は低。day_ratings.py)。
+// 騎手: 人のレーティング.csv の「確度」(前日までの3年の騎乗 300走以上で高・60走以上で中)。どちらも表示だけ
+function ratingConf(r, name) {
+  let c, tip;
+  if (name === "騎手レーティング") {
+    if (jockeyRating(r) == null) return "";
+    const p = personRow(r.race_id, "騎手", r.jockey_name || jockeyOf(r.race_id, r));
+    c = p?.["確度"];
+    tip = `騎手レーティングの確度 ${c}: 前日までの3年の騎乗 ${num(p?.["3年_走数"]) ?? "?"}走(300走以上で高・60走以上で中・それより少ないと低)`;
+  } else {
+    const x = state.jraRate?.get(String(r.race_id))?.get(String(+r.umaban));
+    c = x?.["確度"];
+    const why = num(x?.["外国馬"]) === 1 ? "外国馬" : num(x?.["JRA風_地方から"]) === 1 ? "地方から来た馬" : (num(x?.["JRA風_走数"]) > 0 ? `前に走った数 ${num(x?.["JRA風_走数"])}走` : "JRA でまだ走っていない");
+    tip = `馬レーティングの確度 ${c}: ${why}(5走以上で高・2〜4走で中・1走だけ・外国馬・地方から来た馬は低)`;
+  }
+  if (!c) return "";
+  const cls = { "高": "h", "中": "m", "低": "l" }[c] || "m";
+  return `<span class="cdot c${cls}" title="${esc(tip)}">${{ "高": "●", "中": "◐", "低": "○" }[c] || "◐"}</span>`;
 }
 function cdot(r, name) {
   // 予想の数字の確度の印。点(0〜100)があれば5段階の円グラフ(○ ◔ ◑ ◕ ●)、無い古い CSV は3段階(● ◐ ○)。上にのせると点と根拠

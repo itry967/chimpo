@@ -808,10 +808,12 @@ function horseNameSire(r) {
 function foreignHorseNote(r) {
   return String(r["所属コード"] ?? "").trim() === "4" ? ` <span class="chip warn" title="海外の走は予想用の過去走に十分反映されないため、評価の確度は低めです">外国招待・確度注意</span>` : "";
 }
+// 進路注意の印は、指数で3段階の濃さにする(2026-12-14 ユーザーの指示。80〜86 薄い・87〜93 ふつう・94 以上 濃い。12月の印 177 頭の指数の 1/3・2/3 点がほぼ 86・93)
+function blockCautionLevel(x) { return x == null ? 2 : x >= 94 ? 3 : x >= 87 ? 2 : 1; }
 function blockCaution(r) {
-  return String(r["進路注意"] ?? "").trim() === "注意"
-    ? ` <span class="chip block-caution" title="進路注意 指数 ${esc(r["進路注意_指数"] ?? "-")}(直線の入りで同じ進路のすぐ前に馬がいそうな度合い。80 以上で印)。直線の入りで進路がふさがりやすい見込みです。勝率・予想順位・買い目には使っていない表示専用の注意印です" tabindex="0">進路注意</span>`
-    : "";
+  if (String(r["進路注意"] ?? "").trim() !== "注意") return "";
+  const lv = blockCautionLevel(num(r["進路注意_指数"]));
+  return ` <span class="chip block-caution bc${lv}" title="進路注意 指数 ${esc(r["進路注意_指数"] ?? "-")}・${["", "弱", "中", "強"][lv]}(直線の入りで同じ進路のすぐ前に馬がいそうな度合い。80 以上で印。80〜86 は薄く・87〜93 はふつう・94 以上は濃く表示)。直線の入りで進路がふさがりやすい見込みです。勝率・予想順位・買い目には使っていない表示専用の注意印です" tabindex="0">進路注意</span>`;
 }
 function nkRaceId(rid) { return rid.slice(0, 4) + rid.slice(8, 16); }
 // ---------- netkeiba(IPAT 連動馬券購入)への買い目の転記(2026-11-22 ユーザーの指示) ----------

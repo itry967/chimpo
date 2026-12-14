@@ -170,6 +170,8 @@ table.rvt th { color: var(--muted); font-weight: normal; }
 h3 button.help { float: right; padding: 0 8px; font-size: 12px; line-height: 1.6; border-radius: 999px; }
 .chip.grade { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
 .chip.block-caution { margin-left: 5px; background: var(--warn-soft); color: var(--warn); border: 1px solid currentColor; font-weight: 700; }
+.chip.block-caution.bc1 { background: transparent; border-style: dashed; font-weight: 600; opacity: .75; }
+.chip.block-caution.bc3 { background: var(--warn); color: #fff; border-color: var(--warn); }
 header { min-width: 100%; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
 .card h2 { margin: 0 0 4px; font-size: 18px; }

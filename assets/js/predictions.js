@@ -161,8 +161,10 @@ async function readFile(file, path, modifiedTime) {
     return 1;
   }
   if (cols.includes("race_id") && cols.includes("JRA風_前日まで")) {   // レーティング_….csv(JRA風。地方の走りからの値は 12/13 から)
+    const rid = rows[0].race_id;
+    if (!rid || rows.some(r => r.race_id !== rid)) return 0;
     state.jraRate = state.jraRate || new Map();
-    state.jraRate.set(rows[0].race_id, new Map(rows.map(r => [String(+r.umaban), r])));
+    state.jraRate.set(rid, new Map(rows.map(r => [String(+r.umaban), r])));
     return 1;
   }
   if (cols.includes("race_id") && cols.includes("平均_勝率")) {
@@ -2619,40 +2621,65 @@ function horseRating(r) {
   return num("馬レーティング_U71" in r ? r["馬レーティング_U71"] : r["馬レーティング"]);
 }
 // 人のレーティング(人のレーティング.csv。2026-11-28 ユーザーの指示「騎手は表示の期間を3年に」「騎手名を押すと通算・1年・3年・芝・ダ・競馬場・距離別」)
-function personRow(rid, kind, name) {
-  const rows = state.people?.get(String(rid).slice(0, 8));
-  return rows && name ? rows.find(x => x["区分"] === kind && x["名前"] === name) || null : null;
+const sameCode = (a, b) => a != null && a !== "" && b != null && b !== "" && String(a).replace(/^0+/, "") === String(b).replace(/^0+/, "");
+function personLookup(rid, kind, name, code) {
+  const rows = state.people?.get(String(rid).slice(0, 8)) || [];
+  if (code) return {row: rows.find(x => x["区分"] === kind && sameCode(x["コード"], code))};
+  const matches = name ? rows.filter(x => x["区分"] === kind && x["名前"] === name) : [];
+  return {row: matches.length === 1 ? matches[0] : null, ambiguous: matches.length > 1};
+}
+function jockeyCode(r) {
+  return r.jockey_cd || state.jraRate?.get(r.race_id)?.get(String(+r.umaban))?.jockey_cd;
+}
+function jockeyLookup(r) {
+  return personLookup(r.race_id, "騎手", jockeyOf(r.race_id, r), jockeyCode(r));
 }
 const personScore = v => v == null || !Number.isFinite(v) ? null : Math.max(0, 50 + v * 100);
-function jockeyRating(r) {
-  const p = personRow(r.race_id, "騎手", r.jockey_name || jockeyOf(r.race_id, r));
+const ambiguousPerson = kind => `同名の${kind}が複数いるため特定できません。`;
+function jockeyRating(r, {row: p, ambiguous} = jockeyLookup(r)) {
+  if (ambiguous) return null;
   if (p) { const n = num(p["3年_走数"]); return n > 0 ? num(p["3年"]) : null; }   // 3年(人のレーティング.csv)が無い日は前の1年の列
   const n = num(r["騎手レーティング対象数"]);
   return n != null && n > 0 ? num(r["騎手レーティング"]) : null;
 }
 function jockeyRatingTitle(r) {
-  const v = jockeyRating(r);
+  const lookup = jockeyLookup(r), p = lookup.row;
+  if (lookup.ambiguous) return ambiguousPerson("騎手");
+  const v = jockeyRating(r, lookup);
   if (v == null || !Number.isFinite(v)) return "";
-  const p = personRow(r.race_id, "騎手", r.jockey_name || jockeyOf(r.race_id, r));
-  return p ? `騎手レーティング(前日までの3年): ${personScore(v).toFixed(1)}点(基準50点、${num(p["3年_走数"])}走・確度 ${p["確度"]})。騎手名を押すと条件別` :
+  return p ? `騎手レーティング(前日までの3年): ${personScore(v).toFixed(1)}点(基準50点、${num(p["3年_走数"])}走・確度 ${confidenceLevel(num(p["3年_走数"]), "騎手")})。騎手名を押すと条件別` :
     `騎手レーティング(前日までの1年): ${personScore(v).toFixed(1)}点(基準50点、対象 ${num(r["騎手レーティング対象数"])}走)`;
 }
 const JYO_NAME = c => (typeof JYO !== "undefined" && JYO[String(c).padStart(2, "0")]) || c;
-function confByRuns(n, kind, origin = "") {
+function horseConfidenceContext(x, r) {
+  const origin = [num(x["外国馬"]) === 1 || r["所属コード"] === "4" ? "外国馬" : "",
+    num(x["JRA風_地方から"]) === 1 ? "地方の走りで補完" : ""].filter(Boolean).join("・");
+  const recentJra = num(x["地方所属"]) === 1 ? num(x["直近5走のJRAの数"]) : null;
+  return {origin, recentJra};
+}
+function confidenceLevel(n, kind, {origin, recentJra} = {}) {
+  if (origin) return "低";
+  if (kind === "馬") return n >= 5 && (recentJra == null || recentJra >= 3) ? "高" : n >= 2 ? "中" : "低";
+  return n >= 120 ? "高" : n >= 40 ? "中" : "低";
+}
+function confByRuns(n, kind, context = {}, runLabel = "", level = confidenceLevel(n, kind, context)) {
   const horse = kind === "馬", high = horse ? 5 : 120, mid = horse ? 2 : 40;
-  const level = !origin && n >= high ? "高" : !origin && n >= mid ? "中" : "低";
-  const why = [origin, n == null ? "走数不明" : `${horse ? "参考にした走数" : "この条件の走数"} ${n}走`].filter(Boolean).join("・");
-  const tip = `確度 ${level}：${why}（${high}走以上で高、${mid}走以上で中${origin ? "。外国馬・地方から来た馬は低" : ""}）`;
+  const label = runLabel || (horse ? "参考にした走数" : "この条件の走数");
+  const recent = context.recentJra == null ? "" : `地方所属・直近5走のうちJRA ${context.recentJra}走`;
+  const why = [context.origin, n == null ? "走数不明" : `${label} ${n}走`, recent].filter(Boolean).join("・");
+  const rule = context.origin ? "外国馬・地方の走りで補完した馬は低" :
+    `${mid}走以上で中、${high}走以上で高${recent ? "。直近5走でJRAが3走未満なら中が上限" : ""}`;
+  const tip = `確度 ${level}：${why}（${rule}）`;
   return ratingDot(level, tip);
 }
 function ratingDot(level, tip) {
   const [cls, mark] = { "高": ["ch", "●"], "中": ["cm", "◐"], "低": ["cl", "○"] }[level] || ["cm", "◐"];
   return `<span class="cdot ${cls}" title="${esc(tip)}" aria-label="${esc(tip)}">${mark}</span>`;
 }
-function ratingRow(label, value, runs, kind, {origin = "", match = false, featured = false, digits = 1} = {}) {
+function ratingRow(label, value, runs, kind, {context, match = false, featured = false, digits = 1} = {}) {
   const v = kind === "馬" ? value : runs > 0 ? personScore(value) : null;
-  const score = Number.isFinite(v) ? `<b>${v.toFixed(digits)}</b>${confByRuns(runs, kind, origin)}` : `<span class="dim">-</span>`;
-  return `<tr class="${match || featured ? "rating-match" : ""}${featured ? " rating-feature" : ""}"><td>${esc(label)}</td><td class="n">${score}</td><td class="n">${runs == null ? "-" : runs.toLocaleString("ja-JP")}</td></tr>`;
+  const score = Number.isFinite(v) ? `<b>${v.toFixed(digits)}</b>${confByRuns(runs, kind, context)}` : `<span class="dim">-</span>`;
+  return `<tr class="${featured ? "rating-match rating-feature" : match ? "rating-condition" : ""}"><td>${esc(label)}</td><td class="n">${score}</td><td class="n">${runs == null ? "-" : runs.toLocaleString("ja-JP")}</td></tr>`;
 }
 const ratingGroup = label => `<tr class="rating-group"><th colspan="3">${esc(label)}</th></tr>`;
 const ratingTable = rows => `<table><thead><tr><th>条件</th><th class="n">値</th><th class="n">走数</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -2660,10 +2687,10 @@ const ratingTable = rows => `<table><thead><tr><th>条件</th><th class="n">値<
 function horseRatings(x, r) {
   if (!x) return `<p class="muted">この馬のレーティングはありません。</p>`;
   const n = num(x["JRA風_走数"]), local = num(x["JRA風_地方から"]) === 1;
-  const origin = [num(x["外国馬"]) === 1 || r["所属コード"] === "4" ? "外国馬" : "", local ? "地方から来た馬" : ""].filter(Boolean).join("・");
+  const context = horseConfidenceContext(x, r);
   const category = x["JRA風_今年の最高の距離区分"];
   const catLabel = {S: "短距離", M: "マイル", I: "中距離", L: "長距離", E: "超長距離"}[category] || category;
-  const row = (key, label, runs = n, digits = 1) => ratingRow(label, num(x[key]), runs, "馬", {origin, digits});
+  const row = (key, label, runs = n, digits = 1) => ratingRow(label, num(x[key]), runs, "馬", {context, digits});
   let rows = ratingGroup("JRA風") + row("JRA風_前日まで", "前日まで") +
     row("JRA風_今年の最高", `今年の最高（${catLabel || "-"}）`) +
     row("JRA風_今回の距離区分での最高", "今回の距離区分での最高") + row("JRA風_前走", "前走") +
@@ -2684,40 +2711,34 @@ function horseRatings(x, r) {
     const wlabel = (label, key) => { const v = num(x[key]); return now != null && v != null ? `${label}（今回 ${now - v > 0 ? "+" : ""}${Math.round(now - v)}kg）` : label; };
     const bestDay = String(x["理想体重_最高の走の日"] || ""), bestV = num(x["理想体重_最高の走の値"]);
     rows += ratingGroup("理想体重（kg）") +
-      ratingRow(wlabel("3着以内のときの平均", "理想体重_3着内"), num(x["理想体重_3着内"]), num(x["理想体重_3着内の走数"]) ?? 0, "馬", {origin, digits: 0}) +
-      ratingRow(wlabel("今回と同じ芝ダ・距離区分で3着以内", "理想体重_同条件"), num(x["理想体重_同条件"]), num(x["理想体重_同条件の走数"]) ?? 0, "馬", {origin, digits: 0}) +
+      ratingRow(wlabel("3着以内のときの平均", "理想体重_3着内"), num(x["理想体重_3着内"]), num(x["理想体重_3着内の走数"]) ?? 0, "馬", {context, digits: 0}) +
+      ratingRow(wlabel("今回と同じ芝ダ・距離区分で3着以内", "理想体重_同条件"), num(x["理想体重_同条件"]), num(x["理想体重_同条件の走数"]) ?? 0, "馬", {context, digits: 0}) +
       ratingRow(wlabel(`いちばん良い走り${bestDay.length === 8 ? `（${+bestDay.slice(0, 4)}/${+bestDay.slice(4, 6)}/${+bestDay.slice(6)}${bestV != null ? `・${bestV.toFixed(1)}` : ""}）` : ""}`, "理想体重_最高の走"),
-        num(x["理想体重_最高の走"]), num(x["理想体重_最高の走の走数"]) ?? 0, "馬", {origin, digits: 0});
+        num(x["理想体重_最高の走"]), num(x["理想体重_最高の走の走数"]) ?? 0, "馬", {context, digits: 0});
   }
   rows += ratingGroup("独自のレーティング") + row("独自_全体", "全体", n, 2) + row("独自_全体のぶれ", "全体のぶれ", n, 2) +
     row("独自_今回の芝ダ距離", "今回の芝ダ・距離", num(x["独自_今回の芝ダ距離の走数"]), 2);
-  const reason = [origin, n == null ? "JRAの走数不明" : `JRA ${n}走`, local ? `地方 ${num(x["JRA風_地方の走数"]) ?? "-"}走` : ""].filter(Boolean).join("・");
+  const reason = [context.origin, n == null ? "JRAの走数不明" : `JRA ${n}走`, local ? `地方 ${num(x["JRA風_地方の走数"]) ?? "-"}走` : "",
+    context.recentJra == null ? "" : `地方所属・直近5走のうちJRA ${context.recentJra}走`].filter(Boolean).join("・");
   return `<p>確度 ${esc(x["確度"] || "-")}（${esc(reason)}）</p>${ratingTable(rows)}<p class="note">前日までの走りから推定した馬の強さです。距離別の最高は今回と同じ芝ダで集計しています。条件別の走数がない項目では、確度の目安にしたJRAの走数を示します。</p>`;
 }
 
+const trainerSplits = ["休み明け(10週以上)", "間隔4週以内", "遠征", "北海道遠征", "昇級初戦", "乗り替わり"];
 function currentRatingConditions(r, info) {
   const conditions = new Set();
   const debut = r.jyoken_cd === "701" || /新馬/.test(info["レース名"] || "");
   if (debut) conditions.add("新馬戦");
   if (!debut && (+r.age === 2 || /[2２]歳/.test(info["レース名"] || ""))) conditions.add("2歳戦");
   if (+r.sex_cd === 2 || r["性別"] === "牝" || (info["条件の印"] || "").includes("牝馬限定")) conditions.add("牝馬");
-  const days = num(r.days_since ?? r["前走からの日数"]);
-  if (days >= 70) conditions.add("休み明け(10週以上)");
-  if (days > 0 && days <= 28) conditions.add("間隔4週以内");
-  const region = num(r["所属コード"] ?? r.tozai_cd), venue = +r.race_id.slice(8, 10);
-  if ((region === 1 && venue >= 7 && venue <= 10) || (region === 2 && venue >= 3 && venue <= 6)) conditions.add("遠征");
-  if ((region === 1 || region === 2) && [1, 2].includes(venue)) conditions.add("北海道遠征");
-  if ((r.prev_jockey_cd && r.jockey_cd && +r.prev_jockey_cd !== +r.jockey_cd) ||
-      (r["前走騎手"] && r.jockey_name && r["前走騎手"] !== r.jockey_name)) conditions.add("乗り替わり");
-  if (num(r.prev_class_level) != null && num(r.class_level) > num(r.prev_class_level)) conditions.add("昇級初戦");
+  for (const key of trainerSplits) if (num(r[key]) === 1) conditions.add(key);
   return conditions;
 }
 
 function personRatings(r, kind, name, code) {
   const rid = r.race_id, day = rid.slice(0, 8), venue = rid.slice(8, 10), info = state.info.get(rid) || {};
-  const sameCode = (a, b) => a != null && a !== "" && b != null && b !== "" && String(a).replace(/^0+/, "") === String(b).replace(/^0+/, "");
-  const p = code ? state.people?.get(day)?.find(v => v["区分"] === kind && sameCode(v["コード"], code)) : personRow(rid, kind, name);
+  const {row: p, ambiguous} = personLookup(rid, kind, name, code);
   const heading = kind === "騎手" ? "" : `<h3>${esc(kind)}　${esc(p?.["名前"] || name || "")}</h3>`;
+  if (ambiguous) return heading + `<p class="muted">${esc(ambiguousPerson(kind))}</p>`;
   const surface = info["芝ダ"] || r["芝ダ"], distance = num(info["距離"] || r["距離"]);
   const exact = state.peopleConditions?.get(day);
   let rows = "";
@@ -2726,11 +2747,13 @@ function personRatings(r, kind, name, code) {
       v["場"].padStart(2, "0") === venue && v["芝ダ"] === surface && num(v["距離"]) === distance);
     rows += ratingGroup("今回と同じ条件（3年）") + ratingRow(`${JYO_NAME(venue)}・${surface} ${distance}m`, num(found?.["値"]), num(found?.["走数"]) ?? 0, kind, {featured: true});
     // 2条件の組み合わせ(12/15 ユーザーの指示「足して確度も出して」): 場×芝ダ(距離が空の行)・芝ダ×距離(場が空の行)
-    const same = v => v["区分"] === kind && sameCode(v["コード"], p?.["コード"] || code) && v["芝ダ"] === surface;
-    const vs = exact.find(v => same(v) && v["場"] && v["場"].padStart(2, "0") === venue && !v["距離"]);
-    const sd = exact.find(v => same(v) && !v["場"] && num(v["距離"]) === distance);
-    rows += ratingRow(`${JYO_NAME(venue)}・${surface}（距離は問わない）`, num(vs?.["値"]), num(vs?.["走数"]) ?? 0, kind) +
-      ratingRow(`${surface} ${distance}m（競馬場は問わない）`, num(sd?.["値"]), num(sd?.["走数"]) ?? 0, kind);
+    if (exact.some(v => !v["場"] || !v["距離"])) {
+      const same = v => v["区分"] === kind && sameCode(v["コード"], p?.["コード"] || code) && v["芝ダ"] === surface;
+      const vs = exact.find(v => same(v) && v["場"] && v["場"].padStart(2, "0") === venue && !v["距離"]);
+      const sd = exact.find(v => same(v) && !v["場"] && num(v["距離"]) === distance);
+      rows += ratingRow(`${JYO_NAME(venue)}・${surface}（距離は問わない）`, num(vs?.["値"]), num(vs?.["走数"]) ?? 0, kind) +
+        ratingRow(`${surface} ${distance}m（競馬場は問わない）`, num(sd?.["値"]), num(sd?.["走数"]) ?? 0, kind);
+    }
   }
   if (p) {
     const matches = currentRatingConditions(r, info);
@@ -2740,7 +2763,7 @@ function personRatings(r, kind, name, code) {
       ["競馬場（3年）", Object.keys(p).filter(k => /^場\d+$/.test(k))], ["距離（3年）", Object.keys(bands)],
       ["馬の条件（3年）", ["牝馬", "2歳戦", "新馬戦"]]
     ];
-    if (kind === "調教師") groups.push(["調教師の条件（3年）", ["休み明け(10週以上)", "間隔4週以内", "遠征", "北海道遠征", "昇級初戦", "乗り替わり"]]);
+    if (kind === "調教師") groups.push(["調教師の条件（3年）", trainerSplits]);
     for (const [group, keys] of groups) {
       const available = keys.filter(k => k in p);
       if (!available.length) continue;
@@ -2764,10 +2787,16 @@ function showRatingModal(title, content, trigger) {
   dialog.setAttribute("aria-label", title);
   dialog.innerHTML = `<div class="bpz"><div class="bpz-bar"><b>${esc(title)}</b><button type="button" autofocus>閉じる</button></div><div class="rating-body">${content}
     <p class="note">人の点数は50点が基準です。馬の強さから見込んだ着順より上なら点数が上がります。新馬戦は着順の真ん中を基準にします。走数が少ないほど50点に寄せています。</p>
-    <p class="note">確度は ● 高・◐ 中・○ 低。人は40走で中、120走で高。馬は2走で中、5走で高。外国馬・地方から来た馬は低です。ここで示す値は表示用で、予想や買い目には使っていません。</p></div></div>`;
+    <p class="note">確度は ● 高・◐ 中・○ 低。人は40走で中、120走で高。馬は各行の走数が2走以上で中、5走以上で高です。地方所属馬は、前日までの直近5走でJRAが3走未満なら中が上限です（直近5走の内訳があるCSVのみ）。外国馬と地方の走りで値を補った馬は常に低です。ここで示す値は表示用で、予想や買い目には使っていません。</p></div></div>`;
   dialog.querySelector("button").onclick = () => dialog.close();
   dialog.onclick = e => { if (e.target === dialog) dialog.close(); };
-  dialog.onclose = () => { dialog.remove(); trigger?.focus({preventScroll: true}); };
+  const linkType = trigger.classList.contains("jkLink") ? ".jkLink" : ".horse-rating-link";
+  const link = `${linkType}[data-rid="${CSS.escape(trigger.dataset.rid)}"][data-uma="${CSS.escape(trigger.dataset.uma)}"]`;
+  const scope = trigger.closest(".viz-card") ? ".viz-card " : "tr.horse ";
+  dialog.onclose = () => {
+    dialog.remove();
+    (trigger.isConnected ? trigger : document.querySelector(scope + link) || document.querySelector(link))?.focus({preventScroll: true});
+  };
   document.body.appendChild(dialog);
   dialog.showModal();
 }
@@ -2783,7 +2812,7 @@ function horseRatingModal(r, trigger) {
 }
 function personModal(rid, kind, name, r, trigger) {
   const x = state.jraRate?.get(rid)?.get(String(+r?.umaban));
-  showRatingModal(`${kind} ${name} のレーティング`, personRatings({...r, ...x, race_id: rid}, kind, name, r?.jockey_cd || x?.jockey_cd), trigger);
+  showRatingModal(`${kind} ${name} のレーティング`, personRatings({...r, ...x, race_id: rid}, kind, name, r && jockeyCode(r)), trigger);
 }
 document.addEventListener("click", e => {
   const a = e.target.closest?.(".jkLink, .horse-rating-link");
@@ -2806,7 +2835,9 @@ function narRatingCell(r) {
   return `<span class="dim" title="${esc(title)}">地 ${v.toFixed(1)}</span>`;
 }
 function ratingCell(r, name) {
-  const v = name === "騎手レーティング" ? jockeyRating(r) : horseRating(r);
+  const lookup = name === "騎手レーティング" ? jockeyLookup(r) : null;
+  if (lookup?.ambiguous) return `<span class="dim" title="${esc(ambiguousPerson("騎手"))}">特定できません</span>`;
+  const v = lookup ? jockeyRating(r, lookup) : horseRating(r);
   if ((v == null || !Number.isFinite(v)) && name === "馬レーティング") return narRatingCell(r);
   if (v == null || !Number.isFinite(v)) return `<span class="dim">-</span>`;
   const n = num(r["騎手レーティング対象数"]);
@@ -2929,22 +2960,16 @@ function fairRange(r, ms, col) {
   return `${fix(1 / Math.max(...v))}〜${fix(1 / Math.min(...v))}`;
 }
 // レーティングの確度の印(2026-12-14 ユーザーの指示「馬名の横に出てる確度みたいに」)。印と色は cdot の3段階(● 高・◐ 中・○ 低)と同じ。
-// 馬: レーティング_….csv の「確度」(前に走った数 5走以上で高・2〜4走で中・1走/外国馬/地方から来た馬は低。day_ratings.py)。
-// 騎手: 人のレーティング.csv の「確度」(前日までの3年の騎乗 300走以上で高・60走以上で中)。どちらも表示だけ
+// 馬の一覧には day_ratings.py が CSV に保存した全体の確度を使う。
+// 騎手: 旧CSVも含めて3年の走数からモーダルと同じ基準で判定する。
 function ratingConf(r, name) {
-  let c, tip;
   if (name === "騎手レーティング") {
-    if (jockeyRating(r) == null) return "";
-    const p = personRow(r.race_id, "騎手", r.jockey_name || jockeyOf(r.race_id, r));
-    c = p?.["確度"];
-    tip = `騎手レーティングの確度 ${c}: 前日までの3年の騎乗 ${num(p?.["3年_走数"]) ?? "?"}走(300走以上で高・60走以上で中・それより少ないと低)`;
-  } else {
-    const x = state.jraRate?.get(String(r.race_id))?.get(String(+r.umaban));
-    c = x?.["確度"];
-    const why = num(x?.["外国馬"]) === 1 ? "外国馬" : num(x?.["JRA風_地方から"]) === 1 ? "地方から来た馬" : (num(x?.["JRA風_走数"]) > 0 ? `前に走った数 ${num(x?.["JRA風_走数"])}走` : "JRA でまだ走っていない");
-    tip = `馬レーティングの確度 ${c}: ${why}(5走以上で高・2〜4走で中・1走だけ・外国馬・地方から来た馬は低)`;
+    const lookup = jockeyLookup(r);
+    if (!lookup.row || jockeyRating(r, lookup) == null) return "";
+    return confByRuns(num(lookup.row["3年_走数"]), "騎手", {}, "前日までの3年の騎乗");
   }
-  return c ? ratingDot(c, tip) : "";
+  const x = state.jraRate?.get(String(r.race_id))?.get(String(+r.umaban));
+  return x?.["確度"] ? confByRuns(num(x["JRA風_走数"]), "馬", horseConfidenceContext(x, r), "JRAの走数", x["確度"]) : "";
 }
 function cdot(r, name) {
   // 予想の数字の確度の印。点(0〜100)があれば5段階の円グラフ(○ ◔ ◑ ◕ ●)、無い古い CSV は3段階(● ◐ ○)。上にのせると点と根拠
@@ -5291,7 +5316,7 @@ function startWatch(dir) {
   state.dir = dir;
   const tick = async () => {
     try {
-      await loadFiles(await readDir(state.dir), true);
+      await loadFiles(await readDir(dir, dir.name + "/"), true);
       document.getElementById("status").textContent += `・${new Date().toTimeString().slice(0, 5)} に読み直し`;
     } catch (e) { document.getElementById("status").textContent = "フォルダを読めませんでした: " + e.message; }
   };

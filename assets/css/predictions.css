@@ -644,6 +644,7 @@ dialog.rating-dialog:not([open]) { display: none; }
 .rating-body .n { white-space: nowrap; text-align: right; }
 .rating-group th { color: var(--muted); font-size: 12px; padding-top: 10px; }
 .rating-match { background: var(--accent-soft); }
+.rating-condition td:first-child { box-shadow: inset 2px 0 var(--muted); }
 .rating-feature { border-inline-start: 3px solid var(--accent); }
 .bpz-view { flex: 1; min-height: 0; padding: 8px; user-select: none; position: relative; }
 .bpz-tools { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 6px; padding: 6px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.3); }

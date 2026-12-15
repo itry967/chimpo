@@ -2751,7 +2751,19 @@ function currentRatingConditions(r, info) {
       (r["前走騎手"] && r.jockey_name && r["前走騎手"] !== r.jockey_name))
   };
   for (const key of trainerSplits) if (key in r && r[key] !== "" && r[key] != null ? num(r[key]) === 1 : legacy[key]) conditions.add(key);
+  // 乗り替わり(12/15 ユーザーの指示「乗り替わりの強調も直して」): 馬の CSV は前日に作るので、前走の騎手コードがあれば今日の騎手と比べ直す
+  if ("前走の騎手コード" in r) {
+    const prev = r["前走の騎手コード"], now = currentJockeyCode(r.race_id, r.umaban);
+    if (!prev) conditions.delete("乗り替わり");                       // 初出走
+    else if (now) conditions[sameCode(prev, now) ? "delete" : "add"]("乗り替わり");
+  }
   return conditions;
+}
+// 今日の騎手のコード: 予想 CSV の行から(コードが無ければ騎手名で引く。同名で特定できなければ null)
+function currentJockeyCode(rid, umaban) {
+  const p = (state.races?.get(rid) || []).find(x => String(+x.umaban) === String(+umaban));
+  if (!p) return null;
+  return jockeyCode(p) || jockeyLookup(p).row?.["コード"] || null;
 }
 
 function personRatings(r, kind, name, code) {

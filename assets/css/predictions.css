@@ -633,7 +633,7 @@ a.dayRace:hover, a.toDay:hover { text-decoration: underline; }
 .bpz { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; width: min(900px, 100%); height: min(860px, 100%); display: flex; flex-direction: column; overflow: hidden; }
 .bpz-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .bpz-bar button { min-width: 36px; }
-a.horse-rating-link { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+a.horse-rating-link, a.horse-rating-link:link, a.horse-rating-link:visited, a.horse-rating-link:hover { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; -webkit-tap-highlight-color: transparent; }   /* 馬名は元の文字色のまま(押せることは点線で。12/15 ユーザーの指示) */
 dialog.rating-dialog { box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none; border: 0; margin: 0; color: var(--text); }
 dialog.rating-dialog:not([open]) { display: none; }
 .rating-dialog .bpz { width: min(520px, 100%); height: auto; max-height: 100%; }

@@ -2636,7 +2636,8 @@ function jockeyCode(r) {
   return normCode(r.jockey_cd) ? r.jockey_cd : null;
 }
 function jockeyLookup(r) {
-  return personLookup(r.race_id, "騎手", jockeyOf(r.race_id, r), jockeyCode(r));
+  // 騎手名は予想 CSV の行だけ(結果の CSV の騎手は表示の名前にだけ使い、点数の照合には使わない。強調の今日の騎手と同じ)
+  return personLookup(r.race_id, "騎手", r.jockey_name || "", jockeyCode(r));
 }
 const personScore = v => v == null || !Number.isFinite(v) ? null : Math.max(0, 50 + v * 100);
 const ambiguousPerson = kind => `同名の${kind}が複数いるため特定できません。`;
@@ -2744,7 +2745,8 @@ function currentRatingConditions(r, info) {
     "遠征": (region === 1 && venue >= 7 && venue <= 10) || (region === 2 && venue >= 3 && venue <= 6),
     "北海道遠征": (region === 1 || region === 2) && [1, 2].includes(venue),
     "昇級初戦": num(r.prev_class_level) != null && num(r.class_level) > num(r.prev_class_level),
-    "乗り替わり": Boolean((r.prev_jockey_cd && r.jockey_cd && +r.prev_jockey_cd !== +r.jockey_cd) ||
+    "乗り替わり": Boolean((normCode(r.prev_jockey_cd) && normCode(currentJockeyCode(r.race_id, r.umaban)) &&
+      !sameCode(r.prev_jockey_cd, currentJockeyCode(r.race_id, r.umaban))) ||
       (r["前走騎手"] && r.jockey_name && r["前走騎手"] !== r.jockey_name))
   };
   for (const key of trainerSplits) if (key in r && r[key] !== "" && r[key] != null ? num(r[key]) === 1 : legacy[key]) conditions.add(key);
@@ -2838,7 +2840,8 @@ function showRatingModal(title, content, trigger) {
 
 function horseRatingModal(r, trigger) {
   const x = state.jraRate?.get(r.race_id)?.get(String(+r.umaban));
-  const entry = {...r, ...x};
+  const {jockey_cd: _stale, ...xs} = x || {};   // 馬の CSV の騎手コードは前日のもの。予想の行の値を上書きさせない
+  const entry = {...r, ...xs};
   let content = `<h3>馬のレーティング</h3>${horseRatings(x, r)}`;
   for (const [kind, key] of [["調教師", "trainer"], ["馬主", "owner"]]) {
     content += personRatings(entry, kind, entry[key + "_name"] || entry[kind + "名"] || entry[kind], entry[key + "_cd"] || entry[kind + "コード"]);
@@ -2847,7 +2850,10 @@ function horseRatingModal(r, trigger) {
 }
 function personModal(rid, kind, name, r, trigger) {
   const x = state.jraRate?.get(rid)?.get(String(+r?.umaban));
-  showRatingModal(`${kind} ${name} のレーティング`, personRatings({...r, ...x, race_id: rid}, kind, name, r && jockeyCode(r)), trigger);
+  // 馬の CSV(前日に作った)の騎手コードは前の騎手のことがあるので、予想の行の jockey_cd を上書きさせない。
+  // 点数の照合の名前も予想 CSV の行だけ(名前が無ければコードも無いときは特定しない)
+  const {jockey_cd: _stale, ...xs} = x || {};
+  showRatingModal(`${kind} ${name} のレーティング`, personRatings({...r, ...xs, race_id: rid}, kind, r?.jockey_name || "", r && jockeyCode(r)), trigger);
 }
 document.addEventListener("click", e => {
   const a = e.target.closest?.(".jkLink, .horse-rating-link");

@@ -2678,6 +2678,17 @@ function horseRatings(x, r) {
     rows += ratingGroup("条件別の最高（JRA・全期間）");
     for (const [key, count, label] of splits) rows += row("JRA風_" + key, label, num(x[`JRA風_${count}の走数`]));
   }
+  // 理想体重(12/15 ユーザーの指示「このレースでのこの馬の理想体重」「確度アイコンつけて」)。前日までの JRA の走から。今回の馬体重が分かれば差も出す
+  if ("理想体重_3着内" in x) {
+    const now = num(r["馬体重"]);
+    const wlabel = (label, key) => { const v = num(x[key]); return now != null && v != null ? `${label}（今回 ${now - v > 0 ? "+" : ""}${Math.round(now - v)}kg）` : label; };
+    const bestDay = String(x["理想体重_最高の走の日"] || ""), bestV = num(x["理想体重_最高の走の値"]);
+    rows += ratingGroup("理想体重（kg）") +
+      ratingRow(wlabel("3着以内のときの平均", "理想体重_3着内"), num(x["理想体重_3着内"]), num(x["理想体重_3着内の走数"]) ?? 0, "馬", {origin, digits: 0}) +
+      ratingRow(wlabel("今回と同じ芝ダ・距離区分で3着以内", "理想体重_同条件"), num(x["理想体重_同条件"]), num(x["理想体重_同条件の走数"]) ?? 0, "馬", {origin, digits: 0}) +
+      ratingRow(wlabel(`いちばん良い走り${bestDay.length === 8 ? `（${+bestDay.slice(0, 4)}/${+bestDay.slice(4, 6)}/${+bestDay.slice(6)}${bestV != null ? `・${bestV.toFixed(1)}` : ""}）` : ""}`, "理想体重_最高の走"),
+        num(x["理想体重_最高の走"]), num(x["理想体重_最高の走の走数"]) ?? 0, "馬", {origin, digits: 0});
+  }
   rows += ratingGroup("独自のレーティング") + row("独自_全体", "全体", n, 2) + row("独自_全体のぶれ", "全体のぶれ", n, 2) +
     row("独自_今回の芝ダ距離", "今回の芝ダ・距離", num(x["独自_今回の芝ダ距離の走数"]), 2);
   const reason = [origin, n == null ? "JRAの走数不明" : `JRA ${n}走`, local ? `地方 ${num(x["JRA風_地方の走数"]) ?? "-"}走` : ""].filter(Boolean).join("・");
@@ -2714,6 +2725,12 @@ function personRatings(r, kind, name, code) {
     const found = exact.find(v => v["区分"] === kind && sameCode(v["コード"], p?.["コード"] || code) &&
       v["場"].padStart(2, "0") === venue && v["芝ダ"] === surface && num(v["距離"]) === distance);
     rows += ratingGroup("今回と同じ条件（3年）") + ratingRow(`${JYO_NAME(venue)}・${surface} ${distance}m`, num(found?.["値"]), num(found?.["走数"]) ?? 0, kind, {featured: true});
+    // 2条件の組み合わせ(12/15 ユーザーの指示「足して確度も出して」): 場×芝ダ(距離が空の行)・芝ダ×距離(場が空の行)
+    const same = v => v["区分"] === kind && sameCode(v["コード"], p?.["コード"] || code) && v["芝ダ"] === surface;
+    const vs = exact.find(v => same(v) && v["場"] && v["場"].padStart(2, "0") === venue && !v["距離"]);
+    const sd = exact.find(v => same(v) && !v["場"] && num(v["距離"]) === distance);
+    rows += ratingRow(`${JYO_NAME(venue)}・${surface}（距離は問わない）`, num(vs?.["値"]), num(vs?.["走数"]) ?? 0, kind) +
+      ratingRow(`${surface} ${distance}m（競馬場は問わない）`, num(sd?.["値"]), num(sd?.["走数"]) ?? 0, kind);
   }
   if (p) {
     const matches = currentRatingConditions(r, info);

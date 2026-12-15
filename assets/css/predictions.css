@@ -633,6 +633,18 @@ a.dayRace:hover, a.toDay:hover { text-decoration: underline; }
 .bpz { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; width: min(900px, 100%); height: min(860px, 100%); display: flex; flex-direction: column; overflow: hidden; }
 .bpz-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .bpz-bar button { min-width: 36px; }
+a.horse-rating-link { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+dialog.rating-dialog { box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none; border: 0; margin: 0; color: var(--text); }
+dialog.rating-dialog:not([open]) { display: none; }
+.rating-dialog .bpz { width: min(520px, 100%); height: auto; max-height: 100%; }
+.rating-dialog .bpz-bar b { flex: 1; }
+.rating-body { padding: 0 12px 12px; overflow: auto; overscroll-behavior: contain; }
+.rating-body h3 { margin: 16px 0 6px; }
+.rating-body th, .rating-body td { padding: 4px 5px; white-space: normal; }
+.rating-body .n { white-space: nowrap; text-align: right; }
+.rating-group th { color: var(--muted); font-size: 12px; padding-top: 10px; }
+.rating-match { background: var(--accent-soft); }
+.rating-feature { border-inline-start: 3px solid var(--accent); }
 .bpz-view { flex: 1; min-height: 0; padding: 8px; user-select: none; position: relative; }
 .bpz-tools { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 6px; padding: 6px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 .bpz-tools button { min-width: 36px; font-size: 15px; }

@@ -2621,22 +2621,19 @@ function horseRating(r) {
   return num("馬レーティング_U71" in r ? r["馬レーティング_U71"] : r["馬レーティング"]);
 }
 // 人のレーティング(人のレーティング.csv。2026-11-28 ユーザーの指示「騎手は表示の期間を3年に」「騎手名を押すと通算・1年・3年・芝・ダ・競馬場・距離別」)
-const sameCode = (a, b) => a != null && a !== "" && b != null && b !== "" && String(a).replace(/^0+/, "") === String(b).replace(/^0+/, "");
+// コードの照合: 先頭の 0・数値で読まれた ".0" を落としてそろえる。すべて 0(騎手未定など)は「コード無し」(12/16 Codex の指摘)
+const normCode = v => v == null ? "" : String(v).trim().replace(/\.0+$/, "").replace(/^0+/, "");
+const sameCode = (a, b) => { const x = normCode(a); return x !== "" && x === normCode(b); };
 function personLookup(rid, kind, name, code) {
   const rows = state.people?.get(String(rid).slice(0, 8)) || [];
-  if (code) return {row: rows.find(x => x["区分"] === kind && sameCode(x["コード"], code))};
+  if (normCode(code)) return {row: rows.find(x => x["区分"] === kind && sameCode(x["コード"], code))};
   const matches = name ? rows.filter(x => x["区分"] === kind && x["名前"] === name) : [];
   return {row: matches.length === 1 ? matches[0] : null, ambiguous: matches.length > 1};
 }
-// 騎手コード(12/15 Codex の指摘): 予想 CSV の騎手コードは騎手名と同じ行なので、そのまま使う。それが無い古い CSV では、
-// 馬の CSV のコードは前日に作ったもので乗り替わり前の騎手のことがあるため、その人の名前が表示の騎手名と同じときだけ使う
+// 騎手コード: 予想 CSV の騎手コード(騎手名と同じ行)だけを使う。馬の CSV のコードは前日に作ったもので、乗り替わりや
+// 同名の別の騎手のことがあるので使わない。コードの無い古い CSV は騎手名で引く(同名がいれば特定しない。12/15・12/16 Codex の指摘)
 function jockeyCode(r) {
-  if ("jockey_cd" in r) return r.jockey_cd || null;
-  const aux = state.jraRate?.get(r.race_id)?.get(String(+r.umaban))?.jockey_cd;
-  if (!aux) return null;
-  const name = jockeyOf(r.race_id, r);
-  const row = (state.people?.get(String(r.race_id).slice(0, 8)) || []).find(x => x["区分"] === "騎手" && sameCode(x["コード"], aux));
-  return row && (!name || row["名前"] === name) ? aux : null;
+  return normCode(r.jockey_cd) ? r.jockey_cd : null;
 }
 function jockeyLookup(r) {
   return personLookup(r.race_id, "騎手", jockeyOf(r.race_id, r), jockeyCode(r));
@@ -2752,18 +2749,24 @@ function currentRatingConditions(r, info) {
   };
   for (const key of trainerSplits) if (key in r && r[key] !== "" && r[key] != null ? num(r[key]) === 1 : legacy[key]) conditions.add(key);
   // 乗り替わり(12/15 ユーザーの指示「乗り替わりの強調も直して」): 馬の CSV は前日に作るので、前走の騎手コードがあれば今日の騎手と比べ直す
+  // 前走・今日の両方の騎手が分かったときだけ付ける(初出走・騎手未定・同名で特定できないときは付けない。12/16 Codex の指摘)
   if ("前走の騎手コード" in r) {
     const prev = r["前走の騎手コード"], now = currentJockeyCode(r.race_id, r.umaban);
-    if (!prev) conditions.delete("乗り替わり");                       // 初出走
-    else if (now) conditions[sameCode(prev, now) ? "delete" : "add"]("乗り替わり");
+    conditions.delete("乗り替わり");
+    if (normCode(prev) && normCode(now) && !sameCode(prev, now)) conditions.add("乗り替わり");
   }
   return conditions;
 }
-// 今日の騎手のコード: 予想 CSV の行から(コードが無ければ騎手名で引く。同名で特定できなければ null)
+// 今日の騎手のコード: 予想 CSV のその行だけから決める(結果の CSV の騎手は使わない)。コードが無ければ、空でない騎手名が
+// その日の人のレーティングで一人に決まるときだけ、その人のコード
 function currentJockeyCode(rid, umaban) {
   const p = (state.races?.get(rid) || []).find(x => String(+x.umaban) === String(+umaban));
   if (!p) return null;
-  return jockeyCode(p) || jockeyLookup(p).row?.["コード"] || null;
+  if (jockeyCode(p)) return p.jockey_cd;
+  const name = p.jockey_name;
+  if (!name) return null;
+  const rows = (state.people?.get(String(rid).slice(0, 8)) || []).filter(x => x["区分"] === "騎手" && x["名前"] === name);
+  return rows.length === 1 ? rows[0]["コード"] : null;
 }
 
 function personRatings(r, kind, name, code) {

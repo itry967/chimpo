@@ -2628,8 +2628,15 @@ function personLookup(rid, kind, name, code) {
   const matches = name ? rows.filter(x => x["区分"] === kind && x["名前"] === name) : [];
   return {row: matches.length === 1 ? matches[0] : null, ambiguous: matches.length > 1};
 }
+// 騎手コード(12/15 Codex の指摘): 予想 CSV の騎手コードは騎手名と同じ行なので、そのまま使う。それが無い古い CSV では、
+// 馬の CSV のコードは前日に作ったもので乗り替わり前の騎手のことがあるため、その人の名前が表示の騎手名と同じときだけ使う
 function jockeyCode(r) {
-  return r.jockey_cd || state.jraRate?.get(r.race_id)?.get(String(+r.umaban))?.jockey_cd;
+  if ("jockey_cd" in r) return r.jockey_cd || null;
+  const aux = state.jraRate?.get(r.race_id)?.get(String(+r.umaban))?.jockey_cd;
+  if (!aux) return null;
+  const name = jockeyOf(r.race_id, r);
+  const row = (state.people?.get(String(r.race_id).slice(0, 8)) || []).find(x => x["区分"] === "騎手" && sameCode(x["コード"], aux));
+  return row && (!name || row["名前"] === name) ? aux : null;
 }
 function jockeyLookup(r) {
   return personLookup(r.race_id, "騎手", jockeyOf(r.race_id, r), jockeyCode(r));
@@ -2728,9 +2735,22 @@ function currentRatingConditions(r, info) {
   const conditions = new Set();
   const debut = r.jyoken_cd === "701" || /新馬/.test(info["レース名"] || "");
   if (debut) conditions.add("新馬戦");
-  if (!debut && (+r.age === 2 || /[2２]歳/.test(info["レース名"] || ""))) conditions.add("2歳戦");
+  // 2歳の新馬戦は「新馬戦」と「2歳戦」の両方に当たる(12/15 Codex の指摘)
+  if (+r.age === 2 || /[2２]歳/.test(info["レース名"] || "")) conditions.add("2歳戦");
   if (+r.sex_cd === 2 || r["性別"] === "牝" || (info["条件の印"] || "").includes("牝馬限定")) conditions.add("牝馬");
-  for (const key of trainerSplits) if (num(r[key]) === 1) conditions.add(key);
+  // 調教師の条件: 馬の CSV にその列があれば(0 も含めて)その値を使う。列の無い古い CSV では、前の版と同じく表示用の列から判定する(12/15 Codex の指摘)
+  const days = num(r.days_since ?? r["前走からの日数"]);
+  const region = num(r["所属コード"] ?? r.tozai_cd), venue = +String(r.race_id).slice(8, 10);
+  const legacy = {
+    "休み明け(10週以上)": days >= 70,
+    "間隔4週以内": days > 0 && days <= 28,
+    "遠征": (region === 1 && venue >= 7 && venue <= 10) || (region === 2 && venue >= 3 && venue <= 6),
+    "北海道遠征": (region === 1 || region === 2) && [1, 2].includes(venue),
+    "昇級初戦": num(r.prev_class_level) != null && num(r.class_level) > num(r.prev_class_level),
+    "乗り替わり": Boolean((r.prev_jockey_cd && r.jockey_cd && +r.prev_jockey_cd !== +r.jockey_cd) ||
+      (r["前走騎手"] && r.jockey_name && r["前走騎手"] !== r.jockey_name))
+  };
+  for (const key of trainerSplits) if (key in r && r[key] !== "" && r[key] != null ? num(r[key]) === 1 : legacy[key]) conditions.add(key);
   return conditions;
 }
 

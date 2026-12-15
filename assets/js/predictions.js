@@ -1971,7 +1971,7 @@ function renderRace(rid) {
     const why = catChips(r) + reasonChips(r);
     html += `<tr class="horse${why ? " has-why" : ""}" data-key="${key}"><td class="rank">${esc(r["平均_順位"])}${changeView() ? moveMark(rankMove(r)) : ""}</td><td class="mark-col">${markSelect(rid, r.umaban)}</td>` +
       `<td>${umaBadge(r.umaban, nUma)}</td><td class="name">${horseNameSire(r)}${foreignHorseNote(r)}${blockCaution(r)}${num(r["オッズで取消"]) === 1 ? ' <span class="dim">取消</span>' : ""}${cdot(r, "予想")}</td><td class="n">${ratingCell(r, "馬レーティング")}${ratingConf(r, "馬レーティング")}</td><td>${bar(num(r["平均_勝率"]), maxWin)}${changeView() ? winMove(r) : ""}</td><td>${placeBar(top2(r), top3(r), maxTop3)}${preTops(r, ms)}</td>` +
-      `<td class="n hide-sm">${w == null ? "" : w + (z == null ? "" : `<span class="dim">(${z > 0 ? "+" : ""}${z})</span>`)}</td>` +
+      `<td class="n">${w == null ? "" : w + (z == null ? "" : `<span class="dim">(${z > 0 ? "+" : ""}${z})</span>`)}</td>` +
       `<td class="jk"${jockeyRatingTitle(r) ? ` title="${esc(jockeyRatingTitle(r))}" tabindex="0"` : ""}>${jkLink(rid, r)}</td>` +
       `<td class="n">${ratingCell(r, "騎手レーティング")}${ratingConf(r, "騎手レーティング")}</td>` +
       `<td class="n">${odds != null ? `${fix(odds)}<span class="dim ninki">${ninki.get(String(r.umaban))}人気</span>` : `<span class="dim">—</span>`}</td>` +
@@ -2269,7 +2269,7 @@ function horseCols(rid) {
     ["馬<br>レーティング", r => horseRating(r), -1, "n", "前日までの走りと対戦相手から推定した独自の強さ。JRA公式値ではない"],
     ["勝率", r => num(r["平均_勝率"]), -1, "", ""],
     ["2・3着内", t3, -1, "", "3着内の確率で並べる"],
-    ["馬体重", r => num(r["馬体重"]), -1, "n hide-sm", ""],
+    ["馬体重", r => num(r["馬体重"]), -1, "n", ""],
     ["騎手", r => jockeyOf(rid, r), 1, "", "騎手(予想 CSV の時点。騎手変更は予想の作り直しで入る)"],
     ["騎手<br>レーティング", r => jockeyRating(r), -1, "n", "騎乗馬の強さから見込まれる着順と実際の差を50点基準に換算。騎手名に合わせると詳細を表示"],   // 2026-11-22 ユーザーの指示: 2・3着内の右に
     ["単勝<br>オッズ", o, 1, "n", ""],   // 11/28 ユーザーの指示: 妥当オッズと左右を入れ替え

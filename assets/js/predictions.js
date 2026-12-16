@@ -688,7 +688,8 @@ function canFavorite(rows, fav) {
 function favRows(rows, fav) {
   if (!canFavorite(rows, fav)) return [];
   const active = activeRows(rows), factors = raceFactors(rows);
-  const mean = (r, suf) => { const v = fav.map(m => num(r[`${m}${suf}`])).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b) / v.length : null; };
+  // U96(12/16): 予想 CSV に「<モデル>_重み」があれば、当日の平均と同じ重みで平均する(無い日は等しい重み)
+  const mean = (r, suf) => { let s = 0, w = 0; for (const m of fav) { const x = num(r[`${m}${suf}`]); if (x == null) continue; const k = num(r[`${m}_重み`]) ?? 1; s += k * x; w += k; } return w > 0 ? s / w : null; };
   const raw = active.map(r => Math.pow(mean(r, "_勝率"), factors.temp));
   const total = raw.reduce((a, b) => a + b, 0);
   const p = raw.map(v => v / total);

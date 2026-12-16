@@ -3456,17 +3456,30 @@ function harville(raceRows) {
   const q = horses.map(([u, p]) => [u, p / total, Math.pow(p / total, l2), Math.pow(p / total, l3)]);
   if (q.length === 1) return [[q[0][0], null, null, 1]];
   if (q.length === 2) return q.map(([a, p], i) => [a, q[1 - i][0], null, p]);
-  const s2 = q.reduce((a, x) => a + x[2], 0), s3 = q.reduce((a, x) => a + x[3], 0);
+  // U86①(12/16〜): 2・3着の比を、勝った馬(3着は1・2着の馬)の脚質で変える。2着 ∝ q^λ2·exp(b1·s勝·s + b2·s)、
+  // 3着 ∝ q^λ3·exp(c1·(s勝+s2着)/2·s + c2·s)。s は「前に行く度合い」をレースの中で平均0にした値(欠損は 0)。
+  // 係数の列(脚質の補正_…)が無い予想は λ だけの形(b・c = 0)
+  const co = ["脚質の補正_2着の組", "脚質の補正_2着の前", "脚質の補正_3着の組", "脚質の補正_3着の前"].map(k => num(raceRows[0]?.[k]));
+  const useStyle = co.every(v => v != null && Number.isFinite(v));
+  const [b1, b2, c1, c2] = useStyle ? co : [0, 0, 0, 0];
+  const raw = activeRows(raceRows).map(r => num(r["前に行く度合い"]));
+  const known = raw.filter(v => v != null && Number.isFinite(v));
+  const mean = known.length ? known.reduce((a, v) => a + v, 0) / known.length : 0;
+  const st = q.map((_, i) => useStyle && raw[i] != null && Number.isFinite(raw[i]) ? raw[i] - mean : 0);
   const out = [];
-  for (const [a, pa, , ta] of q) for (const [b, , qb, tb] of q) {
-    if (b === a) continue;
-    const d2 = s2 - q.find(x => x[0] === a)[2], d3 = s3 - ta - tb;
-    if (d2 <= 0 || d3 <= 0) continue;
-    for (const [c, , , tc] of q) {
-      if (c === a || c === b) continue;
-      out.push([a, b, c, pa * qb / d2 * tc / d3]);
-    }
-  }
+  q.forEach(([a, pa], i) => {
+    const w2 = q.map((x, j) => j === i ? 0 : x[2] * Math.exp(b1 * st[i] * st[j] + b2 * st[j]));
+    const d2 = w2.reduce((s, v) => s + v, 0);
+    if (!(d2 > 0)) return;
+    q.forEach(([b], j) => {
+      if (j === i) return;
+      const sab = (st[i] + st[j]) / 2;
+      const w3 = q.map((x, k) => k === i || k === j ? 0 : x[3] * Math.exp(c1 * sab * st[k] + c2 * st[k]));
+      const d3 = w3.reduce((s, v) => s + v, 0);
+      if (!(d3 > 0)) return;
+      q.forEach(([c], k) => { if (k !== i && k !== j) out.push([a, b, c, pa * w2[j] / d2 * w3[k] / d3]); });
+    });
+  });
   return out;
 }
 function planTickets(parts, rows) {

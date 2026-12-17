@@ -28,6 +28,7 @@
     hardGap: 1.0,         // 前後に重なる馬との横の最低の間隔(m。馬体の幅 約0.7m に余裕を足したもの。ゲートの1枠 1.15m より狭い)
     escapeSpeed: 3.0,     // 挟まれたときに横に逃げられる速さ(m/秒)
     lookMargin: 3,        // 前の馬をよけ始める余裕(m。追いつく前に空いている所へ出る)
+    maxGain: 0.006,       // 結果の再現で、先頭との差を詰める速さの上限(秒/m。先頭より 1 割ほど速い)
     catchUp: 1.5,         // 前が詰まって遅れた分を取り戻すときに、予想の速さより速く走れる分(m/秒)
     bodyLength: 2.6,      // 前後で重なるとみなす長さ(m、馬と騎手で約2.4m)
     lateralSpeed: 1.0,    // 横に動ける速さ(m/秒)
@@ -174,6 +175,11 @@
       const points = pass.map((rank, i) => [cornerS[i], Math.max(0, rank - 1) * .17]);
       const rise = resultTime(r['上がり3F']), winRise = winner && resultTime(winner['上がり3F']);
       if (rise != null && winRise != null) points.push([Math.max(0, distance - 600), Math.max(0, ((resultTime(r['走破タイム']) ?? winTime) - rise) - (winTime - winRise))]);
+      // 通過順位の差(順位 × 0.17秒)は目安なので、残り600m(上がり3F から出した実際の差)やゴールの差と食い違うことがある。
+      // 短い距離で差を大きく詰める線になると、その区間だけ馬が飛ぶように進む(12/13 中山12R の3角)。
+      // 先頭との差を詰める速さを 1m あたり maxGain 秒までにし、後ろ(信頼できる地点)から前の地点の差を抑える。
+      const ends = points.concat([[distance, finish[u]?.gap ?? 0]]).sort((x, y) => x[0] - y[0]);
+      for (let i = ends.length - 2; i >= 0; i--) ends[i][1] = Math.min(ends[i][1], ends[i + 1][1] + DEFAULTS.maxGain * (ends[i + 1][0] - ends[i][0]));
       return { umaban: u, name: r['馬名'] || p.horse_name || '', expectedRank: num(r['着順']) ?? 999, frontRank: pass[0] ?? 999,
         style: r['脚質'] || p['脚質の予想'] || '', gapPoints: points, status: stopped ? '中止' : '' };
     });

@@ -67,6 +67,12 @@
   const kmh = v => (v*3.6).toFixed(1);
   function current() { return state.plan ? RaceSim.state(state.plan, state.time) : []; }
   function updateOverlay() {
+    // 今何を再生しているか(レース予想・結果・My予想)を画面の左上に出す(12/17 ユーザーの指示)
+    let badge=$('simModeBadge');
+    if(!badge&&$('scene')){badge=document.createElement('div');badge.id='simModeBadge';badge.setAttribute('aria-label','再生している内容');
+      badge.style.cssText='position:absolute;top:12px;left:12px;z-index:2;pointer-events:none;background:rgba(12,22,30,.82);color:#fff;border:1px solid rgba(255,255,255,.24);border-radius:8px;padding:6px 11px;font-size:14px;font-weight:bold';
+      $('scene').appendChild(badge);}
+    if(badge){badge.hidden=!state.plan;badge.textContent=state.modeLabel||'';badge.style.borderColor=state.mode==='result'?'#e7c62c':state.modeLabel==='My予想'?'#ef8ec0':'rgba(255,255,255,.24)';}
     const hud=$('simOverlay'); if(!hud)return;
     hud.hidden=!state.plan||!$('showRunHud').checked;
     if(hud.hidden)return;
@@ -208,7 +214,7 @@
       if(!data) throw Error('コース模型を読み込めません');
       $('simModeResult').disabled=!result?.length; $('simResultMessage').hidden=!!result?.length;
       const setMode = mode => {
-        state.mode=mode; state.time=0; state.paused=true; if(run?.simulation) run=null;
+        state.mode=mode; state.modeLabel=mode==='result'?'結果':mine?'My予想':'レース予想'; state.time=0; state.paused=true; if(run?.simulation) run=null;
         // ?mine=1: ビューアの「自分の予想」(このブラウザの localStorage)を予想の再現に差し込む(結果の再生には使わない)
         let mine=null; if(query.get('mine')==='1'){mine=JSON.parse(localStorage.getItem(`keiba-viewer:mypred:${raceId}`)||'null'); if(!mine) throw Error('このレースの自分の予想がこのブラウザにありません');}
         state.input=mode==='result' ? RaceSim.fromResult(info,preds,result,review,{homeStraight:RaceSim.homeStraight(data,venue,info['芝ダ'],info['距離'])}) : RaceSim.fromCsv(info,preds,times,{homeStraight:RaceSim.homeStraight(data,venue,info['芝ダ'],info['距離'])});
@@ -221,7 +227,7 @@
         $('simHorse').innerHTML=state.plan.horses.map(h=>{const r=state.rows.get(String(h.umaban))||{};return `<option value="${h.umaban}">${h.umaban}番 ${r.horse_name||r['馬名']||''}</option>`}).join('');
         $('simRoster').innerHTML=state.plan.horses.slice().sort((a,b)=>a.order-b.order).map(h=>`<li data-umaban="${h.umaban}"></li>`).join(''); $('simStart').disabled=false; $('simPause').disabled=true; changeView(); updateUi(); updateSimulationSeek();
       };
-      state.setMode=setMode; setMode('prediction'); $('raceSim').hidden=false; $('runControls').hidden=true;
+      state.setMode=setMode; { const first=query.get('mode')==='result'&&result?.length?'result':'prediction'; $('simMode').value=first; setMode(first); }   /* ビューアの「3Dレース再現」リンクは mode=result で開く(12/17) */ $('raceSim').hidden=false; $('runControls').hidden=true;
     } catch(e) { $('status').textContent='レース再現を準備できません: '+e.message; }
   }
   $('simStart').onclick=()=>start(false); $('simPause').onclick=pause; $('simReset').onclick=()=>{state.time=0;start(true)}; $('simView').onchange=changeView;

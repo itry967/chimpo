@@ -1283,7 +1283,7 @@ function renderReview(rid, rows) {
   const fastest = Math.min(...fin.map(r => num(r["上がり3F"])).filter(v => v != null));
   const fastHorses = fin.filter(r => num(r["上がり3F"]) === fastest);
   const q = predictionQuality(rows, res, rv);
-  let h = `<div class="card review"><h3>レース回顧${updTag(["回顧", "結果", "払戻"], rid)}</h3>`;
+  let h = `<div class="card review"><h3>レース回顧${updTag(["回顧", "結果", "払戻"], rid)}${raceSimLinks(rid, true)}</h3>`;
   if (q) {
     const [word, tone] = qualityWord(q.score);
     h += `<div class="quality"><span class="ql">予想の質</span><b class="qs">${q.score}</b><span class="muted">/100</span>` +
@@ -1806,6 +1806,19 @@ function reasonChips(r) {
   return up.length || dn.length ? `<div class="reasons">${up.join("")}${dn.join("")}</div>` : "";
 }
 
+// 3Dコース模型へのリンク(12/17 ユーザーの指示): レース前は「予想」だけ。結果が入ったら「再現」(結果に基づく)も足す。
+//   概要の見出しには両方、レース回顧の見出しには再現だけ(onlyResult)。「自分の予想」のリンクは別(自分の予想の欄)。
+function raceSimLinks(rid, onlyResult) {
+  const venue = ({"05": "tokyo", "06": "nakayama", "07": "chukyo", "09": "hanshin"})[String(rid).slice(8, 10)];
+  if (!venue) return "";
+  const href = mode => `./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(String(rid).slice(0, 8))}&venue=${venue}${mode ? "&mode=" + mode : ""}`;
+  const link = (mode, text, tip) => ` <a class="nk-link" href="${href(mode)}" target="_blank" rel="opener" onclick="return openRaceSimulation(event,this)" title="${tip}">${text} ↗</a>`;
+  const done = (state.results.get(rid) || []).some(r => r["着順"] != null && String(r["着順"]).trim() !== "");
+  const result = done ? link("result", "3Dレース再現", "確定した着順・走破タイム・通過順・上がりから、レースを3Dコース模型で再現します") : "";
+  if (onlyResult) return result;
+  return link("", "3Dレースシミュ", "予想どおりの隊列・着順を3Dコース模型で再生します") + result;
+}
+
 // ユーザー操作から開くことで、ポップアップ制限と既存のログイン引継ぎに対応する。
 function openRaceSimulation(event, link) {
   event.stopPropagation();
@@ -1860,7 +1873,7 @@ function renderRace(rid) {
   const has = c => c in r0;
 
   const simVenue = ({'05':'tokyo','06':'nakayama','07':'chukyo','09':'hanshin'})[rid.slice(8,10)];
-  const simLink = simVenue ? ` <a class="nk-link" href="./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(rid.slice(0,8))}&venue=${simVenue}" target="_blank" rel="opener" onclick="return openRaceSimulation(event,this)">3Dレースシミュ ↗</a>` : '';
+  const simLink = raceSimLinks(rid, false);
   // 見出し
   let html = `<div class="card"><h2>${title(rid)} <span class="muted" style="font-size:14px;font-weight:400">` +
     `${ymdw(rid.slice(0, 8))} 発走 ${hhmm(r0.hasso_time)}・${rows.length}頭</span>` +

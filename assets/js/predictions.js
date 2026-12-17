@@ -1807,7 +1807,7 @@ function reasonChips(r) {
 }
 
 // 3Dコース模型へのリンク(12/17 ユーザーの指示): レース前は「予想」だけ。結果が入ったら「再現」(結果に基づく)も足す。
-//   概要の見出しには両方、レース回顧の見出しには再現だけ(onlyResult)。「自分の予想」のリンクは別(自分の予想の欄)。
+//   概要の見出しには両方、レース回顧の見出しには再現だけ(onlyResult)。「My予想」のリンクは別(My予想の欄)。
 function raceSimLinks(rid, onlyResult) {
   const venue = ({"05": "tokyo", "06": "nakayama", "07": "chukyo", "09": "hanshin"})[String(rid).slice(8, 10)];
   if (!venue) return "";
@@ -2012,7 +2012,7 @@ function renderRace(rid) {
   html += renderCalc(rid);
   html += renderCombos(rid);
   html += modelCard;
-  html += renderMyPred(rid, state.races.get(rid));   // 一番下に「自分の予想」
+  html += renderMyPred(rid, state.races.get(rid));   // 一番下に「My予想」
   document.getElementById("main").innerHTML = html;
   state.favActive = false;   // 変化の印を止めるのは出走馬の表を作るあいだだけ(レース一覧の印は止めない)
   // 並び(2026-11-22 ユーザーの指示): レース概要 → (レース回顧)→ ビジュアライズ予想 → 出走馬 → ほか
@@ -2035,7 +2035,7 @@ function renderRace(rid) {
     s.onclick = e => e.stopPropagation();
     s.onchange = () => {
       setMark(rid, s.dataset.uma, s.value); s.dataset.m = s.value;
-      if (localStorage.getItem(myPredKey(rid))) myPredSend(rid);   // 自分の予想の控えにも印を入れる
+      if (localStorage.getItem(myPredKey(rid))) myPredSend(rid);   // My予想の控えにも印を入れる
       // 出走馬の表とビジュアライズ予想の印は共通(2026-11-22 ユーザーの指示)。同じ馬のもう片方の印も合わせる
       document.querySelectorAll(`select.mark[data-uma="${s.dataset.uma}"]`).forEach(o => {
         if (o !== s) { o.value = s.value; o.dataset.m = s.value; }
@@ -2334,7 +2334,7 @@ function markSelect(rid, uma) {
   return `<select class="mark" data-uma="${esc(uma)}" data-m="${m}" title="印を付ける(「-」で外す)" aria-label="${esc(uma)}番の印">` +
     ["", ...MARKS].map(x => `<option value="${x}" ${x === m ? "selected" : ""}>${x || "-"}</option>`).join("") + `</select>`;
 }
-// ---------- 自分の予想(ユーザーの手入力。2026-12-13)。表示とコース模型の再生だけに使い、モデルの学習・評価には使わない ----------
+// ---------- My予想(ユーザーの手入力。2026-12-13)。表示とコース模型の再生だけに使い、モデルの学習・評価には使わない ----------
 // このブラウザの localStorage にレースごとに覚える: keiba-viewer:mypred:<race_id>。印は出走馬の表と同じもの(keiba-viewer:marks)。
 // 公開版にはサーバーが無いので、控えは送らず、このブラウザにだけ残る(JSON の書き出し・読み込みで移せる)。
 const MYPRED_POINTS = [["start", "スタート"], ["c1", "1角"], ["c2", "2角"], ["c3", "3角"], ["c4", "4角"], ["home", "ゴール前"]];
@@ -2508,7 +2508,7 @@ function renderMyPred(rid, rows) {
       `<td>${input(`${p}.memo`, h.memo, 'type="text" class="mp-memo"', `${u}番のメモ`)}</td></tr>`;
   }).join("");
   const pace = 'type="number" min="7" max="17" step="0.1"';
-  return `<details class="mypred" ${state.myPredOpen ? "open" : ""}><summary>自分の予想(このブラウザに保存)</summary>` +
+  return `<details class="mypred" ${state.myPredOpen ? "open" : ""}><summary>My予想(このブラウザに保存)</summary>` +
     `<div class="mp-row"><button type="button" class="mp-autofill">モデルの予想で空欄を埋める</button>` +
     `<button type="button" class="mp-replace">モデルの予想で入れ直す</button>` +
     `<span class="muted">出走馬の表と共通の印は、1つでもあれば空欄補充では変更しません。入れ直すと仕掛け・強さも標準に戻り、メモだけが残ります。</span></div>` +
@@ -2521,7 +2521,7 @@ function renderMyPred(rid, rows) {
     `<div class="scroll"><table><tr><th>馬番</th><th>馬名</th><th>印</th><th>脚質</th>${MYPRED_POINTS.map(([k, n]) => myPredHead(n, myPredPointHelp(k))).join("")}${myPredHead("仕掛け・強さ", MYPRED_PUSH_HELP)}<th>メモ</th></tr>${body}</table></div>` +
     `<div class="mp-row"><button type="button" class="mp-export">JSONを書き出し</button><button type="button" class="mp-import">JSONを読み込み</button>` +
     `<input type="file" class="mp-file" accept="application/json,.json" hidden>` +
-    (venue ? `<a class="nk-link" href="./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(String(rid).slice(0, 8))}&venue=${venue}&mine=1" target="_blank" rel="opener" onclick="return openRaceSimulation(event,this)">自分の予想を模型で走らせる ↗</a>` : "") +
+    (venue ? `<a class="nk-link" href="./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(String(rid).slice(0, 8))}&venue=${venue}&mine=1" target="_blank" rel="opener" onclick="return openRaceSimulation(event,this)">My予想シミュを走らせる ↗</a>` : "") +
     `</div>` +
     `<div class="muted">番手は1が先頭。空欄と自動入力のままの欄は最新のモデルに従います。ペースは片方を変えると前後半の表示値を使います。</div>` +
     `<div class="muted">点線の付いた見出しにマウスを載せると、入力する内容の説明が出ます。番手と内外は概算です。この欄はモデルの学習・評価に使いません。</div></details>`;
@@ -2607,7 +2607,7 @@ function setupMyPred(rid, rows) {
   box.querySelectorAll("select.mark").forEach(s => s.addEventListener("change", () => setTimeout(() => myPredSend(rid))));   // 印の保存のあとに送る
   box.querySelector(".mp-export").onclick = () => {
     const url = URL.createObjectURL(new Blob([myPredExport(rid)], { type: "application/json" })), link = document.createElement("a");
-    link.href = url; link.download = `自分の予想_${rid}.json`; link.click();
+    link.href = url; link.download = `My予想_${rid}.json`; link.click();
     URL.revokeObjectURL(url);
   };
   box.querySelector(".mp-import").onclick = () => file.click();

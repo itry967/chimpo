@@ -2251,9 +2251,9 @@ function nobiasOn() { try { return localStorage.getItem("keiba-viewer:nobias") =
 function nobiasCard(rid, rows) {
   const nb = state.nobias?.get(rid);
   if (!nb) return "";
-  const on = nobiasOn();
-  let h = `<div class="card"><label style="font-size:13px"><input type="checkbox" id="nobiasView" ${on ? "checked" : ""}> <b>馬場傾向を抜いた予想</b>と比べる</label>`;
-  if (!on) return h + `</div>`;
+  // 12/17 ユーザーの指示: 開け閉めはチェックボックスでなく、ほかの欄と同じく見出しを押す形(setupCardFolds)。最初はたたむ。
+  //   前にチェックを入れていた(keiba-viewer:nobias = 1)ブラウザでは最初から開いておく
+  let h = `<div class="card" data-shut="${nobiasOn() ? "0" : "1"}"><h3>馬場傾向を抜いた予想と比べる</h3>`;
   const list = rows.map(r => { const x = nb.get(String(+r.umaban)); return { r, p: num(x?.["馬場抜き_勝率"]), k: num(x?.["馬場抜き_順位"]), t3: num(x?.["馬場抜き_3着内"]) }; })
     .filter(x => x.p != null).sort((a, b) => a.k - b.k);
   h += `<div class="scroll"><table><tr><th class="n">順位<br><small>馬場抜き</small></th><th class="n">今の<br>順位</th><th>馬番</th><th>馬名</th><th class="n">勝率<br><small>馬場抜き</small></th><th class="n">今の<br>勝率</th><th class="n">差</th><th class="n">3着内<br><small>馬場抜き</small></th></tr>`;

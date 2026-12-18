@@ -2524,9 +2524,9 @@ function renderMyPred(rid, rows) {
     `<div class="mp-row mp-legend"><span data-mp-state="auto">自動入力</span><span data-mp-state="edited">自動入力後に変更</span><span data-mp-state="adjusted">順位の自動調整</span>色なしは手入力・未入力</div>` +
     `<div class="muted mp-status" role="status"></div>` +
     (detailed ? `<div class="mp-row"><label>ペース想定 前半 ${input("pace.first", pred.pace.first, pace, "前半の1ハロン秒")} 秒/ハロン</label>` +
-    `<label>後半 ${input("pace.second", pred.pace.second, pace, "後半の1ハロン秒")} 秒/ハロン</label></div>` +
+    `<label>後半 ${input("pace.second", pred.pace.second, pace, "後半の1ハロン秒")} 秒/ハロン</label></div>` : "") +
     `<div class="mp-row">想定着順 ${[0, 1, 2].map(i => `<label>${i + 1}着 ${sel(`top3.${i}`, horseOptions, pred.top3[i], `${i + 1}着の想定`)}</label>`).join("")}</div>` +
-    `<div class="mp-row"><textarea data-mp="memo" placeholder="レース全体のメモ" aria-label="レース全体のメモ">${esc(pred.memo)}</textarea></div>` : "") +
+    (detailed ? `<div class="mp-row"><textarea data-mp="memo" placeholder="レース全体のメモ" aria-label="レース全体のメモ">${esc(pred.memo)}</textarea></div>` : "") +
     `<div class="scroll"><table><tr><th>馬番</th><th>馬名</th>${detailed ? "<th>印</th><th>脚質</th>" : ""}${points.map(([k, n]) => myPredHead(n, myPredPointHelp(k))).join("")}${detailed ? myPredHead("仕掛け・強さ", MYPRED_PUSH_HELP) + "<th>メモ</th>" : ""}</tr>${body}</table></div>` +
     `<div class="mp-row"><button type="button" class="mp-export">JSONを書き出し</button><button type="button" class="mp-import">JSONを読み込み</button>` +
     `<button type="button" class="mp-clear">このレースのMy予想を一括削除</button><input type="file" class="mp-file" accept="application/json,.json" hidden>` +

@@ -22,8 +22,16 @@ run("var rid='2019010105050101', rows=[1,2,3].map(umaban=>({umaban,horse_name:'�
 ctx.MARKS = ['◎'];
 assert.match(run("renderMyPred(rid,rows)"),/最初のコーナー/);
 assert.doesNotMatch(run("renderMyPred(rid,rows)"),/data-mp="pace.first"/);
+for (const [i, u] of ["3","1","2"].entries()) {
+  assert.ok(run("renderMyPred(rid,rows)").includes(`data-mp="top3.${i}"`));
+  run(`myPredSet(rid,"top3.${i}","${u}")`);
+}
 run("setupMyPred(rid,rows); controls.get('.mp-mode').onchange({target:{value:'detail'}})");
 assert.match(run("renderMyPred(rid,rows)"),/data-mp="pace.first"/);
+for (const [i,u] of ["3","1","2"].entries()) {
+  const select = run("renderMyPred(rid,rows)").split(`data-mp="top3.${i}"`)[1].split("</select>")[0];
+  assert.ok(select.includes(`value="${u}" selected`));
+}
 run("for(const r of rows) myPredSet(rid,'horses.'+r.umaban+'.pos.c4.n',String(r.umaban),rows);myPredSet(rid,'horses.3.pos.c4.n','1',rows)");
 assert.equal(run("Object.values(loadMyPred(rid).horses).map(h=>h.pos.c4.n).join()"),"2,3,1");
 assert.equal(run("loadMyPred(rid).adjusted['horses.1.pos.c4.n']"),true);

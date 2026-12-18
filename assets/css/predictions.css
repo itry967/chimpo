@@ -262,6 +262,7 @@ select.mark[data-m="✓"] { color: var(--up); border-color: var(--up); }
 select.mark[data-m="消"] { color: var(--muted); text-decoration: line-through; }
 select.mark option { color: var(--text); background: var(--panel); text-decoration: none; }
 details.mypred [data-mp-state="auto"] { background: var(--accent-soft); }
+details.mypred [data-mp-state="adjusted"] { background: #ded3ff; color: #302051; }
 details.mypred [data-mp-state="edited"] { background: var(--warn-soft); }
 .mypred th.mp-help { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
 .mypred .mp-legend span { padding: 2px 6px; border-radius: 4px; }

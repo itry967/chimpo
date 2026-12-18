@@ -2376,7 +2376,7 @@ function myPredNormalize(value) {
   }));
   const auto = src.auto && typeof src.auto === "object" && !Array.isArray(src.auto)
     ? Object.fromEntries(Object.entries(src.auto).map(([path, v]) => [path, str(v)])) : undefined;
-  return { ...(src.modelFill === true ? { modelFill: true } : {}), ...(auto ? { auto } : {}),
+  return { ...(src.modelFill === true ? { modelFill: true } : {}), ...(auto ? { auto } : {}), ...(src.adjusted ? {adjusted: obj(src.adjusted)} : {}),
     pace: { first: str(pace.first), second: str(pace.second) }, memo: str(src.memo),
     top3: [0, 1, 2].map(i => str((Array.isArray(src.top3) ? src.top3 : [])[i])), horses };
 }
@@ -2451,6 +2451,7 @@ function myPredAutofill(pred, rows, model, overwrite, currentMarks) {
   const auto = pred.auto || {};
   function fill(obj, key, value, prefix) {
     if ((!overwrite && obj[key]) || value == null || value === "") return;
+    if (pred.adjusted) delete pred.adjusted[`${prefix}.${key}`];
     auto[`${prefix}.${key}`] = obj[key] = String(value);
     count++;
   }
@@ -2506,35 +2507,54 @@ function renderMyPred(rid, rows) {
   const candidate = myPredVenue(rid);
   const venue = window.RaceSim?.supportsRace(candidate, state.info.get(rid)) ? candidate : null;
   const horseOptions = list.map(r => [String(num(r.umaban)), `${num(r.umaban)} ${r.horse_name || ""}`]);
+  const detailed = state.myPredDetailed === true;
+  const points = detailed ? MYPRED_POINTS : [["c1", "最初のコーナー"], ["c4", "ラストコーナー"]];
   const body = list.map(r => {
     const u = String(num(r.umaban)), h = pred.horses[u] || myPredNormalize({ horses: { [u]: {} } }).horses[u], p = `horses.${u}`;
-    return `<tr><td class="n">${u}</td><td>${esc(r.horse_name)}</td><td>${markSelect(rid, u)}</td><td>${sel(`${p}.style`, MYPRED_STYLES, h.style, `${u}番の脚質`)}</td>` +
-      MYPRED_POINTS.map(([k, name]) => `<td class="mp-pos">${input(`${p}.pos.${k}.n`, h.pos[k].n, 'type="number" min="1" max="18" step="1"', `${u}番の${name}の番手`)}${sel(`${p}.pos.${k}.lane`, MYPRED_LANES, h.pos[k].lane, `${u}番の${name}の内外`)}</td>`).join("") +
-      `<td class="mp-pos">${sel(`${p}.push.at`, MYPRED_POINTS, h.push.at, `${u}番の仕掛ける地点`)}${sel(`${p}.push.level`, ["1", "2", "3", "4", "5"], h.push.level, `${u}番の仕掛けの強さ`)}</td>` +
-      `<td>${input(`${p}.memo`, h.memo, 'type="text" class="mp-memo"', `${u}番のメモ`)}</td></tr>`;
+    return `<tr><td class="n">${u}</td><td>${esc(r.horse_name)}</td>${detailed ? `<td>${markSelect(rid, u)}</td><td>${sel(`${p}.style`, MYPRED_STYLES, h.style, `${u}番の脚質`)}</td>` : ""}` +
+      points.map(([k, name]) => `<td class="mp-pos">${input(`${p}.pos.${k}.n`, h.pos[k].n, 'type="number" min="1" max="18" step="1"', `${u}番の${name}の番手`)}${sel(`${p}.pos.${k}.lane`, MYPRED_LANES, h.pos[k].lane, `${u}番の${name}の内外`)}</td>`).join("") +
+      (detailed ? `<td class="mp-pos">${sel(`${p}.push.at`, MYPRED_POINTS, h.push.at, `${u}番の仕掛ける地点`)}${sel(`${p}.push.level`, ["1", "2", "3", "4", "5"], h.push.level, `${u}番の仕掛けの強さ`)}</td>` +
+      `<td>${input(`${p}.memo`, h.memo, 'type="text" class="mp-memo"', `${u}番のメモ`)}</td>` : "") + "</tr>";
   }).join("");
   const pace = 'type="number" min="7" max="17" step="0.1"';
   return `<details class="mypred" ${state.myPredOpen ? "open" : ""}><summary>My予想(このブラウザに保存)</summary>` +
-    `<div class="mp-row"><button type="button" class="mp-autofill">モデルの予想で空欄を埋める</button>` +
+    `<div class="mp-row"><label>入力モード <select class="mp-mode"><option value="simple">簡易入力モード</option><option value="detail" ${detailed ? "selected" : ""}>詳細入力モード</option></select></label><button type="button" class="mp-autofill">モデルの予想で空欄を埋める</button>` +
     `<button type="button" class="mp-replace">モデルの予想で入れ直す</button>` +
     `<span class="muted">出走馬の表と共通の印は、1つでもあれば空欄補充では変更しません。入れ直すと仕掛け・強さも標準に戻り、メモだけが残ります。</span></div>` +
-    `<div class="mp-row mp-legend"><span data-mp-state="auto">自動入力</span><span data-mp-state="edited">自動入力後に変更</span>色なしは手入力・未入力</div>` +
+    `<div class="mp-row mp-legend"><span data-mp-state="auto">自動入力</span><span data-mp-state="edited">自動入力後に変更</span><span data-mp-state="adjusted">順位の自動調整</span>色なしは手入力・未入力</div>` +
     `<div class="muted mp-status" role="status"></div>` +
-    `<div class="mp-row"><label>ペース想定 前半 ${input("pace.first", pred.pace.first, pace, "前半の1ハロン秒")} 秒/ハロン</label>` +
+    (detailed ? `<div class="mp-row"><label>ペース想定 前半 ${input("pace.first", pred.pace.first, pace, "前半の1ハロン秒")} 秒/ハロン</label>` +
     `<label>後半 ${input("pace.second", pred.pace.second, pace, "後半の1ハロン秒")} 秒/ハロン</label></div>` +
     `<div class="mp-row">想定着順 ${[0, 1, 2].map(i => `<label>${i + 1}着 ${sel(`top3.${i}`, horseOptions, pred.top3[i], `${i + 1}着の想定`)}</label>`).join("")}</div>` +
-    `<div class="mp-row"><textarea data-mp="memo" placeholder="レース全体のメモ" aria-label="レース全体のメモ">${esc(pred.memo)}</textarea></div>` +
-    `<div class="scroll"><table><tr><th>馬番</th><th>馬名</th><th>印</th><th>脚質</th>${MYPRED_POINTS.map(([k, n]) => myPredHead(n, myPredPointHelp(k))).join("")}${myPredHead("仕掛け・強さ", MYPRED_PUSH_HELP)}<th>メモ</th></tr>${body}</table></div>` +
+    `<div class="mp-row"><textarea data-mp="memo" placeholder="レース全体のメモ" aria-label="レース全体のメモ">${esc(pred.memo)}</textarea></div>` : "") +
+    `<div class="scroll"><table><tr><th>馬番</th><th>馬名</th>${detailed ? "<th>印</th><th>脚質</th>" : ""}${points.map(([k, n]) => myPredHead(n, myPredPointHelp(k))).join("")}${detailed ? myPredHead("仕掛け・強さ", MYPRED_PUSH_HELP) + "<th>メモ</th>" : ""}</tr>${body}</table></div>` +
     `<div class="mp-row"><button type="button" class="mp-export">JSONを書き出し</button><button type="button" class="mp-import">JSONを読み込み</button>` +
-    `<input type="file" class="mp-file" accept="application/json,.json" hidden>` +
+    `<button type="button" class="mp-clear">このレースのMy予想を一括削除</button><input type="file" class="mp-file" accept="application/json,.json" hidden>` +
     (venue ? `<a class="nk-link" href="./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(String(rid).slice(0, 8))}&venue=${venue}&mine=1" target="_blank" rel="opener" onclick="return openRaceSimulation(event,this)">My予想シミュを走らせる ↗</a><span class="mp-launch-status" role="status"></span>` : "") +
     `</div>` +
     `<div class="muted">番手は1が先頭。空欄と自動入力のままの欄は最新のモデルに従います。ペースは片方を変えると前後半の表示値を使います。</div>` +
     `<div class="muted">点線の付いた見出しにマウスを載せると、入力する内容の説明が出ます。番手と内外は概算です。この欄はモデルの学習・評価に使いません。</div></details>`;
 }
-function myPredSet(rid, path, value) {
+function myPredSet(rid, path, value, rows = []) {
   const pred = loadMyPred(rid), keys = path.split(".");
   if (keys[0] === "horses" && !pred.horses[keys[1]]) pred.horses[keys[1]] = myPredNormalize({ horses: { x: {} } }).horses.x;
+  if (pred.adjusted) delete pred.adjusted[path];
+  if (keys[2] === "pos" && keys[4] === "n" && /^[1-9]\d*$/.test(value)) {
+    const runners = rows.filter(r => !("平均_勝率" in r) || num(r["平均_勝率"]) != null).map(r => String(+r.umaban));
+    const others = runners.filter(u => u !== keys[1]);
+    const rank = u => Number(pred.horses[u]?.pos[keys[3]].n);
+    if (runners.includes(keys[1]) && +value <= runners.length && others.every(u => rank(u) > 0)) {
+      others.sort((a, b) => rank(a) - rank(b) || +a - +b);
+      others.forEach((u, i) => {
+        const next = i + 1 < +value ? i + 1 : i + 2;
+        if (rank(u) === next) return;
+        const peer = `horses.${u}.pos.${keys[3]}.n`;
+        pred.horses[u].pos[keys[3]].n = String(next);
+        (pred.adjusted ??= {})[peer] = true;
+        if (pred.auto) delete pred.auto[peer];
+      });
+    }
+  }
   let node = pred;
   for (const k of keys.slice(0, -1)) node = node[k];
   node[keys[keys.length - 1]] = value;
@@ -2551,7 +2571,8 @@ function setupMyPred(rid, rows) {
   if (!box) return;
   const status = box.querySelector(".mp-status"), file = box.querySelector(".mp-file");
   const autofill = box.querySelector(".mp-autofill"), replace = box.querySelector(".mp-replace");
-  const busy = value => { autofill.disabled = replace.disabled = value; };
+  const clear = box.querySelector(".mp-clear");
+  const busy = value => { clear.disabled = autofill.disabled = replace.disabled = value; };
   function paintFields(auto = {}) {
     const paint = (f, path) => {
       if (auto[path] !== undefined) {
@@ -2566,7 +2587,27 @@ function setupMyPred(rid, rows) {
     box.querySelectorAll("[data-mp]").forEach(f => paint(f, f.dataset.mp));
     box.querySelectorAll("select.mark").forEach(f => paint(f, `marks.${f.dataset.uma}`));
   }
-  paintFields(loadMyPred(rid).auto);
+  function paintAdjusted(pred) {
+    box.querySelectorAll("[data-mp]").forEach(f => {
+      if (pred.adjusted?.[f.dataset.mp]) {
+        f.value = f.dataset.mp.split(".").reduce((obj, k) => obj[k], pred);
+        f.dataset.mpState = "adjusted";
+        f.title = "順位の自動調整";
+      } else if (f.dataset.mpState === "adjusted") {
+        delete f.dataset.mpState;
+        f.title = "";
+        myPredPaint(f);
+      }
+    });
+  }
+  box.querySelector(".mp-mode").onchange = e => {
+    state.myPredDetailed = e.target.value === "detail";
+    state.myPredOpen = true;
+    renderRace(rid);
+  };
+  const initial = loadMyPred(rid);
+  paintFields(initial.auto);
+  paintAdjusted(initial);
   busy(true);   // 控えの復元中に空の入力欄を保存しない
   async function applyModel(overwrite) {
     if (overwrite && !window.confirm("モデルの予想でペース・脚質・想定着順・印・番手・内外を入れ直し、仕掛けを4角・強さ3に戻しますか？ メモだけが残ります。")) return;
@@ -2595,6 +2636,7 @@ function setupMyPred(rid, rows) {
           if ((overwrite || !f.value) && value) f.value = value;
         });
         paintFields(pred.auto);
+        paintAdjusted(pred);
         myPredSend(rid);
         message = "自動入力して保存しました";
       }
@@ -2603,10 +2645,28 @@ function setupMyPred(rid, rows) {
   }
   autofill.onclick = () => applyModel(false);
   replace.onclick = () => applyModel(true);
+  clear.onclick = () => {
+    if (!window.confirm(`このレース（${rid}）のMy予想を一括削除しますか？ 詳細入力・メモ・出走馬表と共通の印もすべて消えます。`)) return;
+    const previous = loadMyPred(rid);
+    if (!saveMyPred(rid, {})) { status.textContent = "削除できませんでした"; return; }
+    if (!saveMarks(rid, {})) {
+      saveMyPred(rid, previous);
+      status.textContent = "印を削除できませんでした";
+      return;
+    }
+    myPredSend(rid);
+    state.myPredOpen = true;
+    renderRace(rid);
+  };
   box.addEventListener("toggle", () => { state.myPredOpen = box.open; });
-  box.querySelectorAll("[data-mp]").forEach(f => f.addEventListener(f.tagName === "SELECT" ? "change" : "input", () => {
+  box.querySelectorAll("[data-mp]").forEach(f => f.addEventListener(f.tagName === "SELECT" || f.dataset.mp.endsWith(".n") ? "change" : "input", () => {
     myPredPaint(f);
-    const ok = myPredSet(rid, f.dataset.mp, f.value.trim());
+    const ok = myPredSet(rid, f.dataset.mp, f.value.trim(), rows);
+    if (ok && f.dataset.mp.endsWith(".n")) {
+      const saved = loadMyPred(rid);
+      paintFields(saved.auto);
+      paintAdjusted(saved);
+    }
     status.textContent = ok ? "保存しました" : "保存できませんでした";
     if (ok) { const hint=box.querySelector(".mp-launch-status"); if(hint)hint.textContent=""; myPredSend(rid); }
   }));
@@ -2710,7 +2770,8 @@ const ratingGroup = label => `<tr class="rating-group"><th colspan="3">${esc(lab
 const ratingTable = rows => `<table><thead><tr><th>条件</th><th class="n">値</th><th class="n">走数</th></tr></thead><tbody>${rows}</tbody></table>`;
 
 function horseRatings(x, r) {
-  if (!x) return `<p class="muted">この馬のレーティングはありません。</p>`;
+  if (!x) return horseRating(r) == null ? `<p class="muted">この馬のレーティングはありません。</p>` :
+    `<p>予想時の馬レーティング ${ratingCell(r, "馬レーティング")} ${ratingConf(r, "馬レーティング")}</p><p class="muted">条件別のレーティングは未収録です。</p>`;
   const n = num(x["JRA風_走数"]), local = num(x["JRA風_地方から"]) === 1;
   const context = horseConfidenceContext(x, r);
   const category = x["JRA風_今年の最高の距離区分"];
@@ -3030,7 +3091,8 @@ function ratingConf(r, name) {
     return confByRuns(num(lookup.row["3年_走数"]), "騎手", {}, "前日までの3年の騎乗");
   }
   const x = state.jraRate?.get(String(r.race_id))?.get(String(+r.umaban));
-  return x?.["確度"] ? confByRuns(num(x["JRA風_走数"]), "馬", horseConfidenceContext(x, r), "JRAの走数", x["確度"]) : "";
+  if (!x) return horseRating(r) == null ? "" : '<span class="cdot cm" title="確度の資料なし" aria-label="確度不明">?</span>';
+  return confByRuns(num(x["JRA風_走数"]), "馬", horseConfidenceContext(x, r), "JRAの走数", x["確度"] || undefined);
 }
 function cdot(r, name) {
   // 予想の数字の確度の印。点(0〜100)があれば5段階の円グラフ(○ ◔ ◑ ◕ ●)、無い古い CSV は3段階(● ◐ ○)。上にのせると点と根拠

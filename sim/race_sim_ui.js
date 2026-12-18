@@ -148,7 +148,25 @@
     updateUi(); updateSimulationSeek(); return {countdown:0};
   }
   advanceRun = playerAdvance;
-  window.getRaceSimHorses = () => current().map(h => ({...h, ...lateralPosition(state.path,h.s,state.plan.distance,h.lat,data?.direction), direction:smoothRaceDirection(h.s), color:capColors[(Math.ceil(h.umaban/2)-1)%capColors.length], coat:state.coats?.[String(h.umaban)]||null, selected:h.umaban===state.selected}));
+  function raceCapColors(predictions, results) {
+    const entries = [...predictions, ...(results || [])];
+    const numberOf = row => Number(row.umaban || row['馬番']);
+    const fieldSize = Math.max(0, ...entries.map(numberOf).filter(Number.isInteger));
+    const colors = new Map();
+    let number = 1;
+    for (let frame = 1; frame <= 8; frame++) {
+      const count = fieldSize <= 8 ? Number(frame <= fieldSize)
+        : Math.floor(fieldSize / 8) + Number(frame > 8 - fieldSize % 8);
+      for (let i = 0; i < count; i++) colors.set(number++, capColors[frame - 1]);
+    }
+    for (const row of entries) {
+      const frame = Number(row['枠'] || row['枠番'] || row.wakuban);
+      if (Number.isInteger(frame) && frame >= 1 && frame <= 8)
+        colors.set(numberOf(row), capColors[frame - 1]);
+    }
+    return colors;
+  }
+  window.getRaceSimHorses = () => current().map(h => ({...h, ...lateralPosition(state.path,h.s,state.plan.distance,h.lat,data?.direction), direction:smoothRaceDirection(h.s), color:state.capByNumber.get(h.umaban), coat:state.coats?.[String(h.umaban)]||null, selected:h.umaban===state.selected}));
   window.getRaceSimCameraHorse = () => {
     if (!$('simView') || $('simView').value === 'all') return null;
     const horses = window.getRaceSimHorses(), target = $('simView').value === 'leader'
@@ -242,6 +260,7 @@
       if(venue!==inferredVenue || !RaceSim.supportsRace(venue,info)) throw Error('この競馬場・馬場・距離は3D再生の対象外です');
       const hasResult=!!result?.some(r=>Number(r['着順'])>0);
       $('simModeResult').disabled=!hasResult;
+      state.capByNumber=raceCapColors(preds,result);
       const opts={homeStraight:RaceSim.homeStraight(data,venue,info['芝ダ'],info['距離'])};
       const setMode = mode => {
         const mine=mode==='mine' ? RaceSim.savedPrediction(raceId) : null;

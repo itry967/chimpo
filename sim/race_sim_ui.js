@@ -44,12 +44,12 @@
   // 2026-12-06 ユーザーの指示「各馬のその時点・レース通して走行距離（m）と現在・平均速度を表示して」。
   // 走った道のりは、計算の刻みごとの位置(走行線 + 内ラチからの横の位置。外を回れば長くなる)を積み上げる。
   // 横の向きは画面の馬の向きと同じ滑らかな向き(12m の幅)を使い、折れ線の角での飛びを数えない。ゴールの後は数えない。
-  function travelPoint(s, lat, D, direction) {
-    const q=racePathSample(state.path,Math.min(s,D),D).xyz, d=racePathDirection(state.path,Math.min(s,D),D), n=Math.hypot(d[0],d[1])||1, outside=String(direction).includes('右')?-1:1;
+  function travelPoint(s, lat, D, direction, path=state.path) {
+    const q=racePathSample(path,Math.min(s,D),D).xyz, d=racePathDirection(path,Math.min(s,D),D), n=Math.hypot(d[0],d[1])||1, outside=String(direction).includes('右')?-1:1;
     return [q[0]+outside*d[1]/n*(lat-1), q[1]-outside*d[0]/n*(lat-1), q[2]];
   }
-  function travelTable(plan, direction) {
-    const D=plan.distance, out=new Map(), path=state.path;
+  function travelTable(plan, direction, path=state.path) {
+    const D=plan.distance, out=new Map();
     // 時間刻みの間でも走行線の各頂点を通過する。横位置は描画と同じ線形補間。
     const scale=(path.raceLength||path.total)/D;
     const frames=path.points.map((q,i)=>{
@@ -59,7 +59,7 @@
     });
     for (const h of plan.horses) {
       const cum=new Float64Array(h.s.length), finish=h.finishTime/plan.dt;
-      let prev=travelPoint(h.s[0],h.lat[0],D,direction), total=0, j=1;
+      let prev=travelPoint(h.s[0],h.lat[0],D,direction,path), total=0, j=1;
       const add=p=>{total+=Math.hypot(p[0]-prev[0],p[1]-prev[1],p[2]-prev[2]);prev=p};
       for(let k=1;k<h.s.length;k++){
         if(k-1<finish){
@@ -71,7 +71,7 @@
             add([q[0]+f[0]*offset,q[1]+f[1]*offset,q[2]]);
             j++;
           }
-          add(travelPoint(end,lat(Math.min(1,finish-k+1)),D,direction));
+          add(travelPoint(end,lat(Math.min(1,finish-k+1)),D,direction,path));
         }
         cum[k]=total;
       }
@@ -239,22 +239,55 @@
       state.coats=Object.fromEntries(preds.map(r=>[String(+(r.umaban??r['馬番'])),coatCodes[r['毛色']]||r.keiro_cd||''])); // 情報が無い馬は従来の色。
       for(let tries=0;tries<80&&!data;tries++) await new Promise(r=>setTimeout(r,50));
       if(!data) throw Error('コース模型を読み込めません');
-      $('simModeResult').disabled=!result?.length; $('simResultMessage').hidden=!!result?.length;
+      if(venue!==inferredVenue || !RaceSim.supportsRace(venue,info)) throw Error('この競馬場・馬場・距離は3D再生の対象外です');
+      const hasResult=!!result?.some(r=>Number(r['着順'])>0);
+      $('simModeResult').disabled=!hasResult;
+      const opts={homeStraight:RaceSim.homeStraight(data,venue,info['芝ダ'],info['距離'])};
       const setMode = mode => {
-        state.mode=mode; state.modeLabel=mode==='result'?'結果':mine?'My予想':'レース予想'; state.time=0; state.paused=true; if(run?.simulation) run=null;
-        // ?mine=1: ビューアの「My予想」(このブラウザの localStorage)を予想の再現に差し込む(結果の再生には使わない)
-        let mine=null; if(query.get('mine')==='1'){mine=JSON.parse(localStorage.getItem(`keiba-viewer:mypred:${raceId}`)||'null'); if(!mine) throw Error('このレースのMy予想がこのブラウザにありません');}
-        state.input=mode==='result' ? RaceSim.fromResult(info,preds,result,review,{homeStraight:RaceSim.homeStraight(data,venue,info['芝ダ'],info['距離'])}) : RaceSim.fromCsv(info,preds,times,{homeStraight:RaceSim.homeStraight(data,venue,info['芝ダ'],info['距離'])});
-        if(mine && mode!=='result') state.input=MyPredSim.apply(state.input,mine);
-        state.plan=RaceSim.buildPlan(state.input); state.splits={first600:RaceSim.leaderSplit(state.plan,600),first1000:RaceSim.leaderSplit(state.plan,1000)}; state.endTime=Math.min(state.plan.times[state.plan.times.length-1],Math.max(...state.plan.horses.map(h=>h.finishTime))+3); state.rows=new Map((mode==='result'?result:preds).map(r=>[String(+(r.umaban ?? r['馬番'])),r])); state.selected=state.plan.order[0];
-        window.raceSimGateHorseCount=state.plan.horses.length; window.setGateHorseCount?.(state.plan.horses.length);
-        const surface=state.input.surface==='ダート'?'dirt':'turf'; $('runSurface').value=surface; updateRunDistances(state.input.distance); $('runDistance').value=String(state.input.distance);
-        state.path=extendRacePath(makeCoursePath(data,$('setting').value,state.input.distance,surface),150); state.travel=travelTable(state.plan,data?.direction);
-        $('simRaceTitle').textContent=`${mine&&mode!=='result'?'【My予想】':''}${info['競馬場名']||data.name} ${Number(raceId.slice(-2))}R・${state.input.surface}${state.input.distance}m　${state.plan.horses.length}頭`; $('simApprox').hidden=!state.plan.approx;
+        const mine=mode==='mine' ? RaceSim.savedPrediction(raceId) : null;
+        const msg=$('simResultMessage');
+        if(mode==='mine'&&!mine){
+          if(!state.plan)setMode('prediction');
+          $('simMode').value=state.mode;
+          msg.textContent='My予想が見つかりません。予想ビューアで入力・保存してください。';
+          msg.hidden=false;
+          return;
+        }
+        let input=mode==='result' ? RaceSim.fromResult(info,preds,result,review,opts) : RaceSim.fromCsv(info,preds,times,opts);
+        if(!input.horses.length) throw Error('再生できる出走馬がいません');
+        if(mine) input=MyPredSim.apply(input,mine);
+        const plan=RaceSim.buildPlan(input);
+        const surface=input.surface==='ダート'?'dirt':'turf';
+        const path=extendRacePath(makeCoursePath(data,$('setting').value,input.distance,surface),150);
+        const travel=travelTable(plan,data.direction,path);
+        state.mode=mode; state.modeLabel=mode==='result'?'結果':mine?'My予想':'レース予想';
+        state.time=0; state.last=0; state.paused=true; run=null;
+        $('countdown').style.display='none'; $('simPause').textContent='一時停止';
+        $('simMode').value=mode;
+        msg.textContent='結果がまだありません'; msg.hidden=hasResult;
+        Object.assign(state,{input,plan,path,travel});
+        state.splits={first600:RaceSim.leaderSplit(plan,600),first1000:RaceSim.leaderSplit(plan,1000)};
+        state.endTime=Math.min(plan.times.at(-1),Math.max(...plan.horses.map(h=>h.finishTime))+3);
+        state.rows=new Map((mode==='result'?result:preds).map(r=>[String(+(r.umaban ?? r['馬番'])),r]));
+        state.selected=plan.order[0];
+        window.raceSimGateHorseCount=plan.horses.length; window.setGateHorseCount?.(plan.horses.length);
+        $('runSurface').value=surface; updateRunDistances(input.distance); $('runDistance').value=String(input.distance);
+        build(data);
+        $('simRaceTitle').textContent=`${mine?'【My予想】':''}${info['競馬場名']||data.name} ${Number(raceId.slice(-2))}R・${state.input.surface}${state.input.distance}m　${state.plan.horses.length}頭`; $('simApprox').hidden=!state.plan.approx;
         $('simHorse').innerHTML=state.plan.horses.map(h=>{const r=state.rows.get(String(h.umaban))||{};return `<option value="${h.umaban}">${h.umaban}番 ${r.horse_name||r['馬名']||''}</option>`}).join('');
         $('simRoster').innerHTML=state.plan.horses.slice().sort((a,b)=>a.order-b.order).map(h=>`<li data-umaban="${h.umaban}"></li>`).join(''); $('simStart').disabled=false; $('simPause').disabled=true; changeView(); updateUi(); updateSimulationSeek();
       };
-      state.setMode=setMode; { const first=query.get('mode')==='result'&&result?.length?'result':'prediction'; $('simMode').value=first; setMode(first); }   /* ビューアの「3Dレース再現」リンクは mode=result で開く(12/17) */ $('raceSim').hidden=false; $('runControls').hidden=true;
+      state.setMode=mode=>{
+        try {setMode(mode)}
+        catch(e){
+          $('simMode').value=state.mode;
+          $('simResultMessage').hidden=false;
+          $('simResultMessage').textContent='再生できません: '+e.message;
+        }
+      };
+      const first=query.get('mode')==='result'&&hasResult?'result':query.get('mine')==='1'?'mine':'prediction';
+      setMode(first);
+      $('raceSim').hidden=false; $('runControls').hidden=true;
     } catch(e) { $('status').textContent='レース再現を準備できません: '+e.message; }
   }
   $('simStart').onclick=()=>start(false); $('simPause').onclick=pause; $('simReset').onclick=()=>{state.time=0;start(true)}; $('simView').onchange=changeView;

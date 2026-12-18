@@ -97,7 +97,25 @@
     return { s2t: pchip(xs, ys), knots: { xs, ys } };
   }
 
-  // コース模型と予想ビューアで同じ直線を使う。旧形式の模型は従来の目安に戻す。
+  // 芝は模型の距離選択と同じ内外区分。阪神3200mの最終周は内回り。
+  const courses = {
+    tokyo:    { turf:[1400,1600,1800,2000,2300,2400,2500,2600,3400], dirt:[1200,1300,1400,1600,2100,2400], straight:[525.9,501.6] },
+    nakayama: { turf:[1200,1600,1800,2000,2200,2500,2600,3200,3600,4000], dirt:[1000,1200,1700,1800,2400,2500], straight:[310,308] },
+    hanshin:  { turf:[1200,1400,1600,1800,2000,2200,2400,2600,3000,3200], dirt:[1200,1400,1800,2000,2600], straight:[356.5,352.7], outer:[1600,1800,2400,2600], outerStraight:473.6 },
+    chukyo:   { turf:[1200,1300,1400,1600,2000,2200,3000], dirt:[1200,1400,1800,1900,2500], straight:[412.5,410.7] }
+  };
+  function supportsRace(venue, info) {
+    const surface=info?.['芝ダ'], key=surface==='芝'?'turf':surface==='ダート'?'dirt':null;
+    return !!key && !!courses[venue]?.[key]?.includes(Number(info['距離']));
+  }
+  function savedPrediction(rid) {
+    let pred;
+    try { pred=JSON.parse(localStorage.getItem('keiba-viewer:mypred:'+rid)); }
+    catch { return null; }
+    if (!pred || typeof pred!=='object' || Array.isArray(pred) || (pred.race_id!=null && String(pred.race_id)!==rid)) return null;
+    if (pred.top3!=null && !Array.isArray(pred.top3)) return null;
+    return pred.horses || pred.pace || pred.top3 ? pred : null;
+  }
   function homeStraight(data, venue, surface, distance) {
     const course = data?.home_straight;
     if (course) {
@@ -105,7 +123,9 @@
       // 途中で内外が切り替わる距離があるので、ゴール前(末尾)が外かで決める
       return String(data.turf_course_by_distance?.[Number(distance)] || '').endsWith('外') ? course.turf_outer : course.turf_inner;
     }
-    return venue === 'tokyo' ? (surface === 'ダート' ? 501.6 : 525.9) : (surface === 'ダート' ? 308 : 310);
+    const spec=courses[venue] || courses.nakayama;
+    if(surface==='芝' && spec.outer?.includes(Number(distance)))return spec.outerStraight;
+    return spec.straight[surface==='ダート'?1:0];
   }
 
   // 予想の列 → buildPlan の入力
@@ -517,5 +537,5 @@
     return difference < -0.2 ? 'ハイ' : difference > 0.2 ? 'スロー' : '平均';
   }
 
-  return { DEFAULTS, homeStraight, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
+  return { DEFAULTS, supportsRace, savedPrediction, homeStraight, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
 });

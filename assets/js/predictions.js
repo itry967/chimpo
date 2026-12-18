@@ -1810,7 +1810,7 @@ function reasonChips(r) {
 //   概要の見出しには両方、レース回顧の見出しには再現だけ(onlyResult)。「My予想」のリンクは別(My予想の欄)。
 function raceSimLinks(rid, onlyResult) {
   const venue = ({"05": "tokyo", "06": "nakayama", "07": "chukyo", "09": "hanshin"})[String(rid).slice(8, 10)];
-  if (!venue) return "";
+  if (!window.RaceSim?.supportsRace(venue, state.info.get(rid))) return "";
   const href = mode => `./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(String(rid).slice(0, 8))}&venue=${venue}${mode ? "&mode=" + mode : ""}`;
   const link = (mode, text, tip) => ` <a class="nk-link" href="${href(mode)}" target="_blank" rel="opener" onclick="return openRaceSimulation(event,this)" title="${tip}">${text} ↗</a>`;
   const done = (state.results.get(rid) || []).some(r => r["着順"] != null && String(r["着順"]).trim() !== "");
@@ -1822,6 +1822,11 @@ function raceSimLinks(rid, onlyResult) {
 // ユーザー操作から開くことで、ポップアップ制限と既存のログイン引継ぎに対応する。
 function openRaceSimulation(event, link) {
   event.stopPropagation();
+  if (link.href.includes("mine=1") && !window.RaceSim.savedPrediction(new URL(link.href,location.href).searchParams.get("race"))) {
+    const hint=link.parentElement.querySelector(".mp-launch-status");
+    hint.textContent="My予想を入力するか、自動入力してから再生してください。保存できない場合はブラウザの設定をご確認ください。";
+    return false;
+  }
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return true;
   const url = new URL(link.href, location.href);
   if (url.origin !== location.origin) return true;
@@ -2429,9 +2434,9 @@ async function myPredModel(rid, rows) {
   } else if (horses.some(h => !Number.isFinite(h.gap))) {
     notes.push("タイム不足で番手・内外を省略");
   } else {
-    // 公開版はここでコースのデータを読まない(直線長は概算。模型で走らせるときは模型の値を使う)
+    // 走行画面と共通のコース表を使う。
     input.homeStraight = sim.homeStraight(undefined, venue, input.surface, distance);
-    notes.push(venue ? "直線長は概算" : "模型のない競馬場のため直線長は概算");
+    if (!venue) notes.push("模型のない競馬場のため直線長は概算");
     try {
       const positions = mine.modelPositions(sim.buildPlan(input));
       return { pace, positions, notes };
@@ -2498,7 +2503,8 @@ function renderMyPred(rid, rows) {
   const sel = (path, values, value, label) => `<select data-mp="${path}" aria-label="${esc(label)}"><option value="">-</option>` +
     values.map(v => { const [k, t] = Array.isArray(v) ? v : [v, v]; return `<option value="${esc(k)}" ${String(value) === String(k) ? "selected" : ""}>${esc(t)}</option>`; }).join("") + `</select>`;
   const input = (path, value, attrs, label) => `<input data-mp="${path}" value="${esc(value)}" ${attrs} aria-label="${esc(label)}">`;
-  const venue = myPredVenue(rid);
+  const candidate = myPredVenue(rid);
+  const venue = window.RaceSim?.supportsRace(candidate, state.info.get(rid)) ? candidate : null;
   const horseOptions = list.map(r => [String(num(r.umaban)), `${num(r.umaban)} ${r.horse_name || ""}`]);
   const body = list.map(r => {
     const u = String(num(r.umaban)), h = pred.horses[u] || myPredNormalize({ horses: { [u]: {} } }).horses[u], p = `horses.${u}`;
@@ -2521,7 +2527,7 @@ function renderMyPred(rid, rows) {
     `<div class="scroll"><table><tr><th>馬番</th><th>馬名</th><th>印</th><th>脚質</th>${MYPRED_POINTS.map(([k, n]) => myPredHead(n, myPredPointHelp(k))).join("")}${myPredHead("仕掛け・強さ", MYPRED_PUSH_HELP)}<th>メモ</th></tr>${body}</table></div>` +
     `<div class="mp-row"><button type="button" class="mp-export">JSONを書き出し</button><button type="button" class="mp-import">JSONを読み込み</button>` +
     `<input type="file" class="mp-file" accept="application/json,.json" hidden>` +
-    (venue ? `<a class="nk-link" href="./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(String(rid).slice(0, 8))}&venue=${venue}&mine=1" target="_blank" rel="opener" onclick="return openRaceSimulation(event,this)">My予想シミュを走らせる ↗</a>` : "") +
+    (venue ? `<a class="nk-link" href="./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(String(rid).slice(0, 8))}&venue=${venue}&mine=1" target="_blank" rel="opener" onclick="return openRaceSimulation(event,this)">My予想シミュを走らせる ↗</a><span class="mp-launch-status" role="status"></span>` : "") +
     `</div>` +
     `<div class="muted">番手は1が先頭。空欄と自動入力のままの欄は最新のモデルに従います。ペースは片方を変えると前後半の表示値を使います。</div>` +
     `<div class="muted">点線の付いた見出しにマウスを載せると、入力する内容の説明が出ます。番手と内外は概算です。この欄はモデルの学習・評価に使いません。</div></details>`;
@@ -2602,7 +2608,7 @@ function setupMyPred(rid, rows) {
     myPredPaint(f);
     const ok = myPredSet(rid, f.dataset.mp, f.value.trim());
     status.textContent = ok ? "保存しました" : "保存できませんでした";
-    if (ok) myPredSend(rid);
+    if (ok) { const hint=box.querySelector(".mp-launch-status"); if(hint)hint.textContent=""; myPredSend(rid); }
   }));
   box.querySelectorAll("select.mark").forEach(s => s.addEventListener("change", () => setTimeout(() => myPredSend(rid))));   // 印の保存のあとに送る
   box.querySelector(".mp-export").onclick = () => {

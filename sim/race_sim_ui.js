@@ -49,19 +49,46 @@
     return [q[0]+outside*d[1]/n*(lat-1), q[1]-outside*d[0]/n*(lat-1), q[2]];
   }
   function travelTable(plan, direction) {
-    const D=plan.distance, out=new Map();
+    const D=plan.distance, out=new Map(), path=state.path;
+    // 時間刻みの間でも走行線の各頂点を通過する。横位置は描画と同じ線形補間。
+    const scale=(path.raceLength||path.total)/D;
+    const frames=path.points.map((q,i)=>{
+      const d=racePathDirection(path,path.lengths[i]/scale,D),n=Math.hypot(d[0],d[1])||1;
+      const side=String(direction).includes('右')?-1:1;
+      return [side*d[1]/n,-side*d[0]/n];
+    });
     for (const h of plan.horses) {
-      const cum=new Float64Array(h.s.length); let prev=null;
-      for (let k=0;k<h.s.length;k++) { const p=travelPoint(Math.min(h.s[k],D),h.lat[k],D,direction); if(prev) cum[k]=cum[k-1]+Math.hypot(p[0]-prev[0],p[1]-prev[1],p[2]-prev[2]); prev=p; }
-      out.set(h.umaban,{cum,finishTime:h.finishTime,total:travelAt(cum,h.finishTime/plan.dt)});
+      const cum=new Float64Array(h.s.length), finish=h.finishTime/plan.dt;
+      let prev=travelPoint(h.s[0],h.lat[0],D,direction), total=0, j=1;
+      const add=p=>{total+=Math.hypot(p[0]-prev[0],p[1]-prev[1],p[2]-prev[2]);prev=p};
+      for(let k=1;k<h.s.length;k++){
+        if(k-1<finish){
+          const a=h.s[k-1],b=h.s[k],end=k>=finish?D:Math.min(b,D);
+          const lat=u=>h.lat[k-1]+u*(h.lat[k]-h.lat[k-1]);
+          while(j<path.lengths.length&&path.lengths[j]<=a*scale)j++;
+          while(j<path.lengths.length&&path.lengths[j]<end*scale){
+            const q=path.points[j],f=frames[j],offset=lat((path.lengths[j]/scale-a)/(b-a))-1;
+            add([q[0]+f[0]*offset,q[1]+f[1]*offset,q[2]]);
+            j++;
+          }
+          add(travelPoint(end,lat(Math.min(1,finish-k+1)),D,direction));
+        }
+        cum[k]=total;
+      }
+      out.set(h.umaban,{cum,finishTime:h.finishTime,total});
     }
     return out;
   }
-  function travelAt(cum, x) { const k=Math.max(0,Math.min(cum.length-2,Math.floor(x))), u=Math.max(0,Math.min(1,x-k)); return cum[k]+(cum[k+1]-cum[k])*u; }
+  function travelAt(cum,x,finish) {
+    if(x>=finish)return cum.at(-1);
+    const k=Math.max(0,Math.min(cum.length-2,Math.floor(x)));
+    const u=Math.max(0,Math.min(1,(x-k)/Math.min(1,finish-k)));
+    return cum[k]+(cum[k+1]-cum[k])*u;
+  }
   // 時刻 t の走行距離(m)・今の速度(前後 0.5 秒の平均、m/秒)・ここまでの平均(m/秒)・レース全体の距離と平均
   function travelState(tr, t, dt) {
-    const tt=Math.max(0,Math.min(t,tr.finishTime)), dist=travelAt(tr.cum,tt/dt), half=0.5;
-    const a=Math.max(0,tt-half), b=Math.min(tr.finishTime,tt+half), speed=tt>0&&b>a?(travelAt(tr.cum,b/dt)-travelAt(tr.cum,a/dt))/(b-a):0;
+    const tt=Math.max(0,Math.min(t,tr.finishTime)), dist=travelAt(tr.cum,tt/dt,tr.finishTime/dt), half=0.5;
+    const a=Math.max(0,tt-half), b=Math.min(tr.finishTime,tt+half), speed=tt>0&&b>a?(travelAt(tr.cum,b/dt,tr.finishTime/dt)-travelAt(tr.cum,a/dt,tr.finishTime/dt))/(b-a):0;
     return { dist, speed, avg: tt>0?dist/tt:0, total: tr.total, totalAvg: tr.finishTime>0?tr.total/tr.finishTime:0, finished: t>=tr.finishTime };
   }
   const kmh = v => (v*3.6).toFixed(1);
@@ -233,6 +260,7 @@
   $('simStart').onclick=()=>start(false); $('simPause').onclick=pause; $('simReset').onclick=()=>{state.time=0;start(true)}; $('simView').onchange=changeView;
   $('simSeek').oninput=e=>setSimulationTime(e.target.value); $('simBack').onclick=()=>setSimulationTime(state.time-5); $('simForward').onclick=()=>setSimulationTime(state.time+5); $('simHorse').onchange=changeView;
   $('showRunHud').addEventListener('change', updateOverlay);
+  $('setting').addEventListener('change',()=>{if(state.plan)state.setMode(state.mode)});
   $('simMode').onchange=e=>state.setMode?.(e.target.value);
   $('venue').value=venue;
   window.addEventListener('course-data-ready',()=>{if(data && document.querySelector('#venue').value===venue)loadRace();});

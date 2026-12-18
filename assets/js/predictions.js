@@ -827,8 +827,11 @@ function foreignHorseNote(r) {
 }
 // 進路注意の印は、指数で3段階の濃さにする(2026-12-14 ユーザーの指示。80〜86 薄い・87〜93 ふつう・94 以上 濃い。12月の印 177 頭の指数の 1/3・2/3 点がほぼ 86・93)
 function blockCautionLevel(x) { return x == null ? 2 : x >= 94 ? 3 : x >= 87 ? 2 : 1; }
+// 12/19 ユーザーの指示: 出走馬の欄の✓で進路注意の印を出す・出さないを切り替える。最初は出さない(このブラウザに覚えておく)
+function blockCautionOn() { try { return localStorage.getItem("keiba-viewer:blockCaution") === "1"; } catch (e) { return !!state.blockCautionOn; } }
+function hasBlockCaution(rows) { return rows.some(r => String(r["進路注意"] ?? "").trim() === "注意"); }
 function blockCaution(r) {
-  if (String(r["進路注意"] ?? "").trim() !== "注意") return "";
+  if (!blockCautionOn() || String(r["進路注意"] ?? "").trim() !== "注意") return "";
   const lv = blockCautionLevel(num(r["進路注意_指数"]));
   return ` <span class="chip block-caution bc${lv}" title="進路注意 指数 ${esc(r["進路注意_指数"] ?? "-")}・${["", "弱", "中", "強"][lv]}(直線の入りで同じ進路のすぐ前に馬がいそうな度合い。80 以上で印。80〜86 は薄く・87〜93 はふつう・94 以上は濃く表示)。直線の入りで進路がふさがりやすい見込みです。勝率・予想順位・買い目には使っていない表示専用の注意印です" tabindex="0">進路注意</span>`;
 }
@@ -1974,6 +1977,8 @@ function renderRace(rid) {
     `<button id="nkMarks" class="nkMarksBtn" title="このページの印を netkeiba のこのレースに転記する(確認のダイアログが出る)">netkeiba に印を転記</button><button class="help" id="nkHelp" title="netkeiba への印の転記の使い方(ブックマークの登録)">？</button>` +
     (hasPre(rows) ? `<label class="muted" style="font-size:13px" title="予想順位と勝率の横に枠順確定の時点からの変化を出す。レース一覧に、本命が変わったレースの印を出す">` +
       `<input type="checkbox" id="changeView" ${changeView() ? "checked" : ""}> 馬体重確定前からの変化</label>` : "") +
+    (hasBlockCaution(rows) ? `<label class="muted" style="font-size:13px" title="馬名の横に進路注意の印(直線の入りで進路がふさがりやすい見込み)を出す">` +
+      `<input type="checkbox" id="blockCautionView" ${blockCautionOn() ? "checked" : ""}> 進路注意</label>` : "") +
     (r0["オッズの時刻"] ? `<span class="chip gray" title="単複オッズの発表日時と、取った日時(過去のレースは確定オッズ)。オッズは発走まで変わる">${r0["オッズの時刻"] === "確定" ? "確定オッズ" : `オッズ ${esc(r0["オッズの時刻"])} 発表` + (r0["オッズの取得時刻"] ? `・${esc(r0["オッズの取得時刻"])} 取得` : "")}</span>` : "") +
     nkSentTag(rid) +   // 印を転記した日時は行の右端に(2026-12-13 ユーザーの指示)
     `</div>` +
@@ -2068,6 +2073,10 @@ function renderRace(rid) {
       else { state.whyOpen.delete(k); state.open.delete(k); }
     } else state.open.has(k) ? state.open.delete(k) : state.open.add(k);   // 通常: 1回で詳細を開く・たたむ
     renderRace(rid);
+  });
+  document.getElementById("blockCautionView")?.addEventListener("change", e => {
+    try { localStorage.setItem("keiba-viewer:blockCaution", e.target.checked ? "1" : "0"); } catch (err) { state.blockCautionOn = e.target.checked; }
+    keepScroll(() => renderRace(rid));
   });
   document.getElementById("changeView")?.addEventListener("change", e => {
     try { localStorage.setItem("keiba-viewer:change", e.target.checked ? "1" : "0"); } catch (err) { state.change = e.target.checked; }

@@ -650,8 +650,7 @@ function changeSaved() {
   try { return localStorage.getItem("keiba-viewer:change") === "1"; } catch (e) { return !!state.change; }
 }
 function changeView() {
-  // 出走馬の表の変化とレース一覧の印を出すか(このブラウザに覚えておく)。得意モデルだけの表示のあいだは出さない
-  if (state.favActive) return false;
+  // 出走馬の表の変化とレース一覧の印を出すか(このブラウザに覚えておく)。得意モデルのみの表示でも出す(12/19。枠順時_ は favPreApply で作り直す)
   try { return localStorage.getItem("keiba-viewer:change") === "1"; } catch (e) { return !!state.change; }
 }
 function favView() {
@@ -689,6 +688,18 @@ function canFavorite(rows, fav) {
   const values = active.flatMap(r => fav.map(m => num(r[`${m}_勝率`])));
   return values.every(v => v != null && Number.isFinite(v) && v >= 0 && v <= 1) && values.some(v => v > 0);
 }
+// 12/19 ユーザーの指示: 得意モデルのみの表示でも「馬体重確定前からの変化」を出す。枠順時_ のモデル別の勝率から、今と同じ重み・温度で平均し直す
+// (どれかのモデルの枠順時_ が無ければ出さない)。作り直さない列の枠順時_ は、全モデルの平均の値なので消しておく
+function favPreApply(src, out, fav, temp) {
+  const pm = r => { let s = 0, w = 0; for (const m of fav) { const x = num(r[`${PRE}${m}_勝率`]); if (x == null) return null; const k = num(r[`${m}_重み`]) ?? 1; s += k * x; w += k; } return w > 0 ? s / w : null; };
+  const raw = src.map(r => { const v = pm(r); return v != null && v > 0 ? Math.pow(v, temp) : null; });
+  const ok = raw.length && raw.every(v => v != null), tot = ok ? raw.reduce((a, b) => a + b, 0) : 0;
+  const p = raw.map(v => ok && tot > 0 ? v / tot : null);
+  const rank = new Array(p.length); p.map((v, i) => i).sort((a, b) => (p[b] ?? -1) - (p[a] ?? -1)).forEach((i, k) => { rank[i] = p[i] == null ? null : k + 1; });
+  const drop = ["妥当オッズ_単勝", "妥当オッズ_複勝", "平均_2着内", "平均_3着内", "予想着順", "順位の幅", "1着の確率", "2着の確率", "3着の確率", "4着の確率", "5着の確率"];
+  out.forEach((o, i) => { for (const c of drop) if (PRE + c in o) o[PRE + c] = null; o["枠順時_勝率"] = p[i]; o["枠順時_順位"] = rank[i]; });
+  return out;
+}
 function favRows(rows, fav) {
   if (!canFavorite(rows, fav)) return [];
   const active = activeRows(rows), factors = raceFactors(rows);
@@ -711,6 +722,7 @@ function favRows(rows, fav) {
     for (let k = 1; k <= 5; k++) out[`${k}着の確率`] = fin.pos[k - 1][i];
     return out;
   });
+  favPreApply(active, converted, fav, factors.temp);
   const mapped = new Map(active.map((r, i) => [r, converted[i]]));
   return rows.map(r => {
     if (mapped.has(r)) return mapped.get(r);
@@ -1980,7 +1992,7 @@ function renderRace(rid) {
     `<input type="checkbox" id="simpleView" ${simpleView() ? "" : "checked"}> 詳細表示</label>` +
     `<button id="nkMarks" class="nkMarksBtn" title="このページの印を netkeiba のこのレースに転記する(確認のダイアログが出る)">netkeiba に印を転記</button><button class="help" id="nkHelp" title="netkeiba への印の転記の使い方(ブックマークの登録)">？</button>` +
     (hasPre(rows) ? `<label class="muted" style="font-size:13px" title="予想順位と勝率の横に枠順確定の時点からの変化を出す。レース一覧に、本命が変わったレースの印を出す">` +
-      `<input type="checkbox" id="changeView" ${changeSaved() ? "checked" : ""}> 馬体重確定前からの変化${state.favActive && changeSaved() ? '<span class="dim">(得意モデルのみの表示中は出ません)</span>' : ""}</label>` : "") +
+      `<input type="checkbox" id="changeView" ${changeSaved() ? "checked" : ""}> 馬体重確定前からの変化</label>` : "") +
     (hasBlockCaution(rows) ? `<label class="muted" style="font-size:13px" title="馬名の横に進路注意の印(直線の入りで進路がふさがりやすい見込み)を出す">` +
       `<input type="checkbox" id="blockCautionView" ${blockCautionOn() ? "checked" : ""}> 進路注意</label>` : "") +
     (r0["オッズの時刻"] ? `<span class="chip gray" title="単複オッズの発表日時と、取った日時(過去のレースは確定オッズ)。オッズは発走まで変わる">${r0["オッズの時刻"] === "確定" ? "確定オッズ" : `オッズ ${esc(r0["オッズの時刻"])} 発表` + (r0["オッズの取得時刻"] ? `・${esc(r0["オッズの取得時刻"])} 取得` : "")}</span>` : "") +

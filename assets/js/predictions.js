@@ -1310,7 +1310,7 @@ function renderReview(rid, rows) {
   const fastest = Math.min(...fin.map(r => num(r["上がり3F"])).filter(v => v != null));
   const fastHorses = fin.filter(r => num(r["上がり3F"]) === fastest);
   const q = predictionQuality(rows, res, rv);
-  let h = `<div class="card review"><h3>レース回顧${updTag(["回顧", "結果", "払戻"], rid)}${raceSimLinks(rid, true)}</h3>`;
+  let h = `<div class="card review"><h3>レース回顧${updTag(["回顧", "結果", "払戻"], rid)}${raceSimLinks(rid, true)}${jraResultLink(rid)}</h3>`;
   if (q) {
     const [word, tone] = qualityWord(q.score);
     h += `<div class="quality"><span class="ql">予想の質</span><b class="qs">${q.score}</b><span class="muted">/100</span>` +
@@ -1833,8 +1833,25 @@ function reasonChips(r) {
   return up.length || dn.length ? `<div class="reasons">${up.join("")}${dn.join("")}</div>` : "";
 }
 
-// 3Dコース模型へのリンク(12/17 ユーザーの指示): レース前は「予想」だけ。結果が入ったら「再現」(結果に基づく)も足す。
 //   概要の見出しには両方、レース回顧の見出しには再現だけ(onlyResult)。「My予想」のリンクは別(My予想の欄)。
+// JRA 公式の結果ページへのリンク(12/20 ユーザーの指示「レース回顧の3Dレース再現の横に JRA 公式のレース結果へのリンク」「新タブで開く」)。
+// 末尾の検査値は拡張機能 netkeiba-odds-hider の jra-result-link.js と同じ式(数字20桁の桁ごとの重みの和 + 7 の 256 の余り。
+// 2020年代の約400件の実例で全件一致。2030年以降は未検証)。race_id は 開催日8桁 + 場2桁 + 回2桁 + 日2桁 + R2桁。
+const JRA_CHECK_WEIGHTS = [41, 74, 0, 0, 0, 7, 0, 49, 16, 115, 82, 181, 0, 0, 0, 0, 24, 123, 90, 189];
+function jraResultUrl(rid) {
+  const m = /^(\d{8})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(String(rid || ""));
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 10) return "";
+  const [, ymd, place, kai, day, race] = m, digits = place + ymd.slice(0, 4) + kai + day + race + ymd;
+  let sum = 7;
+  for (let i = 0; i < digits.length; i++) sum += JRA_CHECK_WEIGHTS[i] * Number(digits[i]);
+  return "https://www.jra.go.jp/JRADB/accessS.html?CNAME=pw01sde10" + digits + "/" + (sum % 256).toString(16).toUpperCase().padStart(2, "0");
+}
+function jraResultLink(rid) {
+  const url = jraResultUrl(rid);
+  return url ? ` <a class="nk-link" href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="JRA公式サイトのこのレースの結果ページを新しいタブで開きます">JRA公式の結果 ↗</a>` : "";
+}
+
+// 3Dコース模型へのリンク(12/17 ユーザーの指示): レース前は「予想」だけ。結果が入ったら「再現」(結果に基づく)も足す。
 function raceSimLinks(rid, onlyResult) {
   const venue = ({"05": "tokyo", "06": "nakayama", "07": "chukyo", "09": "hanshin"})[String(rid).slice(8, 10)];
   if (!window.RaceSim?.supportsRace(venue, state.info.get(rid))) return "";

@@ -499,7 +499,9 @@ function numberTexture(n) {
   g.fillStyle = '#f2f0ea'; g.fillRect(0, 0, 256, 256);
   g.strokeStyle = '#1f3f80'; g.lineWidth = 12; g.strokeRect(10, 10, 236, 236);
   g.fillStyle = '#1f3f80'; g.font = `bold ${s.length > 1 ? 140 : 175}px Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.save(); g.translate(256, 0); g.scale(-1, 1);   // 模型の布の貼り方に合わせて左右を反転して描く(反転しないと鏡文字になる)
   g.fillText(s, 128, 138);
+  g.restore();
   t = new THREE.CanvasTexture(c);
   t.flipY = false;
   if ('colorSpace' in t) t.colorSpace = THREE.SRGBColorSpace;

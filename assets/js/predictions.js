@@ -645,6 +645,10 @@ function preRaceRows(rows) {
       !(num(first[c]) != null && num(first[c]) === num(first[curCol(c)])))
     .map(c => `<dt>${esc(curCol(c))}</dt><dd>${esc(first[c])} → <b>${esc(first[curCol(c)])}</b></dd>`).join("");
 }
+function changeSaved() {
+  // 「馬体重確定前からの変化」の✓の保存値(得意モデルのみの表示中も✓は保存どおりに出す。12/19 ユーザーの指摘: SP で✓が付かないように見えた)
+  try { return localStorage.getItem("keiba-viewer:change") === "1"; } catch (e) { return !!state.change; }
+}
 function changeView() {
   // 出走馬の表の変化とレース一覧の印を出すか(このブラウザに覚えておく)。得意モデルだけの表示のあいだは出さない
   if (state.favActive) return false;
@@ -1976,7 +1980,7 @@ function renderRace(rid) {
     `<input type="checkbox" id="simpleView" ${simpleView() ? "" : "checked"}> 詳細表示</label>` +
     `<button id="nkMarks" class="nkMarksBtn" title="このページの印を netkeiba のこのレースに転記する(確認のダイアログが出る)">netkeiba に印を転記</button><button class="help" id="nkHelp" title="netkeiba への印の転記の使い方(ブックマークの登録)">？</button>` +
     (hasPre(rows) ? `<label class="muted" style="font-size:13px" title="予想順位と勝率の横に枠順確定の時点からの変化を出す。レース一覧に、本命が変わったレースの印を出す">` +
-      `<input type="checkbox" id="changeView" ${changeView() ? "checked" : ""}> 馬体重確定前からの変化</label>` : "") +
+      `<input type="checkbox" id="changeView" ${changeSaved() ? "checked" : ""}> 馬体重確定前からの変化${state.favActive && changeSaved() ? '<span class="dim">(得意モデルのみの表示中は出ません)</span>' : ""}</label>` : "") +
     (hasBlockCaution(rows) ? `<label class="muted" style="font-size:13px" title="馬名の横に進路注意の印(直線の入りで進路がふさがりやすい見込み)を出す">` +
       `<input type="checkbox" id="blockCautionView" ${blockCautionOn() ? "checked" : ""}> 進路注意</label>` : "") +
     (r0["オッズの時刻"] ? `<span class="chip gray" title="単複オッズの発表日時と、取った日時(過去のレースは確定オッズ)。オッズは発走まで変わる">${r0["オッズの時刻"] === "確定" ? "確定オッズ" : `オッズ ${esc(r0["オッズの時刻"])} 発表` + (r0["オッズの取得時刻"] ? `・${esc(r0["オッズの取得時刻"])} 取得` : "")}</span>` : "") +

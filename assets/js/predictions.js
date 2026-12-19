@@ -691,6 +691,7 @@ function canFavorite(rows, fav) {
 // 12/19 ユーザーの指示: 得意モデルのみの表示でも「馬体重確定前からの変化」を出す。枠順時_ のモデル別の勝率から、今と同じ重み・温度で平均し直す
 // (どれかのモデルの枠順時_ が無ければ出さない)。作り直さない列の枠順時_ は、全モデルの平均の値なので消しておく
 function favPreApply(src, out, fav, temp) {
+  const PRE = "枠順時_";   // テストは関数だけを取り出して動かすので、ここでも決めておく
   const pm = r => { let s = 0, w = 0; for (const m of fav) { const x = num(r[`${PRE}${m}_勝率`]); if (x == null) return null; const k = num(r[`${m}_重み`]) ?? 1; s += k * x; w += k; } return w > 0 ? s / w : null; };
   const raw = src.map(r => { const v = pm(r); return v != null && v > 0 ? Math.pow(v, temp) : null; });
   const ok = raw.length && raw.every(v => v != null), tot = ok ? raw.reduce((a, b) => a + b, 0) : 0;

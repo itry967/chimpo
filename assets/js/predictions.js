@@ -105,6 +105,13 @@ async function readFile(file, path, modifiedTime) {
       if (!prev || new Date(stamp) > new Date(prev)) state.fileUpdated.set(folderKey, stamp);
     }
   }
+  if (cols.includes("確率_良") && cols.includes("想定") && cols.includes("jyo_cd")) {   // 想定の馬場状態.csv(B。2026-12-20)
+    const day = (name.match(/(\d{8})\/[^/]+$/) || [])[1];
+    if (!day) return 0;
+    state.goingEst = state.goingEst || new Map();
+    state.goingEst.set(day, rows);
+    return 1;
+  }
   if (cols.includes("馬場状態") && cols.includes("内外") && cols.includes("レース数") && !cols.includes("開催日目")) {   // 馬場状態ごとの傾向.csv(V4。2026-11-28)
     const day = (name.match(/(\d{8})\/[^/]+$/) || [])[1];
     if (!day) return 0;
@@ -1976,7 +1983,7 @@ function renderRace(rid) {
     `<div class="note" style="margin:0">勝ちタイムの予想と、基準(同じ競馬場・芝ダ・距離・馬場状態${ck.baba ? `「${esc(ck.baba)}」` : ""}の過去3年の平均)との差。プラスは時計がかかる、マイナスは速い。` +
     `基準は馬場状態ごとなので、重・不良そのものの遅さは含まない(同じ馬場状態の中で、さらにかかるか速いか)</div></div></div>`;
   const babaCard = `<div class="card" data-fold="baba-tenkai"><h3>馬場傾向予想（仮）<button class="help" data-help="baba" title="馬場傾向予想の各項目の説明(別ウインドウ)">？</button>${updTag("予想", rid)}</h3>` +
-    `${info ? `<dl class="kv">${info}</dl>` : ""}` + babaMeasurement(r0) + babaCompare(rid) + clockCompare(rid) + (clockRow ? `<div style="margin-top:6px">${clockRow}</div>` : "") +
+    `${info ? `<dl class="kv">${info}</dl>` : ""}` + goingRow(rid, state.info.get(rid)?.["芝ダ"] || r0["芝ダ"] || "", [r0["予想時の馬場状態"]]) + babaMeasurement(r0) + babaCompare(rid) + clockCompare(rid) + (clockRow ? `<div style="margin-top:6px">${clockRow}</div>` : "") +
     `<div class="note" style="margin:4px 0">グラフ: <span style="color:var(--accent)">●</span> 予想(帯は幅)、<span style="color:var(--muted)">│</span> そのコースのふだん、<span style="color:#f5c400">◆</span> このレースの結果(結果が出たら)。</div>` +
     (bias ? `<div style="margin-top:6px">${bias}</div>${biasEvidence(r0, state.info.get(rid), blockTrail(rid.slice(0, 8), rid.slice(8, 10), state.info.get(rid)?.["芝ダ"] || r0["芝ダ"] || ""))}<div class="note">馬場傾向の数字は、3着以内の馬の位置の平均 − 全馬の平均。` +
       `内外は馬番÷頭数(0 = 内、1 = 外)、前後は最初のコーナーの順位÷頭数(0 = 前、1 = 後ろ)で、マイナスなら内・前が有利。` +
@@ -4313,7 +4320,7 @@ function renderDayPage(date) {
       `<div class="note" style="margin:0">勝ちタイムと基準(同じ競馬場・芝ダ・距離・馬場状態の過去3年の平均)との差。青い小点は各レースの予想、黄色い小点は各レースの結果、白縁の青い点は予想の平均、黄色い◆は結果の平均。プラスは時計がかかる</div></div></div>`;
     const measurementRow = rs.map(rid => state.races.get(rid)?.[0]).find(r => r && ["含水率_ゴール前", "含水率_4角", "クッション値"].some(k => num(r[k]) != null)) || r0;
     return `<div class="day-bias"><h4 style="margin:4px 0">${esc(s)}<span class="muted" style="font-weight:400">(${rs.length}レース: ${rs.map(rid => +rid.slice(14, 16) + "R").join("・")})</span></h4>` +
-      babaCompare(rs[0]) + res + clockItem + clockCompare(rs[0]) + (items ? items + biasEvidence(state.races.get(rs[0])?.[0], state.info.get(rs[0]), blockTrail(date, bj, s)) : `<span class="muted">馬場傾向の列がありません</span>`) + `</div>`;
+      goingRow(rs[0], s, rs.map(rid => state.races.get(rid)?.[0]?.["予想時の馬場状態"])) + babaCompare(rs[0]) + res + clockItem + clockCompare(rs[0]) + (items ? items + biasEvidence(state.races.get(rs[0])?.[0], state.info.get(rs[0]), blockTrail(date, bj, s)) : `<span class="muted">馬場傾向の列がありません</span>`) + `</div>`;
   }).join("");
   h += (bias ? `<div class="day-bias-list">${bias}</div>`   /* 芝 → ダートの順に縦に並べる(11/23 ユーザーの指示) */ : `<div class="muted">この場のレースがありません。</div>`) +
     `<div class="note">予想 CSV の馬場傾向の列(3着以内の馬の位置の平均 − 全馬の平均。マイナスなら内・前が有利)を、場・芝ダごとにまとめたもの。` +
@@ -4526,6 +4533,37 @@ const BIAS_FLAT = 0.03;   // ふだんとの差がこれ未満なら「ふだん
 // items: [{ name, color, inner: {v, lo, hi, html}, front: {...} }]。norm: ふだん、act: 結果(黄色の◆)、extra: 今日など追加の点
 const BP_ITEMS = [["この開催", "#4f8cff"], ["過去の同じ週", "#b06cff"], ["前の開催日", "#2fb37a"]];
 // この開催の日ごとの実績(馬場傾向の推移.csv)。day の日の CSV のうち、その場・芝ダの行(開催日目の順)
+// 想定の馬場状態(12/20 ユーザーの指示 A・B): 予想に使った馬場状態と、前日までの材料で推した馬場状態(確率)、発表された馬場状態
+const GOING = ["良", "稍重", "重", "不良"];
+function goingEstRow(rid, surface) {
+  const s = surface === "障害" ? "芝" : surface;
+  return (state.goingEst?.get(rid.slice(0, 8)) || []).find(r => String(r.jyo_cd).padStart(2, "0") === rid.slice(8, 10) && r["芝ダ"] === s) || null;
+}
+function goingRow(rid, surface, used) {
+  const g = goingEstRow(rid, surface);
+  const usedVals = [...new Set((used || []).map(v => String(v ?? "").trim()).filter(v => v !== "" ))];
+  const anyUsedCol = (used || []).some(v => v !== undefined);
+  if (!g && !anyUsedCol) return "";
+  let h = `<div class="pace going-row"><div class="pl">想定の馬場状態</div><div>`;
+  if (anyUsedCol) {
+    h += `<div>予想に使った馬場: ` + (usedVals.length ? usedVals.map(v => `<span class="chip">${esc(v)}</span>`).join(" ") + ` <span class="muted">(発表された値)</span>`
+      : `<span class="chip gray">発表前</span> <span class="muted">(馬場状態なしで予想)</span>`) + `</div>`;
+  }
+  if (g) {
+    const p = GOING.map(k => [k, num(g[`確率_${k}`])]).filter(([, v]) => v != null);
+    const conf = num(g["確からしさ"]);
+    const ann = String(g["発表"] || "").trim();
+    h += `<div>前日の想定: <b>${esc(g["想定"] || "")}</b> ` + p.map(([k, v]) => `<span class="${k === g["想定"] ? "" : "muted"}">${esc(k)} ${Math.round(v * 100)}%</span>`).join("・") +
+      (conf != null && conf < 0.6 ? ` <span class="chip warn" title="確からしさ 0.6 未満は検証期間で当たり 4 割ほど">確かでない</span>` : "") +
+      (ann ? ` / 発表 <b>${esc(ann)}</b> <span class="chip ${ann === g["想定"] ? "up" : "down"}">${ann === g["想定"] ? "○ 想定どおり" : "× 想定と違う"}</span>` : "") + `</div>`;
+    const lack = String(g["欠けた材料"] || "").trim();
+    h += `<div class="note" style="margin:0">前日までの含水率・雨・気温・前日の馬場状態などから推した、その日の最初のレースの馬場状態(表示だけで予想の勝率には使っていない)。` +
+      (g["気象の区切り"] === "前日0時" ? `気象は前日0時まで(前日の昼の雨が入っていない)。2019〜2023年の確かめで当たり 72%(前日の馬場状態のままで 70%)。`
+        : `気象は前日17時まで。2019〜2023年の確かめで当たり 76%(1段ずれまで 94%)。`) +
+      `当日の夜〜朝の雨は入っていない。${lack ? `欠けた材料: ${esc(lack)}。` : ""}</div>`;
+  }
+  return h + `</div></div>`;
+}
 function blockTrail(day, jyo, surface) {
   return (state.blockBias?.get(day) || []).filter(r => String(r.jyo_cd).padStart(2, "0") === jyo && r["芝ダ"] === surface)
     .map(r => ({ inner: num(r["内外"]), front: num(r["前後"]), n: +r["開催日目"], date: String(r["日付"]), races: +r["レース数"] }))

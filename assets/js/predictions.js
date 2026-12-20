@@ -278,6 +278,7 @@ async function walk(entry, out, path = "", top = true) {
 }
 
 async function loadFiles(list, keepView = false) {
+  if (keepView && !list.length) return;   // 読み直しで変わったファイルが無ければ描き直さない(12/21 Codex の速さの案 ⑥。発走の表示などは別のタイマーで更新)
   let n = 0;
   for (const item of list) {
     const [f, p, modifiedTime] = Array.isArray(item) ? item : [item, null, null];

@@ -6125,11 +6125,18 @@ document.getElementById("theme").onclick = () => {
 // 自動更新のランプ(2026-11-21 ユーザーの指示): ヘッダの右側。緑=自動更新が有効、灰=無効(理由はランプにのせると出る)
 const autoLamp = document.createElement("span");
 autoLamp.id = "autoLamp";
-autoLamp.innerHTML = '<i></i><span class="lbl-l">自動更新</span>';
+autoLamp.innerHTML = '<i></i><span class="lbl-l">自動更新</span><span class="relog-min"></span>';
 document.getElementById("driveReload").before(autoLamp);
 // データの更新の知らせ(再ログインなど)は、画面の右下ではなくヘッダの「自動更新」の右に出す(2026-11-22 ユーザーの指示)
 autoLamp.after(driveToastEl);
 driveToastEl.classList.add("in-header");
+function relogMinutes() {
+  try {
+    const x = JSON.parse(sessionStorage.getItem("drive-session") || "null");
+    if (!x?.token || !Number.isFinite(x.expiresAt)) return driveNeedsLogin ? 0 : null;
+    return driveNeedsLogin ? 0 : Math.max(0, Math.floor((x.expiresAt - Date.now() - 60000) / 60000));
+  } catch (e) { return null; }
+}
 function updateAutoLamp() {
   const today = jstTodayYmd();
   const hasToday = [...state.races.keys()].some(rid => rid.slice(0, 8) === today);
@@ -6139,7 +6146,11 @@ function updateAutoLamp() {
   else if (document.visibilityState !== "visible") why = "画面が隠れているあいだは止まっています";
   else { on = true; why = "数分おきに新しいデータを確かめて自動で更新します"; }
   autoLamp.className = on ? "on" : "off";
-  autoLamp.title = `自動更新: ${on ? "有効" : "無効"}。${why}`;
+  // 12/20 ユーザーの指示: 再ログインが要るまでの残りの分数だけを出す。ログインのトークン(login.js の drive-session、同じタブの sessionStorage)の期限から。
+  // login.js は残り1分未満を切れたものとして扱うので、その1分を引く
+  const left = relogMinutes();
+  autoLamp.querySelector(".relog-min").textContent = left == null ? "" : `${left}分`;
+  autoLamp.title = `自動更新: ${on ? "有効" : "無効"}。${why}` + (left == null ? "" : `。再ログインまであと約 ${left} 分`);
 }
 setInterval(updateAutoLamp, 5000);
 document.addEventListener("visibilitychange", updateAutoLamp);

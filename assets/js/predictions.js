@@ -2208,7 +2208,11 @@ function restoreRacePopout(name) {
 function closeRacePopouts() {
   for (const name of racePopouts.keys()) restoreRacePopout(name);
 }
-window.addEventListener("pagehide", closeRacePopouts);
+// 再読み込み・閉じる前に、出していたエリアを覚える(戻すのは下の「前回ホップアウトしていた」の欄から。12/21)
+window.addEventListener("pagehide", () => {
+  try { const names = [...racePopouts.keys()]; if (names.length) sessionStorage.setItem("keiba-viewer:popouts", JSON.stringify(names)); } catch (e) {}
+  closeRacePopouts();
+});
 function pauseRacePopouts() {
   for (const p of racePopouts.values()) {
     p.slot = p.card = null;
@@ -2297,6 +2301,33 @@ function mountRacePopouts(rid, refreshing) {
     };
     head.append(btn);
     cards.set(name, card);
+  }
+  // 前回(再読み込みの前)ホップアウトしていたエリアを、1つずつ押して出し直せる欄。
+  // ブラウザは1回の操作で1つしか別ウインドウを開かせないので、まとめては開かない(12/21)
+  let saved = [];
+  try { saved = JSON.parse(sessionStorage.getItem("keiba-viewer:popouts") || "[]"); } catch (e) {}
+  saved = saved.filter(n => !racePopouts.has(n));
+  if (saved.length) {
+    const bar = document.createElement("div");
+    bar.className = "card muted";
+    bar.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 10px";
+    bar.append("前回ホップアウトしていたエリア:");
+    const drop = n => {
+      saved = saved.filter(x => x !== n);
+      try { saved.length ? sessionStorage.setItem("keiba-viewer:popouts", JSON.stringify(saved)) : sessionStorage.removeItem("keiba-viewer:popouts"); } catch (e) {}
+    };
+    for (const n of saved) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = "↗ " + n; b.title = n + "をもう一度ホップアウトする";
+      b.onclick = () => { const c = cards.get(n); drop(n); b.remove(); if (c) openRacePopout(c, rid); if (!saved.length) bar.remove(); };
+      if (!cards.has(n)) { b.disabled = true; b.title = "このレースでは" + n + "がまだ出ていません"; }
+      bar.append(b);
+    }
+    const x = document.createElement("button");
+    x.type = "button"; x.textContent = "消す"; x.title = "この欄を消す(覚えた一覧も消す)";
+    x.onclick = () => { try { sessionStorage.removeItem("keiba-viewer:popouts"); } catch (e) {} bar.remove(); };
+    bar.append(x);
+    document.getElementById("main").prepend(bar);
   }
   // 回顧の中のレースレベル・各馬のペースも、親カードを移動した後で参照できる。
   for (const [name, p] of racePopouts) {

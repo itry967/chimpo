@@ -3314,7 +3314,7 @@ function withScore(c) {
   return c;
 }
 // 12/20 ユーザーの指示: レース概要の自信・混戦も、馬体重の版で枠順確定の時点から変わったら個別馬と同じ緑・赤で差を出す。
-// 出す・出さないは「馬体重確定前からの変化」の✓(changeView)。100段階の値どうしの差。混戦は上がる(混戦寄り)を赤にする
+// 出す・出さないは「馬体重確定前からの変化」の✓(changeView)。100段階の値どうしの差。混戦も上がるを緑にする(12/20 ユーザーの指示「混戦の色を逆に」)
 function scoreOf(top) { return top == null ? null : Math.min(100, Math.max(1, Math.round(100 - top))); }
 function scoreMove(r0, topCol, lowerBetter) {
   if (!changeView()) return "";
@@ -3338,7 +3338,7 @@ function mixMeter(rows) {
   if (!lv && n == null) return "";
   // 11/28 ユーザーの指示: 自信と同じく100段階で出す(混戦の上位% から。100 に近いほど混戦)
   const mtop = num(r0["混戦の上位%"]), score = mtop != null ? Math.min(100, Math.max(1, Math.round(100 - mtop))) : lv * 10;
-  const head = lv ? `<b class="mv">${score}</b><span class="dim">/100</span>${mtop != null ? scoreMove(r0, "混戦の上位%", true) : ""}<span class="chip ${lv >= 7 ? "warn" : "gray"}">${MIX_WORDS[lv]}</span>` : "";
+  const head = lv ? `<b class="mv">${score}</b><span class="dim">/100</span>${mtop != null ? scoreMove(r0, "混戦の上位%", false) : ""}<span class="chip ${lv >= 7 ? "warn" : "gray"}">${MIX_WORDS[lv]}</span>` : "";
   return `<div class="mt"><div class="mh"><span class="ml">混戦</span>${head}</div>${lv ? meter(lv, "mix") : ""}` +
     `<div class="note" style="margin:4px 0 0">有力頭数 ${fix(n, 1)}頭(勝率が均等なら頭数と同じ、1強なら 1 に近い)・1位と2位の勝率差 ${pct(gap)}` +
     (lv ? `。混戦の度合いは上位 ${fix(num(r0["混戦の上位%"]), 0)}%` : "") + `</div></div>`;

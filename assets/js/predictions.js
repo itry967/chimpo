@@ -1456,6 +1456,12 @@ function paceEstHTML(rid, res) {
   const corners = [1, 2, 3, 4].filter(k => rows.some(r => num(r[`${k}角の差_馬身`]) != null));
   const label = has1000 ? "1000m通過(推定)" : "前半(残り600mまで)";
   const tv = state.travel?.get(rid), tvMin = tv ? Math.min(...[...tv.values()].filter(v => v != null)) : null;   // 推定走行距離(その3、12/20)
+  // その時の通過順位(12/21 ユーザーの指示「前半～4角の差までの列(先頭との差は除く)にその時の通過順位をつけて」)。
+  // 前半・1000m・600m通過は速い順、上がり3F は速い順(上がりの順位)、コーナーは先頭からの差の小さい順。同じ値は同じ順位
+  const rankOf = col => { const v = rows.map(r => num(r[col])).filter(x => x != null);
+    return x => x == null ? null : 1 + v.filter(y => y < x - 1e-9).length; };
+  const rk = Object.fromEntries(["前半_残り600まで", "推定_1000m通過", "推定_600m通過", "上がり3F", ...[1, 2, 3, 4].map(k => `${k}角の差_馬身`)].map(c => [c, rankOf(c)]));
+  const withRank = (col, text, r) => { const n = rk[col](num(r[col])); return n == null ? text : `${text} <span class="dim" title="その時の順位(推定)">(${n})</span>`; };
   let h = `<div class="card" style="margin-top:8px"><h4 style="margin:0 0 4px">各馬のペース(推測)</h4>` +
     `<div class="kpis">` + kpi(lead != null ? lead.toFixed(1) : "-", `先頭の${label}`) + kpi(second != null ? second.toFixed(1) : "-", `2番目に速い馬の${label}`) +
     kpi(med != null ? med.toFixed(1) : "-", `真ん中の馬の${label}`) +
@@ -1466,14 +1472,16 @@ function paceEstHTML(rid, res) {
   for (const r of rows) {
     h += `<tr><td class="n">${esc(r["着順"] ?? "")}</td>${rvMarkTd(rid, r["馬番"])}<td class="n">${umaBadge(r["馬番"], nUma)}</td><td style="white-space:nowrap">${esc(name.get(String(+r["馬番"])) || "")}</td>` +
       `<td class="n" data-sort="${tv?.get(String(+r["馬番"])) ?? ""}">${travelTd(tv?.get(String(+r["馬番"])), tvMin)}</td>` +
-      `<td class="n">${fix(num(r["前半_残り600まで"]))}</td><td class="n">${num(r["先頭との前半の差"]) != null ? "+" + num(r["先頭との前半の差"]).toFixed(1) : "-"}</td>` +
-      (has1000 ? `<td class="n"><b>${fix(num(r["推定_1000m通過"]))}</b></td>` : "") + `<td class="n">${fix(num(r["推定_600m通過"]))}</td><td class="n">${fix(num(r["上がり3F"]))}</td>` +
-      corners.map(k => `<td class="n">${num(r[`${k}角の差_馬身`]) != null ? num(r[`${k}角の差_馬身`]).toFixed(1) : "-"}</td>`).join("") +
+      `<td class="n">${withRank("前半_残り600まで", fix(num(r["前半_残り600まで"])), r)}</td><td class="n">${num(r["先頭との前半の差"]) != null ? "+" + num(r["先頭との前半の差"]).toFixed(1) : "-"}</td>` +
+      (has1000 ? `<td class="n">${withRank("推定_1000m通過", `<b>${fix(num(r["推定_1000m通過"]))}</b>`, r)}</td>` : "") +
+      `<td class="n">${withRank("推定_600m通過", fix(num(r["推定_600m通過"])), r)}</td><td class="n">${withRank("上がり3F", fix(num(r["上がり3F"])), r)}</td>` +
+      corners.map(k => `<td class="n">${num(r[`${k}角の差_馬身`]) != null ? withRank(`${k}角の差_馬身`, num(r[`${k}角の差_馬身`]).toFixed(1), r) : "-"}</td>`).join("") +
       `<td class="dim" style="font-size:11px;white-space:nowrap">${esc(String(r["推定ラップ"] || "").replace(/,/g, "-"))}</td></tr>`;
   }
   return h + `</table></div><div class="note">先頭のラップ(レースのラップ)は、その地点を先頭で通った馬のタイム。前半は 走破タイム − 上がり3F でほぼ正確。` +
     `1000m・600m通過とラップは、先頭のラップの形をその馬の前半・上がりに合わせて伸ばした推定で、前半のどこで離れたかは分からない。` +
     `コーナーの差は通過順位の区切り(並び 0.2・「,」0.7・「-」2・「=」5 馬身)から出した目安。前半の速い順。` +
+    `( )の数はその時の順位(前半・通過は速い順、上がり3F は上がりの速い順、コーナーは先頭からの差の小さい順。並んで通った馬は同じ順位)。` +
     `推定走行距離はレース再現(3D)の結果モードと同じ計算(通過順位・上がりから作った位置取りで、外を回った分を足す)の目安。` + "</div></div>";
 }
 function renderReview(rid, rows) {

@@ -277,6 +277,9 @@ tr.why:hover td, tr.horse:hover + tr.why td { background: var(--accent-soft); }
 .name { font-weight: 600; white-space: nowrap; }
 .hn-sire { display: inline-flex; flex-direction: column; vertical-align: middle; line-height: 1.15; }
 .hn-sire .sire { align-self: flex-end; font-size: 10px; font-weight: 400; color: var(--muted); }
+.hmark { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-right: 2px; border: 1px solid currentColor; font-size: 10px; font-weight: 700; line-height: 1; vertical-align: middle; }
+.hmark.c { border-radius: 50%; }
+.hmark.s { border-radius: 2px; }
 .bar { position: relative; height: 18px; min-width: 90px; background: var(--bg); border-radius: 4px; overflow: hidden; }
 .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--bar); border-radius: 4px; }
 .bar.b2 i { background: var(--bar2); }

@@ -841,10 +841,21 @@ const NK_BOOKMARKLET = `javascript:(function(){var m=location.hash.match(/kbm=([
   `var x=q[k++];if(window.jQuery)jQuery(x[0]).trigger('click');else x[0].click();setTimeout(next,400);})();})();`;
 // 外国招待馬の印(11/25 CodeX がローカルに入れたもの。11/29 ユーザーの指示で公開用にも)
 // 馬名の右下に小さく父の名前(2026-12-14 ユーザーの指示)。予想 CSV の「父」は表示だけの列。無い(古い CSV の)ときは馬名だけ
+// 馬名の前の印(12/20 ユーザーの指示): 馬記号(JV-Data コード表 2204。DB の所属・産地と突き合わせて意味を確かめたものだけ)。
+// 予想 CSV に「馬記号コード」が無い古い CSV は、所属コード(3 地方・4 外国)から □地・□外 だけ出す
+const HORSE_MARKS = { "05": [["c", "地"]], "06": [["c", "外"]], "11": [["c", "外"], ["c", "地"]], "21": [["s", "地"]], "26": [["s", "外"]] };
+const HORSE_MARK_TIPS = { c地: "(地) 地方競馬出身", c外: "(外) 外国産馬", s地: "[地] 地方競馬所属", s外: "[外] 外国調教馬" };
+function horseMarks(r) {
+  const code = String(r["馬記号コード"] ?? "").trim().padStart(2, "0");
+  const own = String(r["所属コード"] ?? "").trim();
+  const marks = r["馬記号コード"] != null && String(r["馬記号コード"]).trim() !== "" ? HORSE_MARKS[code] || []
+    : own === "3" ? [["s", "地"]] : own === "4" ? [["s", "外"]] : [];
+  return marks.map(([shape, ch]) => `<span class="hmark ${shape}" title="${HORSE_MARK_TIPS[shape + ch]}">${ch}</span>`).join("");
+}
 function horseNameSire(r) {
   const sire = String(r["父"] ?? "").trim();
   const link = `<a href="#" class="horse-rating-link" aria-haspopup="dialog" data-rid="${esc(r.race_id)}" data-uma="${esc(r.umaban)}" title="馬・調教師・馬主のレーティング">${esc(r.horse_name)}</a>`;
-  return sire ? `<span class="hn-sire">${link}<span class="sire" title="父 ${esc(sire)}">${esc(sire)}</span></span>` : link;
+  return horseMarks(r) + (sire ? `<span class="hn-sire">${link}<span class="sire" title="父 ${esc(sire)}">${esc(sire)}</span></span>` : link);
 }
 function foreignHorseNote(r) {
   return String(r["所属コード"] ?? "").trim() === "4" ? ` <span class="chip warn" title="海外の走は予想用の過去走に十分反映されないため、評価の確度は低めです">外国招待・確度注意</span>` : "";

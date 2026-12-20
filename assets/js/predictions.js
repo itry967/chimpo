@@ -1395,14 +1395,17 @@ function levelHTML(rid) {
   const lv = state.level?.get(rid);
   if (!lv) return "";
   const m = num(lv["メンバー"]), t = num(lv["タイム"]);
+  const ma = num(lv["メンバー(年齢・クラス補正)"]), ta = num(lv["タイム(年齢・クラス補正)"]);
   if (m == null && t == null) return "";
   const one = (label, v, ix) => `<span class="ql">${label}</span><b class="qs">${v == null ? "-" : v}</b>` +
     (v == null ? "" : `<span class="chip ${v >= 65 ? "up" : v <= 35 ? "gray" : ""}">${levelWord(v)}</span>`) +
     (ix != null ? ` <span class="dim">(指数 ${ix >= 0 ? "+" : ""}${ix.toFixed(2)})</span>` : "");
   return `<div class="quality"><span class="ql">レースレベル(推定)</span>${one("メンバー", m, num(lv["メンバーの指数"]))} ${one("タイム", t, num(lv["タイムの指数"]))}` +
+    (ma != null || ta != null ? `<div style="margin-top:4px;flex-basis:100%;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px"><span class="ql">年齢・クラス補正${lv["区分"] ? `(${esc(lv["区分"])})` : ""}</span>${one("メンバー", ma, null)} ${one("タイム", ta, null)}</div>` : "") +
     `<div class="note" style="margin-top:4px">2019〜2023年の同じ${esc(lv["芝ダ"] || "芝ダ")}のレースの中の位置(0〜100、50 がふつう、高いほどレベルが高い)。` +
     `メンバーは発走前に分かる値で、出走馬の前日までの近5走の走破タイム指数の最高値の上位5頭の平均。` +
-    `タイムは1〜3着の走破タイム指数(競馬場・芝ダ・距離・馬場状態ごとの前の3年の平均タイムとの差)の平均。どちらも目安で、年齢・クラスの違いは補正しないので、2歳戦は低めに出やすい。</div></div>`;
+    `タイムは1〜3着の走破タイム指数(競馬場・芝ダ・距離・馬場状態ごとの前の3年の平均タイムとの差)の平均。どちらも目安。上の段は年齢・クラスを補正しないので、2歳戦は低く、重賞は高く出やすい。` +
+    `下の段(年齢・クラス補正)は、同じ芝ダ・年齢(2歳・3歳・古馬)・クラスのレースの中の位置(その区分が50レース未満なら、同じ芝ダ・クラスの中)。</div></div>`;
 }
 function travelTd(v, min) {
   if (v == null) return "-";

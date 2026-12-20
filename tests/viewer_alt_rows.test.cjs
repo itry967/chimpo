@@ -80,10 +80,21 @@ assert.strictEqual(T.domSortKey({ dataset: {}, textContent: '−0.4' }), -0.4);
 {
   const el = { hidden: true };
   const c2 = vm.createContext({ document: { getElementById: id => id === 'decor' ? el : null } });
-  vm.runInContext('const state = {};\n' + fnSrc('paintDecor') + '\nglobalThis.P = paintDecor; globalThis.S = state;', c2);
-  c2.S.decor = new Map([['20901201', '牧場'], ['20901202', '標準']]); c2.P(); assert.strictEqual(el.hidden, true);
-  c2.S.decor.set('20901203', '牧場'); c2.P(); assert.strictEqual(el.hidden, false);
-  const decorSrc = fnSrc('paintDecor');
+  vm.runInContext('const state = {};\n' + fnSrc('paintDecor') + '\n' + fnSrc('decorOn') + '\nglobalThis.P = paintDecor; globalThis.S = state;', c2);
+  const look = (theme, at = '2090-12-01 10:00') => ({ theme, at });
+  c2.S.decor = new Map([['20901201', look('牧場')], ['20901202', look('標準')]]); c2.P(); assert.strictEqual(el.hidden, true);
+  c2.S.decor.set('20901203', look('牧場')); c2.P(); assert.strictEqual(el.hidden, false);
+  // 12/20 Rv: 今日の 見た目.csv が60分より前のまま、発走から40分過ぎても結果の無いレースがあれば出す(当日の処理が止まったとき)
+  const now = new Date(2090, 11, 4, 13, 0);
+  c2.S.decor = new Map([['20901204', look('標準', '2090-12-04 11:30')]]);
+  c2.S.races = new Map([['2090120406050111', [{ hasso_time: '1150' }]], ['2090120406050112', [{ hasso_time: '1530' }]]]);
+  c2.S.results = new Map();
+  c2.P(now); assert.strictEqual(el.hidden, false);
+  c2.S.results.set('2090120406050111', [{}]); c2.P(now); assert.strictEqual(el.hidden, true);   // 結果が出ていれば出さない
+  c2.S.results.delete('2090120406050111');
+  c2.S.decor.set('20901204', look('標準', '2090-12-04 12:30')); c2.P(now); assert.strictEqual(el.hidden, true);   // 更新が新しい
+  c2.P(new Date(2090, 11, 5, 13, 0)); assert.strictEqual(el.hidden, true);   // 今日ではない
+  const decorSrc = fnSrc('paintDecor') + fnSrc('decorOn');
   for (const w of ['error', 'alert', 'fail', 'warn', 'エラー', 'アラート', '失敗']) assert.ok(!decorSrc.toLowerCase().includes(w), w);
 }
 console.log('予想の出し直し・馬記号・並べ替えのキー・飾り: 成功');

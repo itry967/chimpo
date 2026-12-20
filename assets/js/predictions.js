@@ -109,7 +109,7 @@ async function readFile(file, path, modifiedTime) {
     const day = (name.match(/(\d{8})\/[^/]+$/) || [])[1];
     if (!day || !rows.length) return 0;
     state.decor = state.decor || new Map();
-    state.decor.set(day, rows[0]["テーマ"]);
+    state.decor.set(day, { theme: rows[0]["テーマ"], at: rows[0]["更新"] || "" });
     paintDecor();
     return 1;
   }
@@ -896,12 +896,30 @@ function todayBiasRows(r0, rid) {
     `予想にも使っていて、前のレースの結果が出るたびと発走15分前に計算し直す。レースが少ないうちはぶれが大きい。</div></div>`;
 }
 // ヘッダの飾り(一番新しい日の 見た目.csv のテーマが「牧場」のとき)
-function paintDecor() {
+function paintDecor(now = new Date()) {
   if (typeof document === "undefined") return;
   const el = document.getElementById("decor");
   if (!el) return;
+  el.hidden = !decorOn(now);
+}
+// 飾りを出すか: 最新の日のテーマが「牧場」か、その日が今日で、見た目.csv の更新が60分より前のまま、発走から40分過ぎても結果の無いレースがある
+// (当日の処理が止まって 見た目.csv が書かれなくなったとき。12/20 Rv)。見た目.csv は30分ごとと、テーマが変わったときに書かれる
+function decorOn(now = new Date()) {
   const days = [...(state.decor || new Map()).keys()].sort(), last = days[days.length - 1];
-  el.hidden = !(last && state.decor.get(last) === "牧場");
+  if (!last) return false;
+  const d = state.decor.get(last);
+  if (d.theme === "牧場") return true;
+  const today = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+  const at = new Date(String(d.at).replace(" ", "T"));
+  if (last !== today || isNaN(at) || now - at < 60 * 60000) return false;
+  for (const [rid, rows] of state.races || []) {
+    if (String(rid).slice(0, 8) !== today || state.results?.has(rid)) continue;
+    const t = String(rows?.[0]?.hasso_time || "").padStart(4, "0");
+    if (!/^\d{4}$/.test(t)) continue;
+    const post = new Date(now); post.setHours(+t.slice(0, 2), +t.slice(2), 0, 0);
+    if (now - post > 40 * 60000) return true;
+  }
+  return false;
 }
 // 予想が変わったタイミング(12/20 ユーザーの指示「予想が変わったタイミング(馬体重なのか、馬場傾向なのか)を記載してわかるように」)。
 // 予想の履歴_*.csv の回ごとに、時刻・きっかけと、前の回から順位・勝率が動いた馬(勝率の差の大きい順に3頭)を出す

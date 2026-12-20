@@ -162,6 +162,16 @@ async function readFile(file, path, modifiedTime) {
     state.blockBias.set(day, rows);
     return 1;
   }
+  if (cols.includes("race_id") && cols.includes("メンバーの指数") && cols.includes("タイムの指数")) {   // レースレベル_….csv(その4。12/20)
+    state.level = state.level || new Map();
+    for (const r of rows) state.level.set(r.race_id, r);
+    return 1;
+  }
+  if (cols.includes("race_id") && cols.includes("推定走行距離")) {   // 走行距離_….csv(その3。レース再現と同じ計算の推定走行距離。12/20)
+    state.travel = state.travel || new Map();
+    state.travel.set(rows[0].race_id, new Map(rows.map(r => [String(+r.umaban), num(r["推定走行距離"])])));
+    return 1;
+  }
   if (cols.includes("race_id") && cols.includes("きっかけ") && cols.includes("時刻")) {   // 予想の履歴_….csv(作り直しの時刻ときっかけ。12/20)
     state.history = state.history || new Map();
     state.history.set(rows[0].race_id, rows);
@@ -1379,6 +1389,26 @@ const upTo = (r, k) => { const v = [...Array(k)].map((_, i) => num(r[`${i + 1}�
 
 // 各馬のペースの推測(2026-11-30 ユーザーの指示)。先頭のラップは逃げた馬の通過タイムなので、後ろの馬のペースを馬ごとに出す。
 // 前半(残り600mまで) = 走破タイム − 上がり3F。1000m通過・ラップは先頭のラップの形をその馬の前半・上がりに合わせて伸ばした推定
+// レースレベル(推定。その4、12/20 ユーザーの指示「メンバーとタイムの2つ」)。2019〜2023年の同じ芝ダのレースの中の位置(0〜100、50 がふつう)
+function levelWord(v) { return v == null ? "" : v >= 85 ? "かなり高い" : v >= 65 ? "高め" : v > 35 ? "ふつう" : v > 15 ? "低め" : "かなり低い"; }
+function levelHTML(rid) {
+  const lv = state.level?.get(rid);
+  if (!lv) return "";
+  const m = num(lv["メンバー"]), t = num(lv["タイム"]);
+  if (m == null && t == null) return "";
+  const one = (label, v, ix) => `<span class="ql">${label}</span><b class="qs">${v == null ? "-" : v}</b>` +
+    (v == null ? "" : `<span class="chip ${v >= 65 ? "up" : v <= 35 ? "gray" : ""}">${levelWord(v)}</span>`) +
+    (ix != null ? ` <span class="dim">(指数 ${ix >= 0 ? "+" : ""}${ix.toFixed(2)})</span>` : "");
+  return `<div class="quality"><span class="ql">レースレベル(推定)</span>${one("メンバー", m, num(lv["メンバーの指数"]))} ${one("タイム", t, num(lv["タイムの指数"]))}` +
+    `<div class="note" style="margin-top:4px">2019〜2023年の同じ${esc(lv["芝ダ"] || "芝ダ")}のレースの中の位置(0〜100、50 がふつう、高いほどレベルが高い)。` +
+    `メンバーは発走前に分かる値で、出走馬の前日までの近5走の走破タイム指数の最高値の上位5頭の平均。` +
+    `タイムは1〜3着の走破タイム指数(競馬場・芝ダ・距離・馬場状態ごとの前の3年の平均タイムとの差)の平均。どちらも目安で、年齢・クラスの違いは補正しないので、2歳戦は低めに出やすい。</div></div>`;
+}
+function travelTd(v, min) {
+  if (v == null) return "-";
+  const d = min != null ? v - min : null;
+  return `${Math.round(v).toLocaleString()}m${d != null && d >= 0.5 ? ` <span class="dim">+${Math.round(d)}</span>` : ""}`;
+}
 function paceEstHTML(rid, res) {
   const pe = state.paceEst.get(rid);
   if (!pe?.length) return "";
@@ -1392,15 +1422,17 @@ function paceEstHTML(rid, res) {
   const lead = vals[0], second = vals[1];
   const corners = [1, 2, 3, 4].filter(k => rows.some(r => num(r[`${k}角の差_馬身`]) != null));
   const label = has1000 ? "1000m通過(推定)" : "前半(残り600mまで)";
+  const tv = state.travel?.get(rid), tvMin = tv ? Math.min(...[...tv.values()].filter(v => v != null)) : null;   // 推定走行距離(その3、12/20)
   let h = `<div class="card" style="margin-top:8px"><h4 style="margin:0 0 4px">各馬のペース(推測)</h4>` +
     `<div class="kpis">` + kpi(lead != null ? lead.toFixed(1) : "-", `先頭の${label}`) + kpi(second != null ? second.toFixed(1) : "-", `2番目に速い馬の${label}`) +
     kpi(med != null ? med.toFixed(1) : "-", `真ん中の馬の${label}`) +
     kpi(lead != null && med != null ? `+${(med - lead).toFixed(1)}秒` : "-", "先頭と真ん中の差") + `</div>` +
-    `<div class="scroll" style="max-height:360px;overflow-y:auto"><table class="domsort"><tr><th class="n">着</th><th class="n mark-col" title="出走馬の表などで自分で付けた印(◎ 〇 ▲ △ ★ ✓ 消)。印の順で並べられる">印</th><th class="n">馬番</th><th>馬名</th><th class="n" title="走破タイム − 上がり3F">前半(残り600まで)</th>` +
+    `<div class="scroll" style="max-height:360px;overflow-y:auto"><table class="domsort"><tr><th class="n">着</th><th class="n mark-col" title="出走馬の表などで自分で付けた印(◎ 〇 ▲ △ ★ ✓ 消)。印の順で並べられる">印</th><th class="n">馬番</th><th>馬名</th><th class="n" title="レース再現(3D)の結果モードと同じ計算で出した、その馬が走った道のり(内ラチから外へ回った分を含む)。右の +○ は一番短い馬との差(m)。競走中止・模型の無い競馬場は「-」">推定<br>走行距離</th><th class="n" title="走破タイム − 上がり3F">前半(残り600まで)</th>` +
     `<th class="n" title="先頭の前半との差(秒)">先頭との差</th>${has1000 ? `<th class="n">1000m通過(推定)</th>` : ""}<th class="n">600m通過(推定)</th><th class="n">上がり3F</th>` +
     corners.map(k => `<th class="n" title="コーナー通過順位の区切りから出した、先頭からのおおよその馬身">${k}角の差</th>`).join("") + `<th class="nosort">推定ラップ</th></tr>`;
   for (const r of rows) {
     h += `<tr><td class="n">${esc(r["着順"] ?? "")}</td>${rvMarkTd(rid, r["馬番"])}<td class="n">${umaBadge(r["馬番"], nUma)}</td><td style="white-space:nowrap">${esc(name.get(String(+r["馬番"])) || "")}</td>` +
+      `<td class="n" data-sort="${tv?.get(String(+r["馬番"])) ?? ""}">${travelTd(tv?.get(String(+r["馬番"])), tvMin)}</td>` +
       `<td class="n">${fix(num(r["前半_残り600まで"]))}</td><td class="n">${num(r["先頭との前半の差"]) != null ? "+" + num(r["先頭との前半の差"]).toFixed(1) : "-"}</td>` +
       (has1000 ? `<td class="n"><b>${fix(num(r["推定_1000m通過"]))}</b></td>` : "") + `<td class="n">${fix(num(r["推定_600m通過"]))}</td><td class="n">${fix(num(r["上がり3F"]))}</td>` +
       corners.map(k => `<td class="n">${num(r[`${k}角の差_馬身`]) != null ? num(r[`${k}角の差_馬身`]).toFixed(1) : "-"}</td>`).join("") +
@@ -1408,7 +1440,8 @@ function paceEstHTML(rid, res) {
   }
   return h + `</table></div><div class="note">先頭のラップ(レースのラップ)は、その地点を先頭で通った馬のタイム。前半は 走破タイム − 上がり3F でほぼ正確。` +
     `1000m・600m通過とラップは、先頭のラップの形をその馬の前半・上がりに合わせて伸ばした推定で、前半のどこで離れたかは分からない。` +
-    `コーナーの差は通過順位の区切り(並び 0.2・「,」0.7・「-」2・「=」5 馬身)から出した目安。前半の速い順。</div></div>`;
+    `コーナーの差は通過順位の区切り(並び 0.2・「,」0.7・「-」2・「=」5 馬身)から出した目安。前半の速い順。` +
+    `推定走行距離はレース再現(3D)の結果モードと同じ計算(通過順位・上がりから作った位置取りで、外を回った分を足す)の目安。` + "</div></div>";
 }
 function renderReview(rid, rows) {
   const res = state.results.get(rid);
@@ -1440,6 +1473,7 @@ function renderReview(rid, rows) {
       (q.sTop3 != null ? `・馬券内の当たり方 ${q.sTop3} 点(1〜3着の馬の勝率の合計 ${pct(q.top3)})` : "") + `</span>` +
       `<div class="bar"><i style="width:${q.score}%"></i></div></div>`;
   }
+  h += levelHTML(rid);
   const pl = predictedLaps(r0, state.info.get(rid));
   const predLaps = pl && pl.laps.length === laps.length ? pl.laps : null;
   const lapMk = pl && pl.marks.length === laps.length ? pl.marks : (num(state.info.get(rid)?.["距離"]) ? lapMarks(num(state.info.get(rid)["距離"]), laps.length) : laps.map((_, i) => 200 * (i + 1)));

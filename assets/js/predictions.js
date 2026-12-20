@@ -300,9 +300,9 @@ async function loadFiles(list, keepView = false) {
       } catch (e) {}
     }
     if (!state.races.has(state.current)) state.current = sortedRaces()[0] || null;
-    if (keepView && document.activeElement?.matches("input, textarea")) { state.renderPending = true; return; }   // 入力中は書き換えない(次の回に)
+    if (keepView && document.activeElement?.matches(EDITING_SEL)) { state.renderPending = true; return; }   // 入力中は書き換えない(次の回に)
     state.renderPending = false;
-    keepView ? render(false) : render();
+    keepView ? render(false, true) : render();
   }
 }
 window.loadFiles = loadFiles;
@@ -881,7 +881,7 @@ function changeCard(rows) {
   const ranks = r => `(${num(r["枠順時_順位"])}位 → <b>${num(r["平均_順位"])}位</b>)`;   // 枠順確定の時点 → 今の予想順位
   const top = (list) => list.slice(0, 3).map(([r, d]) => `${moveMark(d)} ${who(r)} ${ranks(r)}${weight(r)}`).join("<br>") || "なし";
   const stage = (col, now) => { const x = num(rows[0][col]), y = num(rows[0][now]); return x == null || y == null ? "-" : x === y ? `${y}(変わらず)` : `${x} → <b>${y}</b>`; };
-  return `<div class="card"><h3>枠順確定 → 馬体重の変化${updTag("予想", rows[0].race_id)}</h3><dl class="kv kv-stack">` +
+  return `<div class="card" data-pop="枠順確定 → 馬体重の変化"><h3>枠順確定 → 馬体重の変化${updTag("予想", rows[0].race_id)}</h3><dl class="kv kv-stack">` +
     `<dt>本命</dt><dd>${a && b && +a.umaban === +b.umaban ? `変わらず(${who(b)})` : `${who(a)} → <b>${who(b)}</b> <span class="chip warn">本命変更</span>`}</dd>` +
     `<dt>順位が上がった馬</dt><dd>${top(moved.filter(([, d]) => d > 0).sort((x, y) => y[1] - x[1]))}</dd>` +
     `<dt>順位が下がった馬</dt><dd>${top(moved.filter(([, d]) => d < 0).sort((x, y) => x[1] - y[1]))}</dd>` +
@@ -971,7 +971,7 @@ function todayChangeCard(rows) {
   const who = r => r ? `${esc(r.umaban)}番 ${esc(r.horse_name || "")}` : "-";
   const list = moved.sort((x, y) => Math.abs(wd(y)) - Math.abs(wd(x))).slice(0, 6).map(r =>
     `${moveMark(mv(r))} ${who(r)}(${num(r["当日前_順位"])}位 → <b>${num(r["平均_順位"])}位</b>・勝率 ${pct(num(r["当日前_勝率"]))} → <b>${pct(num(r["平均_勝率"]))}</b>)`).join("<br>");
-  return `<div class="card day-fold"><h3>当日の更新による変化${updTag("予想", rows[0].race_id)}</h3><dl class="kv">` +
+  return `<div class="card day-fold" data-pop="当日の更新による変化"><h3>当日の更新による変化${updTag("予想", rows[0].race_id)}</h3><dl class="kv">` +
     `<dt>本命</dt><dd>${a && b && +a.umaban === +b.umaban ? `変わらず(${who(b)})` : `${who(a)} → <b>${who(b)}</b> <span class="chip warn">本命変更</span>`}</dd>` +
     `<dt>変わった馬</dt><dd>${list || "なし(順位は同じ、勝率の差は 0.5% 未満)"}</dd>${historyRows(rows[0].race_id, rows)}</dl>` +
     `<div class="note">馬体重を入れた最初の予想と今の予想の比べ。そのあとの変化は、主に当日の馬場傾向(前のレースの結果)の更新による。取消・騎手変更や当日の馬場の計測値でも変わる。` +
@@ -1096,7 +1096,7 @@ ${list}
   setNkBetItems(rid, items.map(x => x.name), "sent", `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`,
     Object.fromEntries(items.map(x => [x.name, x.amount])));
   try { localStorage.setItem("keiba-viewer:nkBetSent:" + rid, JSON.stringify({ at: `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`, n: ok.length, yen, items })); } catch (e) {}
-  document.querySelectorAll(".nk-bet-sent").forEach(x => x.outerHTML = nkBetSentTag(rid));
+  raceAll(".nk-bet-sent").forEach(x => x.outerHTML = nkBetSentTag(rid));
   if (!state.dayPage) keepScroll(() => renderRace(rid));   // 買い目候補の IPAT の列を新しくする(11/28: スクロールはそのまま)
 }
 // 買い目転記が成功したら、日別ページの「購入した馬券」に入れる(2026-11-22 ユーザーの指示。？から外せる。拡張機能 1.3 以降のときだけ。ブックマークでは結果が分からない)
@@ -1197,7 +1197,7 @@ function nkSentOf(rid) { try { return JSON.parse(localStorage.getItem("keiba-vie
 function setNkSent(rid, how) {
   const d = new Date(), v = { at: `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`, how };
   try { localStorage.setItem("keiba-viewer:nkSent:" + rid, JSON.stringify(v)); } catch (e) {}
-  document.querySelectorAll(".nk-sent").forEach(x => x.outerHTML = nkSentTag(rid));
+  raceAll(".nk-sent:not(.nk-bet-sent)").forEach(x => x.outerHTML = nkSentTag(rid));
 }
 function nkSentTag(rid) {
   const v = nkSentOf(rid);
@@ -1466,7 +1466,7 @@ function levelHTML(rid) {
   const one = (label, v, ix, tip = "") => `<span class="ql" title="${esc(tip)}">${label}</span><b class="qs" title="${esc(tip)}">${v == null ? "-" : v}</b>` +
     (v == null ? "" : `<span class="chip ${v >= 65 ? "up" : v <= 35 ? "gray" : ""}" title="${esc(tip)}" style="cursor:help">${levelWord(v)}</span>`) +
     (ix != null ? ` <span class="dim">(指数 ${ix >= 0 ? "+" : ""}${ix.toFixed(2)})</span>` : "");
-  return `<div class="quality"><span class="ql">レースレベル(推定)</span>${one("メンバー", m, num(lv["メンバーの指数"]), tips.m)} ${one("タイム", t, num(lv["タイムの指数"]), tips.t)}` +
+  return `<div class="quality" data-pop="レースレベル"><span class="ql">レースレベル(推定)</span>${one("メンバー", m, num(lv["メンバーの指数"]), tips.m)} ${one("タイム", t, num(lv["タイムの指数"]), tips.t)}` +
     (ma != null || ta != null ? `<div style="margin-top:4px;flex-basis:100%;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px"><span class="ql">年齢・クラス補正${lv["区分"] ? `(${esc(lv["区分"])})` : ""}</span>${one("メンバー", ma, null, tips.ma)} ${one("タイム", ta, null, tips.ta)}</div>` : "") +
     `<div class="note" style="margin-top:4px">2019〜2023年の同じ${esc(lv["芝ダ"] || "芝ダ")}のレースの中の位置(0〜100、50 がふつう、高いほどレベルが高い)。` +
     `メンバーは発走前に分かる値で、出走馬の前日までの近5走の走破タイム指数の最高値の上位5頭の平均。` +
@@ -1498,7 +1498,7 @@ function paceEstHTML(rid, res) {
     return x => x == null ? null : 1 + v.filter(y => y < x - 1e-9).length; };
   const rk = Object.fromEntries(["前半_残り600まで", "推定_1000m通過", "推定_600m通過", "上がり3F", ...[1, 2, 3, 4].map(k => `${k}角の差_馬身`)].map(c => [c, rankOf(c)]));
   const withRank = (col, text, r) => { const n = rk[col](num(r[col])); return n == null ? text : `${text} <span class="dim" title="その時の順位(推定)">(${n})</span>`; };
-  let h = `<div class="card" style="margin-top:8px"><h4 style="margin:0 0 4px">各馬のペース(推測)</h4>` +
+  let h = `<div class="card" data-pop="各馬のペース" style="margin-top:8px"><h4 style="margin:0 0 4px">各馬のペース(推測)</h4>` +
     `<div class="kpis">` + kpi(lead != null ? lead.toFixed(1) : "-", `先頭の${label}`) + kpi(second != null ? second.toFixed(1) : "-", `2番目に速い馬の${label}`) +
     kpi(med != null ? med.toFixed(1) : "-", `真ん中の馬の${label}`) +
     kpi(lead != null && med != null ? `+${(med - lead).toFixed(1)}秒` : "-", "先頭と真ん中の差") + `</div>` +
@@ -1541,7 +1541,7 @@ function renderReview(rid, rows) {
   const fastest = Math.min(...fin.map(r => num(r["上がり3F"])).filter(v => v != null));
   const fastHorses = fin.filter(r => num(r["上がり3F"]) === fastest);
   const q = predictionQuality(rows, res, rv);
-  let h = `<div class="card review"><h3>レース回顧${updTag(["回顧", "結果", "払戻"], rid)}${raceSimLinks(rid, true)}${jraResultLink(rid)}</h3>`;
+  let h = `<div class="card review" data-pop="レース回顧"><h3>レース回顧${updTag(["回顧", "結果", "払戻"], rid)}${raceSimLinks(rid, true)}${jraResultLink(rid)}</h3>`;
   if (q) {
     const [word, tone] = qualityWord(q.score);
     h += `<div class="quality"><span class="ql">予想の質</span><b class="qs">${q.score}</b><span class="muted">/100</span>` +
@@ -2148,7 +2148,7 @@ function trainingCard(rid, rows) {
   const body = list.map(([r, x = {}]) => `<tr><td>${num(r.umaban)}</td><td style="text-align:left">${esc(r.horse_name || r["馬名"] || "")}</td><td>${esc(x["調教区分"])}</td>` +
     `<td>${cell(x["仕上がり点"], 0)}</td><td>${cell(x["ふだんとの差"], 2, true)}</td>` +
     `<td>${cell(x["坂路4F"], 1)}</td><td>${cell(x["ウッド5F"], 1)}</td><td>${cell(x["14日の本数"], 0)}</td><td>${cell(x["最後の調教から"], 0)}</td>${adjCells(r)}</tr>`).join("");
-  return `<div class="card training-card"><h3>調教の仕上がり</h3>` + summary + box +
+  return `<div class="card training-card" data-pop="調教の仕上がり"><h3>調教の仕上がり</h3>` + summary + box +
     (t.size ? `<p class="muted" style="font-size:13px">調教の時計とコースだけから。仕上がり点は同じ開催日の同じ区分(新馬どうし・2戦目以降どうし)の中の百分位(高いほど速い追い切り)。` +
     `ふだんとの差は、1年以内の過去のレースの追い切りと比べた今回の速さ(プラスが速い)。ふだんとの差だけで上位を選んでも、無作為に選ぶのと当たりは変わりません(2020〜2023年の確認)。</p>` : "") +
     `<div class="scroll"><table><thead><tr><th>馬番</th><th>馬名</th><th>区分</th>${tip("仕上がり点", "レース前14日で一番速い追い切り(坂路・ウッドそれぞれ)を、その調教日の全馬の時計と比べて平均し、同じ開催日の同じ区分(新馬どうし・2戦目以降どうし)の中で順位にした点。100が一番速く、50が真ん中。ほかの馬との比較で、この馬のふだんとは比べていません")}${tip("ふだんとの差", "今回の追い切りの速さ − この馬の1年以内の過去のレース前の追い切りの速さの平均。プラスはいつもより速い、マイナスは遅い(単位は、その日の時計のばらつきを1とした値)。比べる過去のレースが無ければ —")}<th>坂路4F</th><th>ウッド5F</th>${tip("14日の本数", "開催日の前14日間(当日は含まない)に記録された坂路とウッドの調教の本数の合計。軽い調教も1本に数え、1日に2本なら2本")}<th>最後の調教から(日)</th>${tip("補正の勝率", "調教の補正(U64)で勝率が何ポイント動いたか(補正前 → 今の予想)。予想に反映済み")}${tip("補正の順位", "調教の補正で予想順位がいくつ動いたか(↑ は上がった)。予想に反映済み")}</tr></thead><tbody>${body}</tbody></table></div></div>`;
@@ -2166,7 +2166,145 @@ function pickBox(rid, m, on) {
   return `<input type="checkbox" class="model-pick" data-rid="${esc(rid)}" data-m="${esc(m)}" ${on ? "checked" : ""} ` +
     `title="${m ? "このモデルを予想の平均に入れる(複数選べる。総合とは一緒に選べない)" : "6モデルの平均(総合)で出す"}" style="margin:0 6px 0 0;vertical-align:middle">`;
 }
-function renderRace(rid) {
+// 個別レースのホップアウト。親でイベント設定まで済ませた実物を移す。
+const racePopouts = new Map();
+const raceListeners = [];
+function onRaceDocument(type, listener) {
+  raceListeners.push([type, listener]);
+  document.addEventListener(type, listener);
+}
+function raceDocuments() {
+  const docs = [document];
+  for (const p of racePopouts.values()) if (!p.win.closed) docs.push(p.doc);
+  return docs;
+}
+function raceAll(selector) {
+  return raceDocuments().flatMap(d => [...d.querySelectorAll(selector)]);
+}
+function raceOne(selector) {
+  for (const d of raceDocuments()) {
+    const el = d.querySelector(selector);
+    if (el) return el;
+  }
+  return null;
+}
+// 入力中とみなす要素(文字の入力・選択肢)。チェックボックス・ボタンは押したあともフォーカスが残るので含めない(12/21 Codex Rv)
+const EDITING_SEL = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select';
+function raceInputActive() {
+  return raceDocuments().some(d => d.activeElement?.matches(EDITING_SEL));
+}
+function restoreRacePopout(name) {
+  const p = racePopouts.get(name);
+  if (!p) return;
+  racePopouts.delete(name);
+  clearInterval(p.timer);
+  if (p.card) {
+    p.slot.replaceWith(p.card);
+    p.card._foldRefresh?.();
+  } else p.slot?.remove();
+  if (!p.win.closed) p.win.close();
+}
+function closeRacePopouts() {
+  for (const name of racePopouts.keys()) restoreRacePopout(name);
+}
+window.addEventListener("pagehide", closeRacePopouts);
+function pauseRacePopouts() {
+  for (const p of racePopouts.values()) {
+    p.slot = p.card = null;
+    p.doc.title = p.name;
+    p.main.textContent = "元のページでレースを選んでください。";
+  }
+}
+function openRacePopout(card, rid) {
+  const name = card.dataset.pop;
+  const win = window.open("", "_blank", "popup,width=900,height=620,resizable=yes,scrollbars=yes");
+  if (!win) { alert("ホップアウトできませんでした。このページのポップアップを許可してください。"); return; }
+  const doc = win.document;
+  win.openRaceSimulation = openRaceSimulation;
+  doc.documentElement.lang = "ja";
+  if (document.documentElement.dataset.theme) doc.documentElement.dataset.theme = document.documentElement.dataset.theme;
+  document.querySelectorAll("style, link[rel=stylesheet]").forEach(s => doc.head.append(s.cloneNode(true)));
+  const css = doc.createElement("style");
+  css.textContent = `
+    body { display:block; margin:0; height:auto; overflow:auto }
+    main#main { padding:8px; margin:0; width:auto; overflow:visible }
+    #main > [data-pop] > .fold-card, #main > [data-pop] > div > .fold-card { pointer-events:none }
+    #main .fold-card > * { pointer-events:auto }
+    #main > [data-pop] > .fold-card > .fold-mark, #main > [data-pop] > div > .fold-card > .fold-mark,
+    #main > [data-pop] .pop-btn { display:none }
+    #main > [data-pop] [data-pop] .pop-btn { display:inline-block }
+  `;
+  doc.head.append(css);
+  for (const [type, listener] of raceListeners) doc.addEventListener(type, listener);
+  const main = doc.createElement("main");
+  main.id = "main";
+  doc.body.append(main);
+  const p = { name, win, doc, main };
+  racePopouts.set(name, p);
+  p.timer = setInterval(() => {
+    if (win.closed) restoreRacePopout(name);
+  }, 400);
+  showRacePopout(p, card, rid);
+}
+function showRacePopout(p, card, rid, refreshing = false) {
+  const { name, win, main, doc } = p;
+  doc.title = name + " — " + title(rid);
+  const slot = document.createElement("div");
+  slot.className = "card pop-slot";
+  const focus = document.createElement("button"), back = document.createElement("button");
+  focus.textContent = "ホップアウト中 ↗";
+  focus.title = name + "を前面に表示";
+  focus.onclick = () => win.focus();
+  back.textContent = "戻す";
+  back.onclick = () => restoreRacePopout(name);
+  slot.append(name + "　", focus, " ", back);
+  p.slot = slot;
+  if (card) card.replaceWith(slot);
+  else document.getElementById("main").append(slot);
+  if (refreshing && p.rid === rid && doc.activeElement?.matches(EDITING_SEL)) {
+    state.renderPending = true;
+    return;
+  }
+  p.card = card;
+  if (card) {
+    card.classList.remove("folded");
+    if (card.matches("details")) card.open = true;
+    main.replaceChildren(card);
+  } else {
+    main.textContent = "まだ出ていません。このレースの" + name + "はまだ作られていません。";
+  }
+  if (p.rid !== rid) win.scrollTo(0, 0);
+  p.rid = rid;
+}
+function mountRacePopouts(rid, refreshing) {
+  const cards = new Map();
+  const mine = document.querySelector("#main details.mypred");
+  if (mine) mine.dataset.pop = "My予想";
+  for (const card of document.querySelectorAll("#main [data-pop]")) {
+    const name = card.dataset.pop;
+    const head = card.querySelector("h3,h4,summary,.ql");
+    const btn = document.createElement("button");
+    btn.className = "pop-btn";
+    btn.type = "button";
+    btn.textContent = "↗";
+    btn.title = name + "をホップアウト（別ウインドウで表示）";
+    btn.setAttribute("aria-label", btn.title);
+    btn.onclick = e => {
+      e.stopPropagation();
+      e.preventDefault();
+      openRacePopout(card, rid);
+    };
+    head.append(btn);
+    cards.set(name, card);
+  }
+  // 回顧の中のレースレベル・各馬のペースも、親カードを移動した後で参照できる。
+  for (const [name, p] of racePopouts) {
+    if (p.win.closed) restoreRacePopout(name);
+    else showRacePopout(p, cards.get(name), rid, refreshing);
+  }
+}
+
+function renderRace(rid, refreshing = false) {
   const base = [...state.races.get(rid)];
   const fav = favModels(base);
   const favoriteReady = canFavorite(base, fav);
@@ -2218,7 +2356,7 @@ function renderRace(rid) {
     .map(s => { const i = s.lastIndexOf(" "); return [s.slice(0, i), parseFloat(s.slice(i + 1))]; }));
   const bets = [...new Set(ms.flatMap(m => Object.keys(roiOf(m))))];
   // モデルごとの自信と区分の回収率(カードの一番下に出す)
-  let modelCard = `<div class="card"><h3>モデルごとの自信と、その区分の過去の回収率${updTag("予想", rid)}</h3><div class="scroll"><table>` +
+  let modelCard = `<div class="card" data-pop="モデルごとの自信"><h3>モデルごとの自信と、その区分の過去の回収率${updTag("予想", rid)}</h3><div class="scroll"><table>` +
     `<tr><th>モデル</th><th>区分</th>${bets.map(b => `<th class="n">${esc(b)}</th>`).join("")}</tr>`;
   // 総合の行(2026-11-28 ユーザーの指示「自信の区分ごとの回収率みたいに総合を」): 6モデルの平均の自信の上位%から区分を決め、
   // 自信の区分ごとの回収率.csv の「総合」の行の回収率を出す
@@ -2276,7 +2414,7 @@ function renderRace(rid) {
   const rSurf = state.info.get(rid)?.["芝ダ"] || r0["芝ダ"] || "";
   const bias = bItems.length ? biasPanel(bItems, bNorm, ra && (ra.inner != null || ra.front != null) ? { ...ra, name: "このRの結果" } : null, [...todayPt, ...stateBiasPts(rid)],
     "馬場傾向マップ", blockTrail(rid.slice(0, 8), rid.slice(8, 10), rSurf)) : "";
-  const tenkaiCard = `<div class="card" data-fold="baba-tenkai"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">展開予想${updTag("予想", rid)}</h3>${favBox}</div>${favNote}` +
+  const tenkaiCard = `<div class="card" data-pop="展開予想" data-fold="baba-tenkai"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">展開予想${updTag("予想", rid)}</h3>${favBox}</div>${favNote}` +
     `${pace || `<span class="muted">列がありません</span>`}` +
     (pace ? `<div class="note">目安(札)は検証期間(2019〜2023年)の同じ芝ダのレースと比べたもの。ペース予想の数字はコースの基準タイムとの差で、ふつうのレースでも前に行く馬は基準より少し速い(平均は下の行のとおり)ので、札はそれと比べた速さ。逃げ・先行馬が多くペースが速いと差しが届きやすく、少なく遅いと前が残りやすい。</div>` : "") +
     `</div>`;
@@ -2289,7 +2427,7 @@ function renderRace(rid) {
     `<div class="note" style="margin:0">勝ちタイムの予想と、基準(同じ競馬場・芝ダ・距離・馬場状態${ck.baba ? `「${esc(ck.baba)}」` : ""}の過去3年の平均)との差。プラスは時計がかかる、マイナスは速い。` +
     `基準は馬場状態ごとなので、重・不良そのものの遅さは含まない(同じ馬場状態の中で、さらにかかるか速いか)</div></div></div>`;
   const predTravel = state.predTravel?.get(rid);   // 予想走行距離(出走馬の表の一番右。12/20 ユーザーの指示)
-  const babaCard = `<div class="card" data-fold="baba-tenkai"><h3>馬場傾向予想（仮）<button class="help" data-help="baba" title="馬場傾向予想の各項目の説明(別ウインドウ)">？</button>${updTag("予想", rid)}</h3>` +
+  const babaCard = `<div class="card" data-pop="馬場傾向予想" data-fold="baba-tenkai"><h3>馬場傾向予想（仮）<button class="help" data-help="baba" title="馬場傾向予想の各項目の説明(別ウインドウ)">？</button>${updTag("予想", rid)}</h3>` +
     `${info ? `<dl class="kv">${info}</dl>` : ""}` + goingRow(rid, state.info.get(rid)?.["芝ダ"] || r0["芝ダ"] || "", [r0["予想時の馬場状態"]]) + babaMeasurement(r0) + babaCompare(rid) + clockCompare(rid) + (clockRow ? `<div style="margin-top:6px">${clockRow}</div>` : "") +
     `<div class="note" style="margin:4px 0">グラフ: <span style="color:var(--accent)">●</span> 予想(帯は幅)、<span style="color:var(--muted)">│</span> そのコースのふだん、<span style="color:#f5c400">◆</span> このレースの結果(結果が出たら)。</div>` +
     (bias ? `<div style="margin-top:6px">${bias}</div>${biasEvidence(r0, state.info.get(rid), blockTrail(rid.slice(0, 8), rid.slice(8, 10), state.info.get(rid)?.["芝ダ"] || r0["芝ダ"] || ""))}<div class="note">馬場傾向の数字は、3着以内の馬の位置の平均 − 全馬の平均。` +
@@ -2301,7 +2439,7 @@ function renderRace(rid) {
 
   html += changeCard(base) + todayChangeCard(base);   // 得意モデルだけの表示のときも、枠順確定との比較は6モデルの平均どうしで
   // 出走馬
-  html += `<div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">` +
+  html += `<div class="card" data-pop="出走馬"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">` +
     `<h3 style="margin:0">出走馬${updTag(["予想", "オッズ"], rid)}</h3>` + favBox + calibrationInfo(rows) +
     `<label class="muted" style="font-size:13px" title="相対値・絶対値・理由を全部の馬に出す。✓が無いとき(簡易表示)は、馬の行を1回押すとそれが出て、2回目で詳細が出る">` +
     `<input type="checkbox" id="simpleView" ${simpleView() ? "" : "checked"}> 詳細表示</label>` +
@@ -2383,12 +2521,12 @@ function renderRace(rid) {
       setMark(rid, s.dataset.uma, s.value); s.dataset.m = s.value;
       if (localStorage.getItem(myPredKey(rid))) myPredSend(rid);   // My予想の控えにも印を入れる
       // 出走馬の表とビジュアライズ予想の印は共通(2026-11-22 ユーザーの指示)。同じ馬のもう片方の印も合わせる
-      document.querySelectorAll(`select.mark[data-uma="${s.dataset.uma}"]`).forEach(o => {
+      raceAll(`select.mark[data-uma="${s.dataset.uma}"]`).forEach(o => {
         if (o !== s) { o.value = s.value; o.dataset.m = s.value; }
         myPredPaint(o);
       });
       // フォーメーションの馬番の下の印も合わせる
-      document.querySelectorAll(`td.gmark[data-u="${s.dataset.uma}"]`).forEach(td => { td.dataset.m = s.value; td.textContent = s.value || "-"; });
+      raceAll(`td.gmark[data-u="${s.dataset.uma}"]`).forEach(td => { td.dataset.m = s.value; td.textContent = s.value || "-"; });
     };
   });
   // 相対値・絶対値などの行を押すと、モデルごとの数字(詳細)を開く・たたむ(11/28 ユーザーの指示)
@@ -2433,7 +2571,7 @@ function renderRace(rid) {
   }));
   document.querySelectorAll(".model-pick").forEach(box => box.addEventListener("change", e => {
     const allMs = models(state.races.get(rid)).filter(x => pickable(state.races.get(rid)[0], x)), m = e.target.dataset.m;
-    const now = [...document.querySelectorAll(".model-pick")].filter(b => b.dataset.m && b.checked).map(b => b.dataset.m);
+    const now = raceAll(".model-pick").filter(b => b.dataset.m && b.checked).map(b => b.dataset.m);
     state.modelPick ??= new Map();
     // 総合を選ぶ・個別を全部外す → 総合(全モデル)。個別を選ぶ → 総合の✓は外れ、✓の付いた個別のモデルだけ
     const next = !m || !now.length ? allMs : now;
@@ -2464,7 +2602,7 @@ function renderRace(rid) {
     state.calcSort[rid] = cur?.k === k ? { k, dir: -(cur.dir || (k === "t" ? 1 : -1)) } : { k }; renderRace(rid);
   });
   document.getElementById("bAllocGo")?.addEventListener("click", () => {
-    const budget = roundYen(document.getElementById("bAllocBudget").value), mode = document.querySelector('input[name="bAllocMode"]:checked')?.value || "均等";
+    const budget = roundYen(raceOne("#bAllocBudget").value), mode = raceOne('input[name="bAllocMode"]:checked')?.value || "均等";
     if (!probabilityReady(state.races.get(rid) || [])) { alert("予想値を確認できないため自動配分できません。"); return; }
     state.bAlloc = state.bAlloc || {}; state.bAlloc[rid] = { budget, mode };
     const b = basketOf(rid), info = new Map((state.basketRows?.[rid] || []).map(r => [r.i, r]));
@@ -2554,7 +2692,7 @@ function renderRace(rid) {
     x.onchange = () => calcUpdate(() => { calc.amt = calc.amt || {}; calc.amt[calc.kind + "|" + x.dataset.k] = roundYen(x.value); });
   });
   document.getElementById("calcAddPick")?.addEventListener("click", () => {
-    const picked = [...document.querySelectorAll(".prevPick:checked")].map(x => x.dataset.k.split("-"));
+    const picked = raceAll(".prevPick:checked").map(x => x.dataset.k.split("-"));
     if (picked.length) {
       const horses = (state.races.get(rid) || []).map(r => String(r.umaban));
       const cols = calc.rows.slice(0, CALC_KINDS[calc.kind][0]).map(r => horses.filter(u => r.includes(u)));
@@ -2562,10 +2700,12 @@ function renderRace(rid) {
     }
     renderRace(rid);
   });
-  document.querySelector(".prevAll")?.addEventListener("change", e => document.querySelectorAll(".prevPick").forEach(x => x.checked = e.target.checked));
-  document.querySelector(".planAll")?.addEventListener("change", e => document.querySelectorAll(".planPick").forEach(x => x.checked = e.target.checked));
+  document.querySelector(".prevAll")?.addEventListener("change", e => raceAll(".prevPick").forEach(x => x.checked = e.target.checked));
+  document.querySelector(".planAll")?.addEventListener("change", e => raceAll(".planPick").forEach(x => x.checked = e.target.checked));
   const sendPlan = (only) => {
-    const list = (state.planTickets?.[rid] || []).filter((_, i) => !only || document.querySelector(`.planPick[data-i="${i}"]`)?.checked);
+    // 選んだものは券種・組み番で引く(並び順で引くと、描き直しを見送った別窓と食い違う。12/21 Codex Rv)
+    const picked = new Set(raceAll(".planPick:checked").map(x => x.dataset.k));
+    const list = (state.planTickets?.[rid] || []).filter(x => !only || picked.has(x.kind + ":" + x.t.join("-")));
     const b = basketOf(rid);
     for (const x of list) {
       const amount = x.amount || 100;
@@ -2611,6 +2751,7 @@ function renderRace(rid) {
   if (cu) cu.onchange = () => calcUpdate(() => calc.unit = String(roundYen(cu.value)));
   document.getElementById("calcBoxMode")?.addEventListener("change", e => calcUpdate(() => { calc.box = e.target.checked; if (calc.box) calc.rows = [0, 1, 2].map(() => [...calc.rows[0]]); }));
   document.querySelectorAll(".calcRowClear").forEach(x => x.onclick = () => calcUpdate(() => { calc.rows[x.dataset.i - 1] = []; }));
+  mountRacePopouts(rid, refreshing);
 }
 // ---------- 出走馬の表: 列の見出しで並べ替え・枠の色 ----------
 // [見出し, 並べ替えの値, 最初に押したときの向き(1 = 小さい順、-1 = 大きい順), th の class, title]
@@ -2635,7 +2776,7 @@ function nobiasCard(rid, rows) {
   if (!nb) return "";
   // 12/17 ユーザーの指示: 開け閉めはチェックボックスでなく、ほかの欄と同じく見出しを押す形(setupCardFolds)。最初はたたむ。
   //   前にチェックを入れていた(keiba-viewer:nobias = 1)ブラウザでは最初から開いておく
-  let h = `<div class="card" data-shut="${nobiasOn() ? "0" : "1"}"><h3>馬場傾向を抜いた予想と比べる</h3>`;
+  let h = `<div class="card" data-pop="馬場傾向を抜いた予想と比べる" data-shut="${nobiasOn() ? "0" : "1"}"><h3>馬場傾向を抜いた予想と比べる</h3>`;
   h += `<label class="muted" style="font-size:13px" title="✓のとき、出走馬の表などの勝率・順位・2着内・3着内・妥当オッズ・1〜5着を、馬場抜きの値で出す(調教の補正も入らない)。推奨買い目・組み合わせ・自信・混戦は今の予想のまま。得意モデル・モデルを選んだ表示のときは使えません。調教の仕上がり分を外す✓とはどちらか片方だけ選べます">` +
     `<input type="checkbox" class="noBias" ${state.noBias ? "checked" : ""} ${state.favActive || !canNoBias(rid, state.races.get(rid) || []) ? "disabled" : ""}> 馬場傾向の分を予想から外す</label>`;
   // 今の値は予想 CSV のまま(外して出しているときも)。12/20 Rv 指摘2: 馬場抜きは調教の補正の前の平均から作るので、
@@ -2656,7 +2797,7 @@ function nobiasCard(rid, rows) {
   return h + `</table></div><div class="note">馬場傾向の特徴量(当日・前の開催日・この開催・過去の同じ週の内外と前後)を、そのコースのふだん(同じ競馬場・芝ダの前日までの3年の平均)に置き換えて、同じモデルで予想し直したもの。` +
     `「今回の馬場がいつもと同じだったら」の予想。差 = 今の勝率 − 馬場抜きの勝率(ポイント)で、+ は今の馬場傾向で上がっている馬。時計・雨などは置き換えていない。表示用で、推奨馬券には使わない。</div></div>`;
 }
-document.addEventListener("change", e => {
+onRaceDocument("change", e => {
   if (e.target?.id !== "nobiasView") return;
   state.nobiasOn = e.target.checked;
   try { localStorage.setItem("keiba-viewer:nobias", e.target.checked ? "1" : "0"); } catch (err) {}
@@ -2712,7 +2853,7 @@ function rvMarkTd(rid, uma) {
 }
 function refreshRvMarks(rid) {   // 印を変えたら、開いている回顧の表もその場で直す
   if (typeof document === "undefined" || !document.querySelectorAll) return;
-  document.querySelectorAll(`td.rvmark[data-rid="${rid}"]`).forEach(td => {
+  raceAll(`td.rvmark[data-rid="${rid}"]`).forEach(td => {
     const m = markOf(rid, td.dataset.u);
     td.dataset.m = m; td.dataset.sort = m ? MARKS.indexOf(m) : 99; td.textContent = m || "-";
   });
@@ -3013,17 +3154,17 @@ function setupMyPred(rid, rows) {
     status.textContent = "模型を計算中…";
     try {
       const model = await myPredModel(rid, rows);
-      if (document.querySelector("details.mypred") !== box) return;
+      if (raceOne("details.mypred") !== box) return;
       const pred = loadMyPred(rid);
       const { count, marks, notes } = myPredAutofill(pred, rows, model, overwrite, marksOf(rid));
       let message = overwrite ? "変更はありません" : "自動入力できる空欄はありません";
       if (count || marks) {
         if (!saveMyPred(rid, pred)) { status.textContent = "保存できませんでした"; return; }
         if (marks && saveMarks(rid, marks)) {
-          document.querySelectorAll("select.mark").forEach(s => {
+          raceAll("select.mark").forEach(s => {
             s.value = s.dataset.m = markOf(rid, s.dataset.uma);
           });
-          document.querySelectorAll("td.gmark").forEach(td => {
+          raceAll("td.gmark").forEach(td => {
             td.dataset.m = markOf(rid, td.dataset.u);
             td.textContent = td.dataset.m || "-";
           });
@@ -3056,7 +3197,8 @@ function setupMyPred(rid, rows) {
     state.myPredOpen = true;
     renderRace(rid);
   };
-  box.addEventListener("toggle", () => { state.myPredOpen = box.open; });
+  // 別窓に出したときに開いた分は、元のページの開閉として覚えない(12/21 Codex Rv)
+  box.addEventListener("toggle", () => { if (box.ownerDocument === document) state.myPredOpen = box.open; });
   box.querySelectorAll("[data-mp]").forEach(f => f.addEventListener(f.tagName === "SELECT" || f.dataset.mp.endsWith(".n") ? "change" : "input", () => {
     myPredPaint(f);
     const ok = myPredSet(rid, f.dataset.mp, f.value.trim(), rows);
@@ -3083,7 +3225,7 @@ function setupMyPred(rid, rows) {
     finally { file.value = ""; }
   };
   myPredRestore(rid).then(found => {
-    if (found && document.querySelector("details.mypred") === box) renderRace(rid);
+    if (found && raceOne("details.mypred") === box) renderRace(rid);
     else busy(false);
   });
 }
@@ -3334,7 +3476,7 @@ function personModal(rid, kind, name, r, trigger) {
   const {jockey_cd: _stale, ...xs} = x || {};
   showRatingModal(`${kind} ${name} のレーティング`, personRatings({...r, ...xs, race_id: rid}, kind, r?.jockey_name || "", r && jockeyCode(r)), trigger);
 }
-document.addEventListener("click", e => {
+onRaceDocument("click", e => {
   const a = e.target.closest?.(".jkLink, .horse-rating-link");
   if (!a) return;
   e.preventDefault();
@@ -3408,7 +3550,7 @@ function domSortKey(cell) {
   const m = t.match(/^[+\-−]?\d+(\.\d+)?/);
   return m ? parseFloat(m[0].replace("−", "-")) : t;
 }
-document.addEventListener("click", e => {
+onRaceDocument("click", e => {
   const th = e.target.closest?.("table.domsort th");
   if (!th || th.classList.contains("nosort")) return;
   const table = th.closest("table"), head = th.parentElement, idx = [...head.children].indexOf(th);
@@ -3771,7 +3913,7 @@ function renderViz(rid, rows, favBox = "") {
   }
   // 並べ替えは列の見出しを押す(2026-11-22 ユーザーの指示「行のタイトルを押したらソートされる方式にして」)
   const sb = (k, l, tip) => `<span class="vizSort${sort === k ? " on" : ""}" data-k="${k}" title="${tip}で並べる">${l}${sort === k ? (dir === 1 ? " ▲" : " ▼") : ""}</span>`;
-  let h = `<div class="card day-fold viz-card"><h3>ビジュアライズ予想<button class="help" data-help="viz" title="ビジュアライズ予想の各項目の説明">？</button>${updTag(["予想"], rid)}</h3>` +
+  let h = `<div class="card day-fold viz-card" data-pop="ビジュアライズ予想"><h3>ビジュアライズ予想<button class="help" data-help="viz" title="ビジュアライズ予想の各項目の説明">？</button>${updTag(["予想"], rid)}</h3>` +
     `<div class="calc" style="margin-bottom:6px;gap:10px">` +
     favBox + (secs ? `<span class="tabs" style="margin:0"><button class="vizAxis on" data-v="rank">着順</button><button class="vizAxis" data-v="sec" title="走破タイムの予想と幅（予想の勝ちタイムを 0 にそろえる）">走破タイム</button></span>` : "") + (hasPreV ? `<label title="馬体重が出る前(枠順確定の時点)の予想の勝率で描く"><input type="checkbox" id="vizPre" ${pre ? "checked" : ""}> 馬体重確定前の予想</label>` : "") +
     `<span class="muted" style="font-size:12px">列の見出し(馬番・人気・単勝・予想着順・結果)を押すと並べ替え</span>` +
@@ -3840,7 +3982,7 @@ function renderVizSec(rid, rows, secs, favBox) {
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(+v.toFixed(1));
   const lab = v => v === 0 ? (hasT ? clock(t0) : "0秒") : `${v > 0 ? "+" : ""}${v}秒`;
   const tm = v => v == null ? "-" : hasT ? clock(t0 + v) : `${v.toFixed(2)}秒`;
-  let h = `<div class="card day-fold viz-card"><h3>ビジュアライズ予想<button class="help" data-help="viz" title="ビジュアライズ予想の各項目の説明">？</button>${updTag(["予想", "タイム"], rid)}</h3>` +
+  let h = `<div class="card day-fold viz-card" data-pop="ビジュアライズ予想"><h3>ビジュアライズ予想<button class="help" data-help="viz" title="ビジュアライズ予想の各項目の説明">？</button>${updTag(["予想", "タイム"], rid)}</h3>` +
     `<div class="calc" style="margin-bottom:6px;gap:10px">${favBox}<span class="tabs" style="margin:0"><button class="vizAxis" data-v="rank">着順</button><button class="vizAxis on" data-v="sec">走破タイム</button></span>` +
     (preT ? `<label title="馬体重が出る前の特徴量で予想した走破タイムで描く"><input type="checkbox" id="vizPre" ${usePre ? "checked" : ""}> 馬体重確定前の予想</label>` : "") +
     `<span class="muted" style="font-size:12px">列の見出し(馬番・人気・単勝・予想着順・予想タイム・結果)を押すと並べ替え</span></div>` +
@@ -4130,7 +4272,7 @@ function renderPlan(rid) {
   const kinds = [...new Set(parts.map(x => x["券種"]))];
   const roi = num(r?.["過去の回収率"]), honest = num(r?.["確かめの回収率"]);
   const fs = favSame(rid);
-  let h = `<div class="card"><h3>推奨買い目と資金配分${updTag(["推奨買い目", "オッズ"], rid)}` +
+  let h = `<div class="card" data-pop="推奨買い目と資金配分"><h3>推奨買い目と資金配分${updTag(["推奨買い目", "オッズ"], rid)}` +
     (fs == null ? "" : ` <span class="chip ${fs ? "gray" : "up"}" title="モデルの1位(平均の勝率)と単勝の1番人気(今のオッズ)。日別ページの「1位≠1番人気だけ」では、同じレースは買わない">${fs ? "1位＝1番人気" : "1位≠1番人気"}</span>`) + `</h3>` +
     `<div class="tabs psel" style="margin-bottom:6px"><span class="muted" style="align-self:center;margin-right:6px">選び方:</span>` +
     [["manual", "手動で選ぶ", "下のタブで買い方を選ぶ"], ...FUND_MODES].map(([k, l, tip]) =>
@@ -4198,7 +4340,7 @@ function renderPlan(rid) {
     const o = oddsOf(x), p = probs[i], lower = x.kind === "複勝" || x.kind === "ワイド";
     const backI = amt[i] && o ? `${Math.round(amt[i] * o).toLocaleString()}円` + (lower ? "〜" : "") : `<span class="dim">-</span>`;
     const s = ticketSettlement(rid, x.kind, x.t, amt[i]), hp = s.status === "的中" ? s.per100 : null;
-    h += `<tr class="${amt[i] ? "" : "dim"}${hp != null ? " hit" : ""}"${hp != null ? ` title="的中(100円あたり ${hp.toLocaleString()}円)"` : ""}><td><input type="checkbox" class="planPick" data-i="${i}"></td>${many ? `<td>${esc(x.kind)}</td>` : ""}<td><b>${esc(x.t.join(x.kind === "馬単" || x.kind === "3連単" ? "→" : "-"))}</b></td>` +
+    h += `<tr class="${amt[i] ? "" : "dim"}${hp != null ? " hit" : ""}"${hp != null ? ` title="的中(100円あたり ${hp.toLocaleString()}円)"` : ""}><td><input type="checkbox" class="planPick" data-i="${i}" data-k="${esc(tickets[i].kind + ":" + tickets[i].t.join("-"))}"></td>${many ? `<td>${esc(x.kind)}</td>` : ""}<td><b>${esc(x.t.join(x.kind === "馬単" || x.kind === "3連単" ? "→" : "-"))}</b></td>` +
       `<td class="n">${pct(p)}</td><td class="n">${p > 0 ? fix(1 / p) + gapMark(o, 1 / p, x.kind + (lower ? "(下限)" : "")) : ""}</td>` +
       `<td class="n">${o ? fix(o) + (lower ? "〜" : "") : `<span class="dim">オッズなし</span>`}</td><td class="n">${o && p ? evCell(o, 1 / p) : ""}</td>` +
       `<td class="n">${amt[i] ? amt[i].toLocaleString() + "円" : "買わない"}</td><td class="n">${backI}</td>` +
@@ -4260,7 +4402,7 @@ function renderCalc(rid) {
   const odds = state.odds.get(rid);
   const tri = harville(raceRows);
   const lower = c.kind === "複勝" || c.kind === "ワイド";
-  let h = `<div class="card"><h3>買い目を入れて計算(フォーメーション)</h3>` +
+  let h = `<div class="card" data-pop="買い目を入れて計算"><h3>買い目を入れて計算(フォーメーション)</h3>` +
     `<div class="calc">` +
     `<label>券種 <select id="calcKind">${allowedKinds.map(k => `<option ${k === c.kind ? "selected" : ""}>${k}</option>`).join("")}</select></label>` +
     `<label>1点 <input id="calcUnit" class="odds" type="number" min="0" step="100" style="width:90px" value="${roundYen(c.unit)}"> 円</label>` +
@@ -4328,7 +4470,7 @@ function renderCalc(rid) {
     `<button id="calcAddPick" ${tickets.length ? "" : "disabled"}>↓ 選んだものを買い目候補に移す</button>` +
     `<span class="note" style="margin:0">移すと、下の「買い目候補」の欄に足す(同じ買い目は金額を足し合わせる)。フォーメーションのチェックはそのまま残る。</span></div>`;
   // 買い目候補は「買い目を入れて計算」とは別の欄(自分の見出しでたためる)
-  return h + `</div><div class="card basket-card">` + renderBasket(rid, tri, places, odds, raceRows) + `</div>`;
+  return h + `</div><div class="card basket-card" data-pop="買い目候補">` + renderBasket(rid, tri, places, odds, raceRows) + `</div>`;
 }
 
 // ---------- 買い目候補(券種・フォーメーションをまたいで組み合わせる) ----------
@@ -4551,7 +4693,7 @@ function renderCombos(rid) {
   const max = Math.max(...list.map(r => r.p));
   const sep = tab === "馬単" || tab === "3連単" ? "→" : "-";
   const lower = tab === "ワイド";
-  let h = `<div class="card"><h3>組み合わせ馬券(${sortBy === "期待値" ? "期待値の高い順" : "確率の高い順"})${updTag(["組み合わせ", "オッズ"], rid)}</h3><div class="tabs combo">` +
+  let h = `<div class="card" data-pop="組み合わせ馬券"><h3>組み合わせ馬券(${sortBy === "期待値" ? "期待値の高い順" : "確率の高い順"})${updTag(["組み合わせ", "オッズ"], rid)}</h3><div class="tabs combo">` +
     kinds.map(k => `<button data-t="${esc(k)}" class="${k === tab ? "on" : ""}">${esc(k)}</button>`).join("") + `</div>` +
     `<div class="tabs csort" style="margin-top:6px">` + ["確率", "期待値"].map(x =>
       `<button data-t="${x}" class="${x === sortBy ? "on" : ""}" ${x === "期待値" && !odds ? "disabled title=\"オッズ フォルダの CSV を落とすと使える\"" : ""}>${x}の高い順</button>`).join("") + `</div>` +
@@ -4747,6 +4889,7 @@ function dayTrendCard(date, rids, jyos, jyoName) {
   return h;
 }
 function renderDayPage(date) {
+  pauseRacePopouts();
   // 日別ページ: 馬場傾向の予想(場のタブ・芝ダ別)/ 見送り推奨(仮。場のタブ)/ 購入した馬券(集計付き)。
   // 読み込んだ CSV(state)から作るので、days/ の HTML(iframe)ではなく、メインの領域に直接出す
   const label = `${+date.slice(0, 4)}年${+date.slice(4, 6)}月${+date.slice(6, 8)}日`;
@@ -5089,13 +5232,13 @@ function blockTrail(day, jyo, surface) {
     .filter(r => r.inner != null && r.front != null).sort((a, b) => a.n - b.n);
 }
 function bpTrailOn() { try { return localStorage.getItem("keiba-viewer:bpTrail") === "1"; } catch (e) { return false; } }
-document.addEventListener("change", e => {
+onRaceDocument("change", e => {
   if (!e.target.matches?.("input.bpTrail")) return;
   try { localStorage.setItem("keiba-viewer:bpTrail", e.target.checked ? "1" : "0"); } catch (er) {}
   keepScroll(() => state.dayPage ? renderDayPage(state.dayPage) : renderRace(state.current));
 });
 // 馬場傾向マップの拡大表示(11/23 ユーザーの指示「拡大表示ボタン・モーダル・＋−でズーム・ドラッグで移動」)
-document.addEventListener("click", e => {
+onRaceDocument("click", e => {
   // 「拡大表示」ボタンのほか、図そのものを押したときも開く(11/23 ユーザーの指示)
   const btn = e.target.closest?.("button.bpZoom") || e.target.closest?.(".bp svg");
   if (!btn) return;
@@ -6040,12 +6183,12 @@ function bindFund(date) {
   };
 }
 
-function render(toTop = true) {
+function render(toTop = true, refreshing = false) {
   const y = window.scrollY;
   renderNav();
   document.body.classList.toggle("day-page-active", !!state.dayPage);
   if (state.dayPage) renderDayPage(state.dayPage);
-  else if (state.races.has(state.current)) renderRace(state.current);
+  else if (state.races.has(state.current)) renderRace(state.current, refreshing);
   renderResult(state.dayPage ? null : state.current);
   updateRaceStatus();
   window.scrollTo(0, toTop ? 0 : y);
@@ -6547,6 +6690,7 @@ document.getElementById("theme").onclick = () => {
   const root = document.documentElement;
   const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   root.dataset.theme = dark ? "light" : "dark";
+  for (const p of racePopouts.values()) p.doc.documentElement.dataset.theme = root.dataset.theme;
 };
 // 右上の ⚙(設定)と ？ のメニュー(11/28 ユーザーの指示)。今あるボタンをメニューの中へ移す(押したときの動きはそのまま)
 (function setupHeaderMenus() {

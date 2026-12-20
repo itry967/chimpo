@@ -14,7 +14,8 @@ const ctx = vm.createContext({
   renderRace() {}, esc: String, num:v=>v == null || v === '' ? null : Number(v),
   jockeyOf() { return ''; }, controls
 });
-vm.runInContext(extract('function marksOf(', 'const MODELS_OF') +
+vm.runInContext(extract('const racePopouts =', '// 入力中とみなす要素') +
+  extract('function marksOf(', 'const MODELS_OF') +
   extract('function horseRating(r)', '// 騎手名: 予想 CSV') +
   extract('function ratingConf(', 'function cdot('), ctx);
 const run = s => vm.runInContext(s,ctx);

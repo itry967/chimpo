@@ -2,6 +2,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const js = fs.readFileSync('assets/js/predictions.js','utf8');
 function cut(start,end){return js.slice(js.indexOf(start),js.indexOf(end,js.indexOf(start)));}
 const source = [
+ cut('const racePopouts =', '// 入力中とみなす要素'),
  'const num = v => (v === "" || v == null || isNaN(+v)) ? null : +v;',
  'const esc = s => String(s ?? "");',
  'const location = {pathname:"/viewer/"};',

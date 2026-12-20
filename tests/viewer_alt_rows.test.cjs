@@ -59,6 +59,12 @@ const marks = r => (T.horseMarks(r).match(/>(.)</g) || []).map(x => x[1]).join('
 assert.strictEqual(marks({ '馬記号コード': '05' }), '地');
 assert.strictEqual(marks({ '馬記号コード': '11' }), '外地');
 assert.strictEqual(marks({ '馬記号コード': '21' }), '地');
+// 12/20: 仕様書のコード表 2204 の組み合わせ(22 = (外)[地]、41 = (父)(外)[地]、31 = (持))。0 が落ちた 5 も 05 と読む
+assert.strictEqual(marks({ '馬記号コード': '22' }), '外地');
+assert.strictEqual(marks({ '馬記号コード': '41' }), '父外地');
+assert.strictEqual(marks({ '馬記号コード': '31' }), '持');
+assert.strictEqual(marks({ '馬記号コード': 5 }), '地');
+assert.strictEqual(marks({ '馬記号コード': '00' }), '');
 assert.ok(T.horseMarks({ '馬記号コード': '21' }).includes('hmark s'));
 assert.strictEqual(marks({ '馬記号コード': '00' }), '');
 assert.strictEqual(marks({ '所属コード': '3' }), '地');

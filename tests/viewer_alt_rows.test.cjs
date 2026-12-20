@@ -76,4 +76,14 @@ assert.strictEqual(T.domSortKey({ dataset: { sort: '12.3' }, textContent: '3人�
 assert.strictEqual(T.domSortKey({ dataset: {}, textContent: '1:34.5' }), 94.5);
 assert.strictEqual(T.domSortKey({ dataset: {}, textContent: '-' }), null);
 assert.strictEqual(T.domSortKey({ dataset: {}, textContent: '−0.4' }), -0.4);
-console.log('予想の出し直し・馬記号・並べ替えのキー: 成功');
+// 6) ヘッダの飾り(その7、12/20): 一番新しい日の 見た目.csv のテーマが「牧場」のときだけ出す
+{
+  const el = { hidden: true };
+  const c2 = vm.createContext({ document: { getElementById: id => id === 'decor' ? el : null } });
+  vm.runInContext('const state = {};\n' + fnSrc('paintDecor') + '\nglobalThis.P = paintDecor; globalThis.S = state;', c2);
+  c2.S.decor = new Map([['20901201', '牧場'], ['20901202', '標準']]); c2.P(); assert.strictEqual(el.hidden, true);
+  c2.S.decor.set('20901203', '牧場'); c2.P(); assert.strictEqual(el.hidden, false);
+  const decorSrc = fnSrc('paintDecor');
+  for (const w of ['error', 'alert', 'fail', 'warn', 'エラー', 'アラート', '失敗']) assert.ok(!decorSrc.toLowerCase().includes(w), w);
+}
+console.log('予想の出し直し・馬記号・並べ替えのキー・飾り: 成功');

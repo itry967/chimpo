@@ -105,6 +105,14 @@ async function readFile(file, path, modifiedTime) {
       if (!prev || new Date(stamp) > new Date(prev)) state.fileUpdated.set(folderKey, stamp);
     }
   }
+  if (cols.includes("テーマ") && cols.includes("更新") && cols.length === 2) {   // 見た目.csv(ヘッダの飾り。12/20)
+    const day = (name.match(/(\d{8})\/[^/]+$/) || [])[1];
+    if (!day || !rows.length) return 0;
+    state.decor = state.decor || new Map();
+    state.decor.set(day, rows[0]["テーマ"]);
+    paintDecor();
+    return 1;
+  }
   if (cols.includes("確率_良") && cols.includes("想定") && cols.includes("jyo_cd")) {   // 想定の馬場状態.csv(B。2026-12-20)
     const day = (name.match(/(\d{8})\/[^/]+$/) || [])[1];
     if (!day) return 0;
@@ -876,6 +884,14 @@ function todayBiasRows(r0, rid) {
   return `<div style="margin-top:6px">` + row(`今日の内外(${n}レース)`, "今日の内外", "内有利", "外有利") + row(`今日の前後(${n}レース)`, "今日の前後", "前有利", "後ろ有利") +
     `<div class="note">今日の内外・前後は、同じ日・同じ競馬場・同じ芝ダで、このレースより前に発走したレース(${n}レース${n0 != null && n0 !== n ? `。馬体重の版の最初は ${n0}レース` : ""})の3着以内の馬の位置の平均 − 全馬の平均。` +
     `予想にも使っていて、前のレースの結果が出るたびと発走15分前に計算し直す。レースが少ないうちはぶれが大きい。</div></div>`;
+}
+// ヘッダの飾り(一番新しい日の 見た目.csv のテーマが「牧場」のとき)
+function paintDecor() {
+  if (typeof document === "undefined") return;
+  const el = document.getElementById("decor");
+  if (!el) return;
+  const days = [...(state.decor || new Map()).keys()].sort(), last = days[days.length - 1];
+  el.hidden = !(last && state.decor.get(last) === "牧場");
 }
 // 予想が変わったタイミング(12/20 ユーザーの指示「予想が変わったタイミング(馬体重なのか、馬場傾向なのか)を記載してわかるように」)。
 // 予想の履歴_*.csv の回ごとに、時刻・きっかけと、前の回から順位・勝率が動いた馬(勝率の差の大きい順に3頭)を出す

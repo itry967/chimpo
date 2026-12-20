@@ -173,6 +173,7 @@ h3 button.help { float: right; padding: 0 8px; font-size: 12px; line-height: 1.6
 .chip.block-caution.bc1 { background: transparent; border-style: dashed; font-weight: 600; opacity: .75; }
 .chip.block-caution.bc3 { background: var(--warn); color: #fff; border-color: var(--warn); }
 header { min-width: 100%; }
+#decor { order: -1; font-size: 18px; line-height: 1; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
 .card h2 { margin: 0 0 4px; font-size: 18px; }
 .card h3 { margin: 0 0 8px; font-size: 14px; }

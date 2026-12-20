@@ -26,6 +26,12 @@
 <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#d81e1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="予想ビューア">
+<script>/* Web アプリ(PWA)として入れられるようにする(12/21)。データは覚えない。sw.js を参照 */
+if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(e => console.warn("service worker の登録に失敗", e)));</script>
 <link rel="stylesheet" href="./assets/css/predictions.css?v=20261221-popout">
 <link rel="stylesheet" href="./assets/css/predictions-mobile.css?v=20261128y">
 </head>

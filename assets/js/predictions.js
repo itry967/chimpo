@@ -1344,11 +1344,11 @@ function paceEstHTML(rid, res) {
     `<div class="kpis">` + kpi(lead != null ? lead.toFixed(1) : "-", `先頭の${label}`) + kpi(second != null ? second.toFixed(1) : "-", `2番目に速い馬の${label}`) +
     kpi(med != null ? med.toFixed(1) : "-", `真ん中の馬の${label}`) +
     kpi(lead != null && med != null ? `+${(med - lead).toFixed(1)}秒` : "-", "先頭と真ん中の差") + `</div>` +
-    `<div class="scroll" style="max-height:360px;overflow-y:auto"><table class="domsort"><tr><th class="n">着</th><th class="n">馬番</th><th>馬名</th><th class="n" title="走破タイム − 上がり3F">前半(残り600まで)</th>` +
+    `<div class="scroll" style="max-height:360px;overflow-y:auto"><table class="domsort"><tr><th class="n">着</th><th class="n mark-col" title="出走馬の表などで自分で付けた印(◎ 〇 ▲ △ ★ ✓ 消)。印の順で並べられる">印</th><th class="n">馬番</th><th>馬名</th><th class="n" title="走破タイム − 上がり3F">前半(残り600まで)</th>` +
     `<th class="n" title="先頭の前半との差(秒)">先頭との差</th>${has1000 ? `<th class="n">1000m通過(推定)</th>` : ""}<th class="n">600m通過(推定)</th><th class="n">上がり3F</th>` +
     corners.map(k => `<th class="n" title="コーナー通過順位の区切りから出した、先頭からのおおよその馬身">${k}角の差</th>`).join("") + `<th class="nosort">推定ラップ</th></tr>`;
   for (const r of rows) {
-    h += `<tr><td class="n">${esc(r["着順"] ?? "")}</td><td class="n">${umaBadge(r["馬番"], nUma)}</td><td style="white-space:nowrap">${esc(name.get(String(+r["馬番"])) || "")}</td>` +
+    h += `<tr><td class="n">${esc(r["着順"] ?? "")}</td>${rvMarkTd(rid, r["馬番"])}<td class="n">${umaBadge(r["馬番"], nUma)}</td><td style="white-space:nowrap">${esc(name.get(String(+r["馬番"])) || "")}</td>` +
       `<td class="n">${fix(num(r["前半_残り600まで"]))}</td><td class="n">${num(r["先頭との前半の差"]) != null ? "+" + num(r["先頭との前半の差"]).toFixed(1) : "-"}</td>` +
       (has1000 ? `<td class="n"><b>${fix(num(r["推定_1000m通過"]))}</b></td>` : "") + `<td class="n">${fix(num(r["推定_600m通過"]))}</td><td class="n">${fix(num(r["上がり3F"]))}</td>` +
       corners.map(k => `<td class="n">${num(r[`${k}角の差_馬身`]) != null ? num(r[`${k}角の差_馬身`]).toFixed(1) : "-"}</td>`).join("") +
@@ -1431,7 +1431,7 @@ function renderReview(rid, rows) {
   h += `</dl></div></div>`;
   h += paceEstHTML(rid, res);
   // 馬ごとの予想と結果
-  h += `<div class="scroll"><table class="rvt domsort"><tr><th class="n">着</th><th class="n">馬番</th><th>馬名</th><th class="n">予想</th><th class="n" title="予想順位 − 着順。プラスは予想より上">差</th>` +
+  h += `<div class="scroll"><table class="rvt domsort"><tr><th class="n">着</th><th class="n mark-col" title="出走馬の表などで自分で付けた印(◎ 〇 ▲ △ ★ ✓ 消)。印の順で並べられる">印</th><th class="n">馬番</th><th>馬名</th><th class="n">予想</th><th class="n" title="予想順位 − 着順。プラスは予想より上">差</th>` +
     `<th class="n">人気・オッズ</th><th class="n">勝率</th><th class="n" title="1〜2着の確率の合計">2着以内</th><th class="n" title="1〜3着の確率の合計">3着以内</th><th class="n" title="1〜5着の確率の合計">5着以内</th>` +
     `<th class="n">4角 予想→実際</th><th class="n">上がり 予想→実際</th><th>脚質 予想→実際</th></tr>`;
   for (const r of res) {
@@ -1439,7 +1439,7 @@ function renderReview(rid, rows) {
     const d = k != null && rank != null ? rank - k : null;
     const cls = d == null ? "" : d >= 5 ? "up" : d <= -5 ? "down" : "";
     const l3p = num(pr["上がり3Fの予想"]), l3r = num(r["上がり3F"]);
-    h += `<tr><td class="n"><b>${k ?? "-"}</b></td><td class="n">${r["馬番"] != null && r["馬番"] !== "" ? umaBadge(r["馬番"], nUma) : ""}</td><td>${esc(r["馬名"])}</td><td class="n">${rank ?? "-"}</td>` +
+    h += `<tr><td class="n"><b>${k ?? "-"}</b></td>${rvMarkTd(rid, r["馬番"])}<td class="n">${r["馬番"] != null && r["馬番"] !== "" ? umaBadge(r["馬番"], nUma) : ""}</td><td>${esc(r["馬名"])}</td><td class="n">${rank ?? "-"}</td>` +
       `<td class="n"><span class="${cls}">${d == null ? "" : (d > 0 ? "+" : "") + d}</span></td>` +
       `<td class="n" data-sort="${num(r["単勝オッズ"]) ?? ""}">${esc(r["人気"] || "-")}人気${num(r["単勝オッズ"]) != null ? ` / ${fix(num(r["単勝オッズ"]))}倍` : ""}</td><td class="n">${pct(num(pr["平均_勝率"]))}</td>` +
       `<td class="n">${pct(upTo(pr, 2))}</td><td class="n">${pct(upTo(pr, 3))}</td><td class="n">${pct(upTo(pr, 5))}</td>` +
@@ -2534,6 +2534,18 @@ function marksOf(rid) {
   }
   return state.marks[rid];
 }
+// 12/20 ユーザーの指示: レース回顧の2つの表(各馬のペース・馬ごとの予想と結果)の馬番の左に、出走馬の表などで付けた印を出す
+function rvMarkTd(rid, uma) {
+  const m = uma != null && uma !== "" ? markOf(rid, uma) : "";
+  return `<td class="n mark-col rvmark" data-rid="${esc(rid)}" data-u="${esc(String(+uma))}" data-m="${m}" data-sort="${m ? MARKS.indexOf(m) : 99}">${m || "-"}</td>`;
+}
+function refreshRvMarks(rid) {   // 印を変えたら、開いている回顧の表もその場で直す
+  if (typeof document === "undefined" || !document.querySelectorAll) return;
+  document.querySelectorAll(`td.rvmark[data-rid="${rid}"]`).forEach(td => {
+    const m = markOf(rid, td.dataset.u);
+    td.dataset.m = m; td.dataset.sort = m ? MARKS.indexOf(m) : 99; td.textContent = m || "-";
+  });
+}
 function markOf(rid, uma) { const m = marksOf(rid)[String(uma)]; return MARKS.includes(m) ? m : ""; }
 function setMark(rid, uma, m) {
   const ms = marksOf(rid);
@@ -2545,6 +2557,7 @@ function saveMarks(rid, ms) {
     if (Object.keys(ms).length) localStorage.setItem(`keiba-viewer:marks:${rid}`, JSON.stringify(ms));
     else localStorage.removeItem(`keiba-viewer:marks:${rid}`);
     state.marks[rid] = ms;
+    refreshRvMarks(rid);
     return true;
   } catch (e) { return false; }
 }

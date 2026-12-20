@@ -361,6 +361,16 @@ table.grid td.gmark[data-m="△"] { color: var(--text); }
 table.grid td.gmark[data-m="★"] { color: var(--warn); }
 table.grid td.gmark[data-m="✓"] { color: var(--up); }
 table.grid td.gmark[data-m="消"] { color: var(--muted); text-decoration: line-through; }
+/* 12/20: レース回顧の表の印(色は上の表と同じ) */
+td.rvmark { font-weight: 800; color: var(--muted); }
+td.rvmark[data-m=""] { font-weight: 400; opacity: .5; }
+td.rvmark[data-m="◎"] { color: var(--down); }
+td.rvmark[data-m="〇"] { color: var(--accent); }
+td.rvmark[data-m="▲"] { color: var(--up); }
+td.rvmark[data-m="△"] { color: var(--text); }
+td.rvmark[data-m="★"] { color: var(--warn); }
+td.rvmark[data-m="✓"] { color: var(--up); }
+td.rvmark[data-m="消"] { color: var(--muted); text-decoration: line-through; }
 .calc { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; }
 .calc input.calcCol { width: 130px; font: inherit; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px;
   background: var(--bg); color: var(--text); }

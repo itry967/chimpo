@@ -167,6 +167,11 @@ async function readFile(file, path, modifiedTime) {
     for (const r of rows) state.level.set(r.race_id, r);
     return 1;
   }
+  if (cols.includes("race_id") && cols.includes("予想走行距離")) {   // 予想走行距離_….csv(予想の隊列で3Dシミュと同じ計算。12/20)
+    state.predTravel = state.predTravel || new Map();
+    state.predTravel.set(rows[0].race_id, new Map(rows.map(r => [String(+r.umaban), num(r["予想走行距離"])])));
+    return 1;
+  }
   if (cols.includes("race_id") && cols.includes("推定走行距離")) {   // 走行距離_….csv(その3。レース再現と同じ計算の推定走行距離。12/20)
     state.travel = state.travel || new Map();
     state.travel.set(rows[0].race_id, new Map(rows.map(r => [String(+r.umaban), num(r["推定走行距離"])])));
@@ -2229,6 +2234,7 @@ function renderRace(rid) {
     (ck.reason ? `<div class="note" style="margin:0">基準からの補正: ${esc(ck.reason)}。各項目は検証期間の平均との差による補正。表示の丸めにより合計と予想の差が少しずれることがあります。</div>` : "") +
     `<div class="note" style="margin:0">勝ちタイムの予想と、基準(同じ競馬場・芝ダ・距離・馬場状態${ck.baba ? `「${esc(ck.baba)}」` : ""}の過去3年の平均)との差。プラスは時計がかかる、マイナスは速い。` +
     `基準は馬場状態ごとなので、重・不良そのものの遅さは含まない(同じ馬場状態の中で、さらにかかるか速いか)</div></div></div>`;
+  const predTravel = state.predTravel?.get(rid);   // 予想走行距離(出走馬の表の一番右。12/20 ユーザーの指示)
   const babaCard = `<div class="card" data-fold="baba-tenkai"><h3>馬場傾向予想（仮）<button class="help" data-help="baba" title="馬場傾向予想の各項目の説明(別ウインドウ)">？</button>${updTag("予想", rid)}</h3>` +
     `${info ? `<dl class="kv">${info}</dl>` : ""}` + goingRow(rid, state.info.get(rid)?.["芝ダ"] || r0["芝ダ"] || "", [r0["予想時の馬場状態"]]) + babaMeasurement(r0) + babaCompare(rid) + clockCompare(rid) + (clockRow ? `<div style="margin-top:6px">${clockRow}</div>` : "") +
     `<div class="note" style="margin:4px 0">グラフ: <span style="color:var(--accent)">●</span> 予想(帯は幅)、<span style="color:var(--muted)">│</span> そのコースのふだん、<span style="color:#f5c400">◆</span> このレースの結果(結果が出たら)。</div>` +
@@ -2257,8 +2263,10 @@ function renderRace(rid) {
     `<span>出走馬バー:</span><span><i style="background:var(--bar)"></i>2着内</span><span><i style="background:var(--bar2)"></i>3着内(2着内を含む)</span><span class="sep"></span>` + `<span>1〜5着の確率:</span><span class="grp">馬券内</span>${[1, 2, 3].map(k => `<span><i style="background:var(--f${k})"></i>${k}着</span>`).join("")}` +
     `<span class="sep"></span><span class="grp">馬券外</span>${[4, 5].map(k => `<span><i class="out" style="background-color:var(--f${k})"></i>${k}着</span>`).join("")}` +
     `<span>・行を押すとモデルごとの数字</span></div><div class="scroll"><table><tr>` +
-    horseHead(rid) + `<th class="hide-sm">意見</th></tr>`;
+    horseHead(rid) + `<th class="hide-sm">意見</th>` +
+    (predTravel ? `<th title="予想の隊列(3Dレースシミュの「予想」)で走らせたときの走行距離。右の +○ は一番短い馬との差(m)。コース設定は画面の既定(一覧の最初)">予想<br>走行距離</th>` : "") + `</tr>`;
   const ninki = ninkiOf(rid, rows), nUma = Math.max(...rows.map(r => +r.umaban));
+  const ptMin = predTravel ? Math.min(...[...predTravel.values()].filter(v => v != null)) : null;
   for (const r of sortHorses(rid, rows)) {
     const key = esc(rid + "_" + r.umaban);   // 属性に入れるので esc(Codex Rv)
     const odds = getOdds(rid, r.umaban, r);
@@ -2280,9 +2288,10 @@ function renderRace(rid) {
       `<td class="n">${fix(num(r["予想着順"]))}${colMove(r, "予想着順", 1, true)}${cdot(r, "予想")}</td>` +
       `<td class="n">${bandStr(rankBand(rid, "平均", r.umaban, state.favActive || state.noTrain || state.noBias ? rows : null))}</td><td class="horse-style">${esc(styleOf(r))}${cdot(r, "脚質")}</td>` +
       `<td class="n">${passing(r)}${colMove(r, "前半の番手", 0, true)}${colMove(r, "4角の番手", 0, true)}${cdot(r, "通過予想")}</td><td class="n">${lastThree(r)}${colMove(r, "上がり3Fの予想", 1, true)}${cdot(r, "上がり予想")}</td>` +
-      `<td class="hide-sm">${split ? `<span class="chip warn" title="モデルの順位の幅 ${spread}">割れ</span>` : ""}</td></tr>`;
-    if (why && (!simpleView() || state.whyOpen?.has(key))) html += `<tr class="why" data-key="${key}" title="押すとモデルごとの数字を開く・たたむ" style="cursor:pointer"><td></td><td colspan="${horseCols(rid).length}">${why}</td></tr>`;
-    if (state.open.has(key)) html += `<tr class="detail"><td colspan="${horseCols(rid).length + 1}">${detail(r, ms)}</td></tr>`;
+      `<td class="hide-sm">${split ? `<span class="chip warn" title="モデルの順位の幅 ${spread}">割れ</span>` : ""}</td>` +
+      (predTravel ? `<td class="n">${travelTd(predTravel.get(String(+r.umaban)), Number.isFinite(ptMin) ? ptMin : null)}</td>` : "") + `</tr>`;
+    if (why && (!simpleView() || state.whyOpen?.has(key))) html += `<tr class="why" data-key="${key}" title="押すとモデルごとの数字を開く・たたむ" style="cursor:pointer"><td></td><td colspan="${horseCols(rid).length + (predTravel ? 1 : 0)}">${why}</td></tr>`;
+    if (state.open.has(key)) html += `<tr class="detail"><td colspan="${horseCols(rid).length + 1 + (predTravel ? 1 : 0)}">${detail(r, ms)}</td></tr>`;
   }
   html += `</table></div>${favNote}<div class="note">勝率・3着内は6モデルの平均。妥当オッズの横の印は実際のオッズとの差(▲▲ 1.5倍以上・▲ 1.2倍以上高い、▼ 0.8倍未満・▼▼ 0.5倍未満に低い。上にのせると比)。期待値 = オッズ ÷ 妥当オッズ(1 を超えると予想の上では得。緑は 1.0 以上、太字は 1.2 以上。複勝は下限のオッズで計算)。単勝オッズの横は人気(オッズの低い順)。「割れ」はモデルの順位の幅が4以上。馬名・予想着順・脚質・通過予想・上がり予想の横の印は確度(○ ◔ ◑ ◕ ● の5段階で、●ほど当たりやすい。色は緑 = 高・灰 = 中・橙 = 低。上にのせると0〜100の点と、検証期間の同じ条件での平均のずれ)。馬名の横は勝率・3着内・期待値を含む予想全体の確度。馬名の横の「進路注意」は、発走前の位置取り・枠・頭数・コースから見て直線の入りで進路がふさがりやすい馬(全体の約2割。過去の映像で学んだ指数80以上、上にのせると指数)で、勝率には入れていない。通過予想は前半(最初のコーナー)→ 4コーナーの番手、上がり予想は秒(かっこ内はレースで速い順、緑は3位まで)。根拠は説明用の LightGBM で、▲が評価を上げた項目、▼が下げた項目。数字は点数の差(レースの平均と比べた分)と、勝つ見込みのおおよその倍率(×)。総合・能力・適性・調子・人・展開は、根拠の項目を分類ごとに足したもの(総合は全部の合計)。1行目の「相対値」はこのレースの中の順位から星(点は1位が100・最下位が0)、2行目の「絶対値」は検証期間 2019〜2023年の全出走馬の中の位置(点は上位何%かで、80以上が★5)。横の高・中・低は確度(元になった出走数・調教などのデータの量。総合は能力・適性・調子のうち一番低いもの)で、低いものは薄く出す。</div></div>`;
 

@@ -912,6 +912,8 @@ function paintDecor(now = new Date()) {
   if (!el) return;
   el.hidden = !decorOn(now);
 }
+// 読み込みの順番によらず判定し直すよう、開いている間は1分ごとに判定する(12/20 Rv)
+if (typeof window !== "undefined") setInterval(() => { try { paintDecor(); } catch (_) {} }, 60000);
 // 飾りを出すか: 最新の日のテーマが「牧場」か、その日が今日で、見た目.csv の更新が60分より前のまま、発走から40分過ぎても結果の無いレースがある
 // (当日の処理が止まって 見た目.csv が書かれなくなったとき。12/20 Rv)。見た目.csv は30分ごとと、テーマが変わったときに書かれる
 function decorOn(now = new Date()) {

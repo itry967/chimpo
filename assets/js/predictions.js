@@ -154,6 +154,11 @@ async function readFile(file, path, modifiedTime) {
     state.blockBias.set(day, rows);
     return 1;
   }
+  if (cols.includes("race_id") && cols.includes("きっかけ") && cols.includes("時刻")) {   // 予想の履歴_….csv(作り直しの時刻ときっかけ。12/20)
+    state.history = state.history || new Map();
+    state.history.set(rows[0].race_id, rows);
+    return 1;
+  }
   if (cols.includes("race_id") && cols.includes("馬場抜き_勝率")) {   // 馬場抜き_….csv(V6。馬場傾向をふだんに置き換えた予想。2026-11-28)
     state.nobias = state.nobias || new Map();
     state.nobias.set(rows[0].race_id, new Map(rows.map(r => [String(+r.umaban), r])));
@@ -872,6 +877,30 @@ function todayBiasRows(r0, rid) {
     `<div class="note">今日の内外・前後は、同じ日・同じ競馬場・同じ芝ダで、このレースより前に発走したレース(${n}レース${n0 != null && n0 !== n ? `。馬体重の版の最初は ${n0}レース` : ""})の3着以内の馬の位置の平均 − 全馬の平均。` +
     `予想にも使っていて、前のレースの結果が出るたびと発走15分前に計算し直す。レースが少ないうちはぶれが大きい。</div></div>`;
 }
+// 予想が変わったタイミング(12/20 ユーザーの指示「予想が変わったタイミング(馬体重なのか、馬場傾向なのか)を記載してわかるように」)。
+// 予想の履歴_*.csv の回ごとに、時刻・きっかけと、前の回から順位・勝率が動いた馬(勝率の差の大きい順に3頭)を出す
+function historyRows(rid, rows) {
+  const h = state.history?.get(rid);
+  if (!h?.length) return `<dt>変わったタイミング</dt><dd class="muted">記録なし(予想の履歴は 12/21 以降の予想から残す)</dd>`;
+  const name = new Map(rows.map(r => [String(+r.umaban), r.horse_name || ""]));
+  const times = [...new Set(h.map(r => r["時刻"]))];
+  const snap = t => new Map(h.filter(r => r["時刻"] === t).map(r => [String(+r.umaban), { k: num(r["順位"]), p: num(r["勝率"]), why: r["きっかけ"], n: num(r["今日のレース数"]) }]));
+  const items = times.map((t, i) => {
+    const cur = snap(t), prev = i ? snap(times[i - 1]) : null, why = [...cur.values()][0]?.why || "";
+    const n = [...cur.values()][0]?.n;
+    const tag = `${esc(t.slice(0, 5))} <span class="chip gray">${esc(why)}</span>${n != null && /馬場傾向/.test(why) ? ` <span class="dim">(前のレース ${n}件)</span>` : ""}`;
+    if (!prev) {
+      const top = [...cur.entries()].find(([, v]) => v.k === 1);
+      return `${tag} 最初の予想${top ? `(本命 ${esc(top[0])}番 ${esc(name.get(top[0]) || "")})` : ""}`;
+    }
+    const top0 = [...prev.entries()].find(([, v]) => v.k === 1)?.[0], top1 = [...cur.entries()].find(([, v]) => v.k === 1)?.[0];
+    const mv = [...cur.entries()].map(([u, v]) => ({ u, v, o: prev.get(u) })).filter(x => x.o && (x.o.k !== x.v.k || Math.abs((x.v.p - x.o.p) * 100) >= 0.5))
+      .sort((a, b) => Math.abs(b.v.p - b.o.p) - Math.abs(a.v.p - a.o.p)).slice(0, 3)
+      .map(x => `${moveMark(x.o.k - x.v.k)} ${esc(x.u)}番 ${esc(name.get(x.u) || "")}(${x.o.k}位 → <b>${x.v.k}位</b>・${pct(x.o.p)} → <b>${pct(x.v.p)}</b>)`).join("、");
+    return `${tag}${top0 && top1 && top0 !== top1 ? ` <span class="chip warn">本命変更 ${esc(top0)}番 → ${esc(top1)}番</span>` : ""} ${mv || "小さな変化だけ(順位は同じ、勝率の差は 0.5% 未満)"}`;
+  });
+  return `<dt>変わったタイミング</dt><dd>${items.join("<br>")}</dd>`;
+}
 // 当日の更新(当日の馬場傾向など)による変化: 馬体重の版の最初(当日前_順位・当日前_勝率)と今の比べ
 function todayChangeCard(rows) {
   if (!rows.length || !("当日前_順位" in rows[0])) return "";
@@ -884,8 +913,9 @@ function todayChangeCard(rows) {
     `${moveMark(mv(r))} ${who(r)}(${num(r["当日前_順位"])}位 → <b>${num(r["平均_順位"])}位</b>・勝率 ${pct(num(r["当日前_勝率"]))} → <b>${pct(num(r["平均_勝率"]))}</b>)`).join("<br>");
   return `<div class="card day-fold"><h3>当日の更新による変化${updTag("予想", rows[0].race_id)}</h3><dl class="kv">` +
     `<dt>本命</dt><dd>${a && b && +a.umaban === +b.umaban ? `変わらず(${who(b)})` : `${who(a)} → <b>${who(b)}</b> <span class="chip warn">本命変更</span>`}</dd>` +
-    `<dt>変わった馬</dt><dd>${list || "なし(順位は同じ、勝率の差は 0.5% 未満)"}</dd></dl>` +
-    `<div class="note">馬体重を入れた最初の予想と今の予想の比べ。そのあとの変化は、主に当日の馬場傾向(前のレースの結果)の更新による。取消・騎手変更や当日の馬場の計測値でも変わる。</div></div>`;
+    `<dt>変わった馬</dt><dd>${list || "なし(順位は同じ、勝率の差は 0.5% 未満)"}</dd>${historyRows(rows[0].race_id, rows)}</dl>` +
+    `<div class="note">馬体重を入れた最初の予想と今の予想の比べ。そのあとの変化は、主に当日の馬場傾向(前のレースの結果)の更新による。取消・騎手変更や当日の馬場の計測値でも変わる。` +
+    `「変わったタイミング」は予想を作り直した時刻ときっかけ(馬体重・馬場の計測値・馬場傾向・取消・騎手変更)と、その回で前の回から動いた馬(勝率の差の大きい順に3頭)。予想が変わらなかった回は載せない。</div></div>`;
 }
 // ---------- netkeiba への印の転記(2026-11-22 ユーザーの指示。公開用にも 11/22 に入れた) ----------
 // ボタン → 確認のダイアログ → netkeiba の出馬表を開く(印は URL の # の後ろに入れて渡す)→ 開いたページでブックマークレット「印転記」を押す。

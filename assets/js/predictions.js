@@ -769,13 +769,18 @@ function altWinRows(rows, pOf, preOf) {
   const pp = preRaw.map(v => preOk && preTot > 0 ? v / preTot : null), prank = rankOf(pp);
   const drop = ["妥当オッズ_単勝", "妥当オッズ_複勝", "平均_2着内", "平均_3着内", "予想着順", "1着の確率", "2着の確率", "3着の確率", "4着の確率", "5着の確率"];
   const sum = (f, i, k) => f ? f.pos.slice(0, k).reduce((a, x) => a + x[i], 0) : null;
+  const scratchedAny = active.length < rows.length;
   const mapped = new Map(active.map((r, i) => {
     const top2 = shift(num(r["平均_2着内"]), sum(fin, i, 2), sum(cfin, i, 2)), top3 = shift(num(r["平均_3着内"]), sum(fin, i, 3), sum(cfin, i, 3));
-    const placeProb = place === 2 ? top2 : place === 3 ? top3 : null;
-    const o = { ...r, "平均_勝率": p[i], "平均_順位": rank[i], "平均_2着内": top2, "平均_3着内": top3,
+    // 2着内・3着内は別々に差を足すので、勝率 ≤ 2着内 ≤ 3着内 にそろえる(12/20 Rv の再確認の nit)。複勝の妥当オッズも同じ値から(Codex Rv)
+    const t2 = top2 != null && p[i] != null ? Math.max(p[i], top2) : top2, t3 = top3 != null && t2 != null ? Math.max(t2, top3) : top3;
+    const placeProb = place === 2 ? t2 : place === 3 ? t3 : null;
+    const o = { ...r, "平均_勝率": p[i], "平均_順位": rank[i], "平均_2着内": t2, "平均_3着内": t3,
       "妥当オッズ_単勝": p[i] > 0 ? Math.round(10 / p[i]) / 10 : null, "妥当オッズ_複勝": placeProb > 0 ? Math.round(10 / placeProb) / 10 : null,
       "予想着順": shift(num(r["予想着順"]), fin.mean[i], cfin ? cfin.mean[i] : null, 1, Infinity) };
-    for (let k = 1; k <= 5; k++) o[`${k}着の確率`] = shift(num(r[`${k}着の確率`]), fin.pos[k - 1][i], cfin ? cfin.pos[k - 1][i] : null);
+    // 取消があると CSV の1〜5着の確率に取消の馬の分が残るので、抽選の値をそのまま使う。1着は表の勝率と同じ値(Codex Rv)
+    for (let k = 1; k <= 5; k++) o[`${k}着の確率`] = scratchedAny ? fin.pos[k - 1][i] : shift(num(r[`${k}着の確率`]), fin.pos[k - 1][i], cfin ? cfin.pos[k - 1][i] : null);
+    o["1着の確率"] = p[i];
     for (const c of drop) if (PRE + c in o) o[PRE + c] = null;
     o["枠順時_勝率"] = pp[i]; o["枠順時_順位"] = prank[i];
     return [r, o];
@@ -1402,7 +1407,7 @@ function renderReview(rid, rows) {
       ` <span class="muted">前半の速さ(後半3F − 前半3F)が、同じコースの過去3年 ${esc(rv["基準のレース数"])} レースの中で下から ${Math.round(num(rv["前傾の位置"]) * 100)}%</span></dd>` : "") +
     (win != null ? `<dt>勝ちタイム</dt><dd><b>${sec(win)}</b> ${diffTxt(win, num(rv["基準_勝ちタイム_全体"]) ?? bwin)}${judgeChip(rv, "勝ちタイム", win)}${baseList(rv, "勝ちタイム", win, sec)}</dd>` : "") +
     (shape ? `<dt>決着</dt><dd>${shape}<span class="muted">(1〜3着の4角: ${top3.map(r => `${lastPos(r) ?? "-"}番手`).join("・")})</span></dd>` : "") +
-    (lane ? `<dt>馬番</dt><dd>${lane}<span class="muted">(1〜3着: ${top3.map(r => r["馬番"]).join("・")}番 / ${n}頭)</span></dd>` : "") +
+    (lane ? `<dt>馬番</dt><dd>${lane}<span class="muted">(1〜3着: ${top3.map(r => num(r["馬番"]) ?? "-").join("・")}番 / ${n}頭)</span></dd>` : "") +
     (fastHorses.length && isFinite(fastest) ? `<dt>上がり最速</dt><dd>${fastHorses.map(r => `${esc(r["馬名"])}(${r["着順"]}着)`).join("・")} <b>${fastest.toFixed(1)}</b>` +
       ` ${diffTxt(fastest, num(rv["基準_上がり最速_全体"]))}${judgeChip(rv, "上がり最速", fastest)}${baseList(rv, "上がり最速", fastest, v => v.toFixed(1))}</dd>` : "") +
     `</dl></div>`;
@@ -1976,7 +1981,7 @@ function trainingCard(rid, rows) {
       `本命は変わらず(${who(h1)} ${pct(num(h1?.[TRAIN_BEFORE]))} → ${pct(num(h1?.["平均_勝率"]))})`) + `。順位が動いたのは ${moved}頭。` +
       `<span class="muted">右の2列だけは予想の勝率に反映済みの補正(補正前 → 今の予想)。</span></p>`;
   }
-  const box = hasAdj ? `<label class="muted" style="font-size:13px" title="✓のとき、出走馬の表などの勝率・順位・2着内・3着内・妥当オッズ・1〜5着を、調教の補正をかける前の値で出す。推奨買い目・組み合わせ・自信・混戦は補正込みのまま。得意モデル・モデルを選んだ表示は、もともと補正を含まないので使えません。馬場傾向の分を外しているときも使えません(馬場抜きは調教の補正も入っていないため)。どちらか片方だけ選べます">` +
+  const box = hasAdj || state.noTrain ? `<label class="muted" style="font-size:13px" title="✓のとき、出走馬の表などの勝率・順位・2着内・3着内・妥当オッズ・1〜5着を、調教の補正をかける前の値で出す。推奨買い目・組み合わせ・自信・混戦は補正込みのまま。得意モデル・モデルを選んだ表示は、もともと補正を含まないので使えません。馬場傾向の分を外しているときも使えません(馬場抜きは調教の補正も入っていないため)。どちらか片方だけ選べます">` +
     `<input type="checkbox" class="noTrain" ${state.noTrain ? "checked" : ""} ${state.favActive || state.noBias || !canNoTrain(csv) ? "disabled" : ""}> 調教の仕上がり分を予想から外す</label>` : "";
   const cell = (v, d, sign) => num(v) == null ? "—" : (sign && num(v) > 0 ? "+" : "") + num(v).toFixed(d);
   const body = list.map(([r, x = {}]) => `<tr><td>${num(r.umaban)}</td><td style="text-align:left">${esc(r.horse_name || r["馬名"] || "")}</td><td>${esc(x["調教区分"])}</td>` +
@@ -2062,8 +2067,9 @@ function renderRace(rid) {
     const labels = ["上位5%", "上位5〜10%", "上位10〜15%", "上位15〜20%", "上位20〜30%", "上位30〜40%", "上位40〜50%", "上位50〜60%", "上位60〜70%", "上位70〜80%", "上位80〜90%", "上位90〜100%"];
     const lab = top == null ? null : labels[edges.findIndex(e => top < e)] ?? labels[labels.length - 1];
     const br = lab && (state.band || []).find(x => x["モデル"] === "総合" && x["自信の区分"] === lab);
-    if (br) modelCard += `<tr style="font-weight:600"><td style="font-size:12px">${pickBox(rid, "", !state.favActive)}総合(6モデルの平均)</td><td><span class="chip ${bandTone(lab)}" title="上位 ${fix(top)}%${c.exact ? "" : "(各モデルの平均で代用)"}">${esc(bandShort(lab))}</span></td>` +
-      bets.map(b => { const v = num(br[`${b}_回収率`]); return `<td class="n"><span class="${v >= 100 ? "hi" : ""}">${v == null ? "" : fix(v) + "%"}</span></td>`; }).join("") + `</tr>`;
+    // 回収率の表が無くても総合の行は出す(モデルの✓を戻す「総合」が押せるように。Codex Rv)
+    modelCard += `<tr style="font-weight:600"><td style="font-size:12px">${pickBox(rid, "", !state.favActive)}総合(6モデルの平均)</td><td>${lab ? `<span class="chip ${bandTone(lab)}" title="上位 ${fix(top)}%${c.exact ? "" : "(各モデルの平均で代用)"}">${esc(bandShort(lab))}</span>` : "—"}</td>` +
+      bets.map(b => { const v = num(br?.[`${b}_回収率`]); return `<td class="n"><span class="${v >= 100 ? "hi" : ""}">${v == null ? "" : fix(v) + "%"}</span></td>`; }).join("") + `</tr>`;
   }
   for (const m of tableMs) {
     const roi = roiOf(m);
@@ -2152,7 +2158,7 @@ function renderRace(rid) {
     horseHead(rid) + `<th class="hide-sm">意見</th></tr>`;
   const ninki = ninkiOf(rid, rows), nUma = Math.max(...rows.map(r => +r.umaban));
   for (const r of sortHorses(rid, rows)) {
-    const key = rid + "_" + r.umaban;
+    const key = esc(rid + "_" + r.umaban);   // 属性に入れるので esc(Codex Rv)
     const odds = getOdds(rid, r.umaban, r);
     const spread = num(r["順位の幅"]);
     const split = spread != null && spread >= 4;
@@ -2536,7 +2542,7 @@ function marksOf(rid) {
 }
 // 12/20 ユーザーの指示: レース回顧の2つの表(各馬のペース・馬ごとの予想と結果)の馬番の左に、出走馬の表などで付けた印を出す
 function rvMarkTd(rid, uma) {
-  const m = uma != null && uma !== "" ? markOf(rid, uma) : "";
+  const m = uma != null && uma !== "" ? markOf(rid, String(+uma)) : "";   // 結果の馬番が 01 の形でも、出走馬の印(1)を引く
   return `<td class="n mark-col rvmark" data-rid="${esc(rid)}" data-u="${esc(String(+uma))}" data-m="${m}" data-sort="${m ? MARKS.indexOf(m) : 99}">${m || "-"}</td>`;
 }
 function refreshRvMarks(rid) {   // 印を変えたら、開いている回顧の表もその場で直す
@@ -3300,7 +3306,7 @@ function evMove(odds, r, col) {
 }
 // 2着内・3着内(モデルの平均)の変化
 function preTops(r, ms) {
-  if (!changeView()) return "";
+  if (!changeView() || state.noBias) return "";   // 馬場傾向を外した表示には、枠順確定の時点の馬場抜きが無いので出さない(Codex Rv)
   const mean = cols => { const v = cols.map(c => num(r[c])).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const one = name => {
     const a = mean(ms.map(m => `${PRE}${m}_${name}`)), b = mean(ms.map(m => `${m}_${name}`));
@@ -4487,7 +4493,7 @@ function dayTrendCard(date, rids, jyos, jyoName) {
   const cols = jyos.map(j => {
     const all = rids.filter(rid => rid.slice(8, 10) === j);
     const done = all.filter(rid => state.results.get(rid)?.some(r => num(r["着順"]) === 1) && state.races.get(rid)?.length);
-    const x = { j, all: all.length, done: done.length, surf: {}, q: [], hWin: 0, hTop3: 0, hExpWin: 0, hExpTop3: 0, nWin: 0, nTop3: 0, nN: 0,
+    const x = { j, all: all.length, done: done.length, surf: {}, q: [], hN: 0, hWin: 0, hTop3: 0, hExpWin: 0, hExpTop3: 0, nWin: 0, nTop3: 0, nN: 0,
       wRank: [], wIn3: 0, t3In3: 0, t3N: 0, pos: [], up: [], pace: [], time: [], shape: [0, 0, 0], lane: [] };
     for (const rid of done) {
       const rows = state.races.get(rid), res = state.results.get(rid), rv = state.review.get(rid);
@@ -4500,10 +4506,12 @@ function dayTrendCard(date, rids, jyos, jyoName) {
       if (q) x.q.push(q.score);
       // 本命(予想1位)の結果と、予想で付けていた見込み
       const h = rows.find(r => num(r["平均_順位"]) === 1);
-      if (h) {
-        const k = juni.get(String(+h.umaban));
-        if (k === 1) x.hWin++; if (k != null && k >= 1 && k <= 3) x.hTop3++;
-        x.hExpWin += num(h["平均_勝率"]) || 0; x.hExpTop3 += num(h["平均_3着内"]) || 0;
+      // 比べられるのは、本命が走って(取消でない)勝率・3着内の見込みがあるレースだけ(Codex Rv)
+      const hk = h ? juni.get(String(+h.umaban)) : null, hw = num(h?.["平均_勝率"]), h3 = num(h?.["平均_3着内"]);
+      if (h && hk != null && hk >= 1 && hw != null && h3 != null) {
+        x.hN++;
+        if (hk === 1) x.hWin++; if (hk <= 3) x.hTop3++;
+        x.hExpWin += hw; x.hExpTop3 += h3;
       }
       // 比べる用: 1番人気の結果
       const f = res.find(r => num(r["人気"]) === 1);
@@ -4512,12 +4520,13 @@ function dayTrendCard(date, rids, jyos, jyoName) {
       const top3 = res.filter(r => { const k = num(r["着順"]); return k != null && k >= 1 && k <= 3; });
       for (const r of top3) {
         const pr = pred.get(String(+r["馬番"])), rank = num(pr?.["平均_順位"]);
-        if (rank == null) continue;
-        if (num(r["着順"]) === 1) { x.wRank.push(rank); if (rank <= 3) x.wIn3++; }
-        x.t3N++; if (rank <= 3) x.t3In3++;
-        const pp = num(pr["4角の番手"]), ap = lastPos(r);
+        if (rank != null) {   // 予想順位が無い馬も、4角・上がり・馬番は数える(Codex Rv)
+          if (num(r["着順"]) === 1) { x.wRank.push(rank); if (rank <= 3) x.wIn3++; }
+          x.t3N++; if (rank <= 3) x.t3In3++;
+        }
+        const pp = num(pr?.["4角の番手"]), ap = lastPos(r);
         if (pp != null && ap != null) x.pos.push(ap - pp);
-        const pu = num(pr["上がり3Fの予想"]), au = num(r["上がり3F"]);
+        const pu = num(pr?.["上がり3Fの予想"]), au = num(r["上がり3F"]);
         if (pu != null && au != null) x.up.push(au - pu);
         x.lane.push(num(r["馬番"]) / n);
       }
@@ -4535,8 +4544,8 @@ function dayTrendCard(date, rids, jyos, jyoName) {
     const qa = mean(x.q);
     if (x.done) {
       if (qa != null) notes.push(qa >= 60 ? "予想はよく当たっている" : qa <= 40 ? "予想は外れ気味" : "");
-      if (x.done >= 3 && x.hTop3 - x.hExpTop3 <= -1) notes.push("本命が見込みより走っていない");
-      if (x.done >= 3 && x.hTop3 - x.hExpTop3 >= 1) notes.push("本命が見込み以上に走っている");
+      if (x.hN >= 3 && x.hTop3 - x.hExpTop3 <= -1) notes.push("本命が見込みより走っていない");
+      if (x.hN >= 3 && x.hTop3 - x.hExpTop3 >= 1) notes.push("本命が見込み以上に走っている");
       if (x.wRank.length >= 3 && mean(x.wRank) >= 6) notes.push("下位評価の馬の勝ちが多い");
       const pm = mean(x.pos); if (x.pos.length >= 6 && pm <= -1.5) notes.push("予想より前で運んだ馬が好走"); if (x.pos.length >= 6 && pm >= 1.5) notes.push("予想より後ろからの馬が好走");
       const um = mean(x.up); if (x.up.length >= 6 && um <= -0.5) notes.push("上がりが予想より速い"); if (x.up.length >= 6 && um >= 0.5) notes.push("上がりが予想よりかかっている");
@@ -4556,8 +4565,8 @@ function dayTrendCard(date, rids, jyos, jyoName) {
   h += `<div class="scroll"><table><tr><th></th>${cols.map(c => `<th class="n">${esc(jyoName(c.j))}<br><small class="muted">${Object.entries(c.surf).map(([s, k]) => `${esc(s.replace("ダート", "ダ"))}${k}`).join("・")}</small></th>`).join("")}</tr>` +
     row("終わったレース", "結果が出たレース数 / その日のレース数", c => `${c.done}/${c.all}`) +
     row("予想の質(平均)", "レース回顧の予想の質(0〜100。50 がふつう)の平均。かっこは 60 以上・40 以下のレース数", c => { const m = mean(c.q); return m == null ? "-" : `<b>${Math.round(m)}</b> <small class="muted">(良${c.q.filter(v => v >= 60).length}・外${c.q.filter(v => v <= 40).length})</small>`; }) +
-    row("本命の勝ち", "予想1位の馬が勝った数。かっこは予想で付けていた勝率の合計(見込みの勝ち数)", c => `${c.hWin}<small class="muted">(見込み ${c.hExpWin.toFixed(1)})</small>`) +
-    row("本命の3着内", "予想1位の馬が3着以内に来た数。かっこは予想の3着内の確率の合計", c => `${c.hTop3}<small class="muted">(見込み ${c.hExpTop3.toFixed(1)})</small>`) +
+    row("本命の勝ち", "予想1位の馬が勝った数。かっこは予想で付けていた勝率の合計(見込みの勝ち数)", c => c.hN ? `${c.hWin}<small class="muted">(見込み ${c.hExpWin.toFixed(1)}${c.hN < c.done ? `・${c.hN}R` : ""})</small>` : "—") +
+    row("本命の3着内", "予想1位の馬が3着以内に来た数。かっこは予想の3着内の確率の合計", c => c.hN ? `${c.hTop3}<small class="muted">(見込み ${c.hExpTop3.toFixed(1)}${c.hN < c.done ? `・${c.hN}R` : ""})</small>` : "—") +
     row("1番人気の勝ち・3着内", "比べる用。1番人気の馬の結果", c => c.nN ? `${c.nWin}・${c.nTop3}` : "-") +
     row("勝ち馬の予想順位", "勝ち馬に付けていた予想順位の平均。かっこは予想3位以内から勝った数", c => c.wRank.length ? `${mean(c.wRank).toFixed(1)}位<small class="muted">(3位内 ${ratio(c.wIn3, c.wRank.length)})</small>` : "-") +
     row("3着内の馬を予想3位内に", "1〜3着の馬のうち、予想3位以内に入れていた頭数", c => ratio(c.t3In3, c.t3N)) +

@@ -14,7 +14,8 @@ const fnSrc = name => {
 const lineSrc = head => { const i = js.indexOf(head); if (i < 0) throw new Error(head + ' が見つかりません'); return js.slice(i, js.indexOf('\n', i)) + '\n'; };
 const code = [lineSrc('const num = '), 'const PRE = "枠順時_";\n', lineSrc('const TRAIN_BEFORE = '), lineSrc('const rankOf = '),
   lineSrc('const HORSE_MARKS = '), lineSrc('const HORSE_MARK_TIPS = '),
-  ...['activeRows', 'placeCount', 'raceFactors', 'finishDist', 'canAltWin', 'canNoTrain', 'altWinRows', 'noTrainRows', 'horseMarks', 'domSortKey'].map(fnSrc)].join('\n');
+  ...['activeRows', 'placeCount', 'raceFactors', 'finishDist', 'canAltWin', 'canNoTrain', 'altWinRows', 'noTrainRows', 'horseMarks', 'domSortKey'].map(fnSrc),
+  js.includes('function placeCountStrict(') ? fnSrc('placeCountStrict') : ''].join('\n');   // ローカルは出し直しに厳しい判定を別に持つ(12/20)
 const ctx = vm.createContext({});
 vm.runInContext(code + '\nglobalThis.T = {num, rankOf, activeRows, canNoTrain, noTrainRows, altWinRows, horseMarks, domSortKey};', ctx);
 const { T } = ctx;
@@ -50,8 +51,8 @@ assert.deepStrictEqual(o3.filter(o => o['平均_順位'] != null).map(o => o['�
 const old = base.map(r => { const x = { ...r }; delete x['調教補正前_勝率']; return x; });
 assert.strictEqual(T.canNoTrain(old), false); assert.strictEqual(T.noTrainRows(old), old);
 const partial = base.map((r, i) => i === 0 ? { ...r, '複勝着払キー': '' } : r);
-// ローカルの placeCount は頭数で決める作りなので、一部だけ空でも出し直せる(公開用だけ確かめる)
-if (!src.endsWith('.html')) assert.strictEqual(T.canNoTrain(partial), false);
+// 複勝の払いの頭数が馬によって違う(一部だけ空)ときは出し直さない(ローカルも 12/20 から placeCountStrict で同じ)
+assert.strictEqual(T.canNoTrain(partial), false);
 
 // 5) 馬記号の印: 馬記号コード 05・11・21 と、列が無い古い CSV の所属コード 3・4 の読み替え
 const marks = r => (T.horseMarks(r).match(/>(.)</g) || []).map(x => x[1]).join('');

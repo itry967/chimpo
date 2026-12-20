@@ -3313,13 +3313,21 @@ function withScore(c) {
   c.score = c.top != null ? Math.min(100, Math.max(1, Math.round(100 - c.top))) : c.lv * 10;
   return c;
 }
+// 12/20 ユーザーの指示: レース概要の自信・混戦も、馬体重の版で枠順確定の時点から変わったら個別馬と同じ緑・赤で差を出す。
+// 出す・出さないは「馬体重確定前からの変化」の✓(changeView)。100段階の値どうしの差。混戦は上がる(混戦寄り)を赤にする
+function scoreOf(top) { return top == null ? null : Math.min(100, Math.max(1, Math.round(100 - top))); }
+function scoreMove(r0, topCol, lowerBetter) {
+  if (!changeView()) return "";
+  const a = scoreOf(num(r0[PRE + topCol])), b = scoreOf(num(r0[topCol]));
+  return a == null || b == null || a === b ? "" : valueMove(b, a, 0, lowerBetter).replace('class="chg', `title="枠順確定の時点 ${a}" class="chg`);
+}
 function meter(lv, cls) {
   return `<div class="meter ${cls}">${Array.from({ length: 10 }, (_, i) => `<i class="${i < lv ? "on" : ""}"></i>`).join("")}</div>`;
 }
 function confMeter(rows) {
   const c = confLevel(rows), r0 = rows[0];
   if (!c) return "";
-  return `<div class="mt"><div class="mh"><span class="ml">自信</span><b class="mv">${c.score}</b><span class="dim">/100</span>` +
+  return `<div class="mt"><div class="mh"><span class="ml">自信</span><b class="mv">${c.score}</b><span class="dim">/100</span>${c.exact ? scoreMove(r0, "自信の上位%(平均)", false) : ""}` +
     `<span class="chip ${c.lv >= 7 ? "up" : c.lv <= 3 ? "gray" : ""}">${CONF_WORDS[c.lv]}</span></div>${meter(c.lv, "conf")}` +
     `<div class="note" style="margin:4px 0 0">予想1位の勝率 ${pct(num(r0["平均_自信"]))}。検証期間(2019〜2023年)のレースの中で上位 ${fix(c.top, 0)}%` +
     (c.exact ? "" : "(各モデルの平均で代用)") + `</div></div>`;
@@ -3330,7 +3338,7 @@ function mixMeter(rows) {
   if (!lv && n == null) return "";
   // 11/28 ユーザーの指示: 自信と同じく100段階で出す(混戦の上位% から。100 に近いほど混戦)
   const mtop = num(r0["混戦の上位%"]), score = mtop != null ? Math.min(100, Math.max(1, Math.round(100 - mtop))) : lv * 10;
-  const head = lv ? `<b class="mv">${score}</b><span class="dim">/100</span><span class="chip ${lv >= 7 ? "warn" : "gray"}">${MIX_WORDS[lv]}</span>` : "";
+  const head = lv ? `<b class="mv">${score}</b><span class="dim">/100</span>${mtop != null ? scoreMove(r0, "混戦の上位%", true) : ""}<span class="chip ${lv >= 7 ? "warn" : "gray"}">${MIX_WORDS[lv]}</span>` : "";
   return `<div class="mt"><div class="mh"><span class="ml">混戦</span>${head}</div>${lv ? meter(lv, "mix") : ""}` +
     `<div class="note" style="margin:4px 0 0">有力頭数 ${fix(n, 1)}頭(勝率が均等なら頭数と同じ、1強なら 1 に近い)・1位と2位の勝率差 ${pct(gap)}` +
     (lv ? `。混戦の度合いは上位 ${fix(num(r0["混戦の上位%"]), 0)}%` : "") + `</div></div>`;

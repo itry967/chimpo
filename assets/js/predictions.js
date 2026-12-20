@@ -1911,19 +1911,40 @@ function trainingCard(rid, rows) {
     `<div class="scroll"><table><thead><tr><th>馬番</th><th>馬名</th><th>区分</th>${tip("仕上がり点", "レース前14日で一番速い追い切り(坂路・ウッドそれぞれ)を、その調教日の全馬の時計と比べて平均し、同じ開催日の同じ区分(新馬どうし・2戦目以降どうし)の中で順位にした点。100が一番速く、50が真ん中。ほかの馬との比較で、この馬のふだんとは比べていません")}${tip("ふだんとの差", "今回の追い切りの速さ − この馬の1年以内の過去のレース前の追い切りの速さの平均。プラスはいつもより速い、マイナスは遅い(単位は、その日の時計のばらつきを1とした値)。比べる過去のレースが無ければ —")}<th>坂路4F</th><th>ウッド5F</th>${tip("14日の本数", "開催日の前14日間(当日は含まない)に記録された坂路とウッドの調教の本数の合計。軽い調教も1本に数え、1日に2本なら2本")}<th>最後の調教から(日)</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
 
+// モデルの選択(12/20): state.modelPick は race_id → 選んだモデルの配列(全部なら総合)。無ければ選んでいない(得意モデルのみの✓に従う)
+function modelPickOf(rid, allMs) {
+  const v = state.modelPick?.get(rid);
+  const xs = v ? allMs.filter(m => v.includes(m)) : null;
+  return xs && xs.length ? xs : null;
+}
+// 選べるのは自信の上位% を持つ予想のモデルだけ(調教補正前・当日前は比べる用の列なので選ばせない)
+const pickable = (r0, m) => num(r0[`${m}_自信の上位%`]) != null;
+function pickBox(rid, m, on) {
+  return `<input type="checkbox" class="model-pick" data-rid="${esc(rid)}" data-m="${esc(m)}" ${on ? "checked" : ""} ` +
+    `title="${m ? "このモデルを予想の平均に入れる(複数選べる。総合とは一緒に選べない)" : "6モデルの平均(総合)で出す"}" style="margin:0 6px 0 0;vertical-align:middle">`;
+}
 function renderRace(rid) {
   const base = [...state.races.get(rid)];
   const fav = favModels(base);
   const favoriteReady = canFavorite(base, fav);
-  state.favActive = favoriteReady && favView();
-  const rows = (state.favActive ? favRows(base, fav) : base).sort((a, b) =>
+  // 12/20 ユーザーの指示: 「モデルごとの自信」の表でモデルを選ぶと、そのレースの予想を選んだモデルだけの平均で出す。
+  // 選び方は「総合」か「個別のモデル(複数可)」のどちらか(両方は選べない)。選んだものはレースごとに、このタブのあいだ覚えておく
+  const tableMs = models(base), allMs = tableMs.filter(m => pickable(base[0], m));
+  const pick0 = modelPickOf(rid, allMs);
+  const pick = pick0 && (pick0.length === allMs.length || canFavorite(base, pick0)) ? pick0 : null;
+  const pickOn = !!pick && pick.length < allMs.length;
+  state.favActive = pickOn || (!pick && favoriteReady && favView());
+  const useMs = pickOn ? pick : fav;
+  const rows = (state.favActive ? favRows(base, useMs) : base).sort((a, b) =>
     (num(a["オッズで取消"]) === 1 ? 1 : 0) - (num(b["オッズで取消"]) === 1 ? 1 : 0) || (num(a["平均_順位"]) ?? Infinity) - (num(b["平均_順位"]) ?? Infinity));
-  const ms = state.favActive ? fav : models(rows), r0 = rows[0];
+  const ms = state.favActive ? useMs : models(rows), r0 = rows[0];
   // 得意モデルのみの予想を表示するチェック(展開予想と出走馬の欄の両方に出す。どちらで切り替えても同じ)
   const favBox = !fav.length ? "" :
     `<label class="muted fav-box" style="font-size:13px" title="このレースの条件が得意なモデル: ${esc(r0["得意な条件"] || fav.join("・"))}">` +
-    `<input type="checkbox" class="favView" ${state.favActive ? "checked" : ""} ${favoriteReady ? "" : "disabled"}> 得意モデルのみの予想を表示</label>`;
-  const favNote = state.favActive ? `<div class="note fav-note">得意モデル(${esc(fav.join("・"))})だけの平均で出しています` +
+    `<input type="checkbox" class="favView" ${state.favActive && !pickOn ? "checked" : ""} ${favoriteReady && !pick ? "" : "disabled"}> 得意モデルのみの予想を表示</label>`;
+  const favNote = pickOn ? `<div class="note fav-note">「モデルごとの自信」の表で選んだモデル(${esc(pick.join("・"))})だけの平均で出しています。` +
+    `推奨買い目・組み合わせ・自信の段階・混戦の段階・確度は6モデルの平均のまま。総合に戻すには表の「総合」を選んでください。</div>` :
+    state.favActive ? `<div class="note fav-note">得意モデル(${esc(fav.join("・"))})だけの平均で出しています` +
     `(${esc(r0["得意な条件"] || "")})。推奨買い目・組み合わせ・自信の段階・混戦の段階・確度は6モデルの平均のまま。</div>` : "";
   const maxWin = Math.max(...rows.map(r => num(r["平均_勝率"]) || 0));
   // 2着内・3着内: 専門モデル(U20)を重ねた 平均_2着内・平均_3着内 があればそれ(得意モデルだけの平均を出しているときはモデルの平均)
@@ -1957,12 +1978,12 @@ function renderRace(rid) {
     const labels = ["上位5%", "上位5〜10%", "上位10〜15%", "上位15〜20%", "上位20〜30%", "上位30〜40%", "上位40〜50%", "上位50〜60%", "上位60〜70%", "上位70〜80%", "上位80〜90%", "上位90〜100%"];
     const lab = top == null ? null : labels[edges.findIndex(e => top < e)] ?? labels[labels.length - 1];
     const br = lab && (state.band || []).find(x => x["モデル"] === "総合" && x["自信の区分"] === lab);
-    if (br) modelCard += `<tr style="font-weight:600"><td style="font-size:12px">総合(6モデルの平均)</td><td><span class="chip ${bandTone(lab)}" title="上位 ${fix(top)}%${c.exact ? "" : "(各モデルの平均で代用)"}">${esc(bandShort(lab))}</span></td>` +
+    if (br) modelCard += `<tr style="font-weight:600"><td style="font-size:12px">${pickBox(rid, "", !state.favActive)}総合(6モデルの平均)</td><td><span class="chip ${bandTone(lab)}" title="上位 ${fix(top)}%${c.exact ? "" : "(各モデルの平均で代用)"}">${esc(bandShort(lab))}</span></td>` +
       bets.map(b => { const v = num(br[`${b}_回収率`]); return `<td class="n"><span class="${v >= 100 ? "hi" : ""}">${v == null ? "" : fix(v) + "%"}</span></td>`; }).join("") + `</tr>`;
   }
-  for (const m of ms) {
+  for (const m of tableMs) {
     const roi = roiOf(m);
-    modelCard += `<tr><td style="font-size:12px">${esc(m)}</td><td><span class="chip ${bandTone(r0[`${m}_自信の区分`])}" ` +
+    modelCard += `<tr><td style="font-size:12px">${pickable(r0, m) ? pickBox(rid, m, state.favActive && ms.includes(m)) : ""}${esc(m)}</td><td><span class="chip ${bandTone(r0[`${m}_自信の区分`])}" ` +
       `title="上位 ${fix(num(r0[`${m}_自信の上位%`]))}%">${esc(bandShort(r0[`${m}_自信の区分`]))}</span></td>` +
       bets.map(b => `<td class="n"><span class="${roi[b] >= 100 ? "hi" : ""}">${roi[b] == null ? "" : roi[b] + "%"}</span></td>`).join("") + `</tr>`;
   }
@@ -2136,6 +2157,18 @@ function renderRace(rid) {
     renderNav();
     renderRace(rid);
   });
+  document.querySelectorAll(".model-pick").forEach(box => box.addEventListener("change", e => {
+    const allMs = models(state.races.get(rid)).filter(x => pickable(state.races.get(rid)[0], x)), m = e.target.dataset.m;
+    const now = [...document.querySelectorAll(".model-pick")].filter(b => b.dataset.m && b.checked).map(b => b.dataset.m);
+    state.modelPick ??= new Map();
+    // 総合を選ぶ・個別を全部外す → 総合(全モデル)。個別を選ぶ → 総合の✓は外れ、✓の付いた個別のモデルだけ
+    const next = !m || !now.length ? allMs : now;
+    if (next.length < allMs.length && !canFavorite(state.races.get(rid), next)) { e.target.checked = !e.target.checked; return; }
+    state.modelPick.set(rid, next);
+    const y = window.scrollY;   // 表の中で選ぶので、描き直しても今の位置のままにする
+    renderRace(rid);
+    window.scrollTo(0, y);
+  }));
   document.querySelectorAll(".favView").forEach(box => box.addEventListener("change", e => {
     try { localStorage.setItem("keiba-viewer:fav", e.target.checked ? "1" : "0"); } catch (err) { state.fav = e.target.checked; }
     renderRace(rid);

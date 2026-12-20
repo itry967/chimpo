@@ -4466,6 +4466,99 @@ function updateRaceStatus() {
   status.classList.add("race-context");
 }
 
+// 12/20 ユーザーの指示: 日別ページの「本日の予想と結果の傾向」。その日もう終わったレースの予想と結果の差を、場ごとにまとめる。
+// 予想 CSV(✓で外す前の今の予想)・結果・回顧の CSV から作る表示だけで、モデルの学習・評価・選択には使わない
+function dayTrendCard(date, rids, jyos, jyoName) {
+  const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const sg = (v, d = 1) => v == null ? "-" : `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(d)}`;
+  const cols = jyos.map(j => {
+    const all = rids.filter(rid => rid.slice(8, 10) === j);
+    const done = all.filter(rid => state.results.get(rid)?.some(r => num(r["着順"]) === 1) && state.races.get(rid)?.length);
+    const x = { j, all: all.length, done: done.length, surf: {}, q: [], hWin: 0, hTop3: 0, hExpWin: 0, hExpTop3: 0, nWin: 0, nTop3: 0, nN: 0,
+      wRank: [], wIn3: 0, t3In3: 0, t3N: 0, pos: [], up: [], pace: [], time: [], shape: [0, 0, 0], lane: [] };
+    for (const rid of done) {
+      const rows = state.races.get(rid), res = state.results.get(rid), rv = state.review.get(rid);
+      const s = state.info.get(rid)?.["芝ダ"] || rows[0]?.["芝ダ"] || "";
+      if (s) x.surf[s] = (x.surf[s] || 0) + 1;
+      const pred = new Map(rows.map(r => [String(+r.umaban), r]));
+      const juni = new Map(res.map(r => [String(+r["馬番"]), num(r["着順"])]));
+      const n = res.length;
+      const q = rv ? predictionQuality(rows, res, rv) : null;
+      if (q) x.q.push(q.score);
+      // 本命(予想1位)の結果と、予想で付けていた見込み
+      const h = rows.find(r => num(r["平均_順位"]) === 1);
+      if (h) {
+        const k = juni.get(String(+h.umaban));
+        if (k === 1) x.hWin++; if (k != null && k >= 1 && k <= 3) x.hTop3++;
+        x.hExpWin += num(h["平均_勝率"]) || 0; x.hExpTop3 += num(h["平均_3着内"]) || 0;
+      }
+      // 比べる用: 1番人気の結果
+      const f = res.find(r => num(r["人気"]) === 1);
+      if (f) { x.nN++; const k = num(f["着順"]); if (k === 1) x.nWin++; if (k != null && k >= 1 && k <= 3) x.nTop3++; }
+      // 勝ち馬と3着内の馬に付けていた予想順位
+      const top3 = res.filter(r => { const k = num(r["着順"]); return k != null && k >= 1 && k <= 3; });
+      for (const r of top3) {
+        const pr = pred.get(String(+r["馬番"])), rank = num(pr?.["平均_順位"]);
+        if (rank == null) continue;
+        if (num(r["着順"]) === 1) { x.wRank.push(rank); if (rank <= 3) x.wIn3++; }
+        x.t3N++; if (rank <= 3) x.t3In3++;
+        const pp = num(pr["4角の番手"]), ap = lastPos(r);
+        if (pp != null && ap != null) x.pos.push(ap - pp);
+        const pu = num(pr["上がり3Fの予想"]), au = num(r["上がり3F"]);
+        if (pu != null && au != null) x.up.push(au - pu);
+        x.lane.push(num(r["馬番"]) / n);
+      }
+      // 決着の形(回顧と同じ: 1〜3着のうち4角で前だった頭数)
+      const cs = top3.map(lastPos).filter(v => v != null);
+      if (cs.length >= 3) { const fr = cs.filter(v => v <= Math.max(3, Math.round(n * 0.25))).length; x.shape[fr >= 2 ? 0 : fr === 1 ? 1 : 2]++; }
+      // ペース(前半1000m)と勝ちタイムのずれ(実際 − 予想)
+      const t1 = num(rv?.["前半1000m"]), t1p = num(rows[0]["前半1000mの予想"]);
+      if (t1 != null && t1p != null) x.pace.push(t1 - t1p);
+      const w = num(rv?.["勝ちタイム"]), wp = num(state.info.get(rid)?.["勝ちタイムの予想"]);
+      if (w != null && wp != null) x.time.push(w - wp);
+    }
+    // 気づいたこと(はっきりした差だけ。レース数が少ないうちは目安)
+    const notes = [];
+    const qa = mean(x.q);
+    if (x.done) {
+      if (qa != null) notes.push(qa >= 60 ? "予想はよく当たっている" : qa <= 40 ? "予想は外れ気味" : "");
+      if (x.done >= 3 && x.hTop3 - x.hExpTop3 <= -1) notes.push("本命が見込みより走っていない");
+      if (x.done >= 3 && x.hTop3 - x.hExpTop3 >= 1) notes.push("本命が見込み以上に走っている");
+      if (x.wRank.length >= 3 && mean(x.wRank) >= 6) notes.push("下位評価の馬の勝ちが多い");
+      const pm = mean(x.pos); if (x.pos.length >= 6 && pm <= -1.5) notes.push("予想より前で運んだ馬が好走"); if (x.pos.length >= 6 && pm >= 1.5) notes.push("予想より後ろからの馬が好走");
+      const um = mean(x.up); if (x.up.length >= 6 && um <= -0.5) notes.push("上がりが予想より速い"); if (x.up.length >= 6 && um >= 0.5) notes.push("上がりが予想よりかかっている");
+      const pa = mean(x.pace); if (x.pace.length >= 3 && pa <= -0.5) notes.push("ペースが予想より速め"); if (x.pace.length >= 3 && pa >= 0.5) notes.push("ペースが予想より遅め");
+      const sh = x.shape[0] + x.shape[1] + x.shape[2]; if (sh >= 3 && x.shape[0] / sh >= 0.6) notes.push("前残りが多い"); if (sh >= 3 && x.shape[2] / sh >= 0.6) notes.push("差し・追込の決着が多い");
+      const ln = mean(x.lane); if (x.lane.length >= 6 && ln < 0.42) notes.push("内の馬番が上位に多い"); if (x.lane.length >= 6 && ln > 0.6) notes.push("外の馬番が上位に多い");
+    }
+    x.notes = notes.filter(Boolean);
+    return x;
+  });
+  const any = cols.some(c => c.done);
+  let h = `<div class="card day-fold" data-shut="0" data-sec="trend"><h3>本日の予想と結果の傾向${any ? updTag(["結果", "回顧"], rids.filter(rid => state.results.has(rid))) : ""}</h3>`;
+  if (!any) return h + `<div class="muted">まだ終わったレースがありません。レースの結果が出ると、場ごとに予想と結果の差をまとめます。</div></div>`;
+  const cell = f => cols.map(c => `<td class="n">${c.done ? f(c) : "-"}</td>`).join("");
+  const ratio = (a, b) => b ? `${a}/${b}` : "-";
+  const row = (label, tip, f) => `<tr><th style="text-align:left;font-weight:500" title="${esc(tip)}">${label}</th>${cell(f)}</tr>`;
+  h += `<div class="scroll"><table><tr><th></th>${cols.map(c => `<th class="n">${esc(jyoName(c.j))}<br><small class="muted">${Object.entries(c.surf).map(([s, k]) => `${esc(s.replace("ダート", "ダ"))}${k}`).join("・")}</small></th>`).join("")}</tr>` +
+    row("終わったレース", "結果が出たレース数 / その日のレース数", c => `${c.done}/${c.all}`) +
+    row("予想の質(平均)", "レース回顧の予想の質(0〜100。50 がふつう)の平均。かっこは 60 以上・40 以下のレース数", c => { const m = mean(c.q); return m == null ? "-" : `<b>${Math.round(m)}</b> <small class="muted">(良${c.q.filter(v => v >= 60).length}・外${c.q.filter(v => v <= 40).length})</small>`; }) +
+    row("本命の勝ち", "予想1位の馬が勝った数。かっこは予想で付けていた勝率の合計(見込みの勝ち数)", c => `${c.hWin}<small class="muted">(見込み ${c.hExpWin.toFixed(1)})</small>`) +
+    row("本命の3着内", "予想1位の馬が3着以内に来た数。かっこは予想の3着内の確率の合計", c => `${c.hTop3}<small class="muted">(見込み ${c.hExpTop3.toFixed(1)})</small>`) +
+    row("1番人気の勝ち・3着内", "比べる用。1番人気の馬の結果", c => c.nN ? `${c.nWin}・${c.nTop3}` : "-") +
+    row("勝ち馬の予想順位", "勝ち馬に付けていた予想順位の平均。かっこは予想3位以内から勝った数", c => c.wRank.length ? `${mean(c.wRank).toFixed(1)}位<small class="muted">(3位内 ${ratio(c.wIn3, c.wRank.length)})</small>` : "-") +
+    row("3着内の馬を予想3位内に", "1〜3着の馬のうち、予想3位以内に入れていた頭数", c => ratio(c.t3In3, c.t3N)) +
+    row("3着内の馬の4角", "1〜3着の馬の4角の番手の、実際 − 予想の平均。マイナスは予想より前で運んだ", c => c.pos.length ? sg(mean(c.pos)) + "番手" : "-") +
+    row("3着内の馬の上がり", "1〜3着の馬の上がり3Fの、実際 − 予想の平均(秒)。マイナスは予想より速い", c => c.up.length ? sg(mean(c.up)) + "秒" : "-") +
+    row("ペースのずれ", "前半1000m の実際 − 予想の平均(秒)。マイナスは予想より速い。前半1000m が出せる距離のレースだけ", c => c.pace.length ? `${sg(mean(c.pace))}秒<small class="muted">(${c.pace.length}R)</small>` : "-") +
+    row("勝ちタイムのずれ", "勝ちタイムの実際 − 予想の平均(秒)。マイナスは予想より速い", c => c.time.length ? `${sg(mean(c.time))}秒<small class="muted">(${c.time.length}R)</small>` : "-") +
+    row("決着の形", "1〜3着のうち4角で前にいた頭数から(回顧と同じ)。前残り・混在・差し追込のレース数", c => `${c.shape[0]}・${c.shape[1]}・${c.shape[2]}`) +
+    row("3着内の馬番", "1〜3着の馬番 ÷ 頭数の平均(0 に近いほど内、1 に近いほど外。0.5 前後がふつう)", c => c.lane.length ? mean(c.lane).toFixed(2) : "-") +
+    `<tr><th style="text-align:left;font-weight:500">気づいたこと</th>${cols.map(c => `<td style="font-size:12px;min-width:120px">${c.notes.length ? c.notes.map(esc).join("<br>") : '<span class="muted">目立った差なし</span>'}</td>`).join("")}</tr>` +
+    `</table></div><div class="note">その日に結果が出たレースだけで、予想(✓で外す前の今の予想 CSV)と結果の差を場ごとにまとめたもの。` +
+    `「気づいたこと」ははっきりした差だけを出す目安で、レース数が少ないうちはぶれやすい。表示だけで、モデルの学習・評価・選択には使わない。</div></div>`;
+  return h;
+}
 function renderDayPage(date) {
   // 日別ページ: 馬場傾向の予想(場のタブ・芝ダ別)/ 見送り推奨(仮。場のタブ)/ 購入した馬券(集計付き)。
   // 読み込んだ CSV(state)から作るので、days/ の HTML(iframe)ではなく、メインの領域に直接出す
@@ -4669,13 +4762,17 @@ function renderDayPage(date) {
   h += `<div class="note">金額は馬券ごとに変えられる(100円単位に丸める。0円は「買わない」で表には残り、集計には入れない)。購入した馬券はこのブラウザに覚えておく(日付ごと)。実際の購入とはつながっていない(送ったものを買ったものとして数える)。` +
     `期待値 = オッズ × 確率(確率は補正つきの Harville の式、オッズは オッズ フォルダの CSV。複勝・ワイドは下限のオッズ)。回収率は結果(払戻の CSV)が出たレースの分だけで出す。</div></div>`;
 
+  h += dayTrendCard(date, rids, jyos, jyoName);   // 置き場所は下で馬場傾向の予想のすぐ下に動かす
+
   // 5. もし推奨馬券を一日の予算X円で買ったら(2026-11-17 ユーザーの指示)
   h += renderDaySim(date, raceLink);
 
   const main = document.getElementById("main");
   main.innerHTML = h;
   // 並び(2026-11-22 ユーザーの指示): 馬場傾向の予想のすぐ下に購入した馬券。馬場傾向は最初たたむ(data-shut)、購入した馬券は最初開く
-  { const bb = main.querySelector('[data-sec="baba"]'), bo = main.querySelector('[data-sec="bought"]'); if (bb && bo) bb.after(bo); }
+  // 12/20: 馬場傾向の予想のすぐ下に「本日の予想と結果の傾向」、その下に購入した馬券
+  { const bb = main.querySelector('[data-sec="baba"]'), tr = main.querySelector('[data-sec="trend"]'), bo = main.querySelector('[data-sec="bought"]');
+    if (bb && tr) bb.after(tr); if (bo && (tr || bb)) (tr || bb).after(bo); }
   setupCardFolds(main, ".card.day-fold");     // 見送り推奨・資金配分案は見出しを押すとたためる(このブラウザに覚えておく)
   document.body.classList.add("day-page-active");
   main.querySelectorAll(".dayTabs button").forEach(b => b.onclick = () => { state[b.parentElement.dataset.k] = b.dataset.j; renderDayPage(date); });

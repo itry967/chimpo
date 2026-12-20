@@ -113,6 +113,11 @@ async function readFile(file, path, modifiedTime) {
     paintDecor();
     return 1;
   }
+  if (cols.includes("race_id") && cols.includes("想定_良") && cols.includes("予報どおりなら")) {   // レースごとの馬場の想定.csv(U106。12/20)
+    state.goingRace = state.goingRace || new Map();
+    for (const r of rows) state.goingRace.set(r.race_id, r);
+    return 1;
+  }
   if (cols.includes("確率_良") && cols.includes("想定") && cols.includes("jyo_cd")) {   // 想定の馬場状態.csv(B。2026-12-20)
     const day = (name.match(/(\d{8})\/[^/]+$/) || [])[1];
     if (!day) return 0;
@@ -4989,10 +4994,10 @@ function goingEstRow(rid, surface) {
   return (state.goingEst?.get(rid.slice(0, 8)) || []).find(r => String(r.jyo_cd).padStart(2, "0") === rid.slice(8, 10) && r["芝ダ"] === s) || null;
 }
 function goingRow(rid, surface, used) {
-  const g = goingEstRow(rid, surface);
+  const g = goingEstRow(rid, surface), gr = state.goingRace?.get(rid);
   const usedVals = [...new Set((used || []).map(v => String(v ?? "").trim()).filter(v => v !== "" ))];
   const anyUsedCol = (used || []).some(v => v !== undefined);
-  if (!g && !anyUsedCol) return "";
+  if (!g && !gr && !anyUsedCol) return "";
   let h = `<div class="pace going-row"><div class="pl">想定の馬場状態</div><div>`;
   if (anyUsedCol) {
     h += `<div>予想に使った馬場: ` + (usedVals.length ? usedVals.map(v => `<span class="chip">${esc(v)}</span>`).join(" ") + ` <span class="muted">(発表された値)</span>`
@@ -5011,8 +5016,24 @@ function goingRow(rid, surface, used) {
         : `気象は前日17時まで。2019〜2023年の確かめで当たり 76%(1段ずれまで 94%)。`) +
       `当日の夜〜朝の雨は入っていない。${lack ? `欠けた材料: ${esc(lack)}。` : ""}</div>`;
   }
+  if (gr) h += goingRaceHTML(gr);
   return h + `</div></div>`;
 }
+// U106(12/20 ユーザーの指示「今の天気の件」): このレースの発走時の想定(その時点までの発表・雨から)と、予報どおりに降った場合
+function goingRaceHTML(gr) {
+  const line = (label, key) => {
+    const v = String(gr[key] || "").trim();
+    if (!v) return "";
+    const p = GOING.map(k => [k, num(gr[`${key}_${k}`])]).filter(([, x]) => x != null && x >= 0.05);
+    return `<div>${label}: <b>${esc(v)}</b> ` + p.map(([k, x]) => `<span class="${k === v ? "" : "muted"}">${esc(k)} ${Math.round(x * 100)}%</span>`).join("・") + `</div>`;
+  };
+  const rain = num(gr["予報の雨(mm)"]), src = String(gr["予報の出どころ"] || "").trim(), ann = String(gr["今の発表"] || "").trim();
+  return `<div style="margin-top:4px">` + line(`このレースの発走時の想定(${esc(String(gr["時点"] || "").slice(11))}時点${ann ? `・今の発表 ${esc(ann)}` : ""})`, "想定") +
+    line(`予報どおりなら(発走までの雨 ${rain == null ? "-" : rain.toFixed(1) + "mm"})`, "予報どおりなら") +
+    `<div class="note" style="margin:0">${GOING_RACE_NOTE}${src ? ` 予報: ${esc(src)}。` : ""}${gr["欠けた材料"] ? ` 欠けた材料: ${esc(gr["欠けた材料"])}。` : ""}</div></div>`;
+}
+const GOING_RACE_NOTE = "その時点までに発走したレースの馬場の発表・当日の雨と気温・含水率から推した、このレースの発走時の馬場状態(表示だけで予想の勝率には使わない)。" +
+  "2019〜2023年の確かめで当たり 87%(その時点の最新の発表のままで 83%)。「予報どおりなら」は発走までの雨を予報の値にした場合(実際の雨を入れた確かめでは 88%。予報の当たり外れは確かめていない)。発走したレースは発走前の最後の想定を残す。";
 function blockTrail(day, jyo, surface) {
   return (state.blockBias?.get(day) || []).filter(r => String(r.jyo_cd).padStart(2, "0") === jyo && r["芝ダ"] === surface)
     .map(r => ({ inner: num(r["内外"]), front: num(r["前後"]), n: +r["開催日目"], date: String(r["日付"]), races: +r["レース数"] }))

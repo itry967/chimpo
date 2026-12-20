@@ -1015,6 +1015,7 @@ function foreignHorseNote(r) {
 }
 // 進路注意の印は、指数で3段階の濃さにする(2026-12-14 ユーザーの指示。80〜86 薄い・87〜93 ふつう・94 以上 濃い。12月の印 177 頭の指数の 1/3・2/3 点がほぼ 86・93)
 function blockCautionLevel(x) { return x == null ? 2 : x >= 94 ? 3 : x >= 87 ? 2 : 1; }
+// 個人POC用。一般公開用ではない。進路注意の表示切替を一般向け機能として公開しないこと。
 // 12/19 ユーザーの指示: 出走馬の欄の✓で進路注意の印を出す・出さないを切り替える。最初は出さない(このブラウザに覚えておく)
 function blockCautionOn() { try { return localStorage.getItem("keiba-viewer:blockCaution") === "1"; } catch (e) { return !!state.blockCautionOn; } }
 function hasBlockCaution(rows) { return rows.some(r => String(r["進路注意"] ?? "").trim() === "注意"); }

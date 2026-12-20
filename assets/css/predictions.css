@@ -328,6 +328,7 @@ th.sortable { cursor: pointer; user-select: none; }
 th.sortable:hover { color: var(--accent); }
 th.sorted { color: var(--accent); }
 th .sortmark { font-size: 9px; margin-left: 2px; }
+table.domsort th { cursor: pointer; }
 tr.hit td, tr.hit td b { color: var(--up); font-weight: 700; }   /* 結果が出たレースで当たった買い目 */
 tr.hit td:first-child { box-shadow: inset 3px 0 0 var(--up); }
 .budgetbox { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; }

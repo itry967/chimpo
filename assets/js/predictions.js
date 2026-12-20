@@ -1275,7 +1275,7 @@ function paceEstHTML(rid, res) {
     `<div class="kpis">` + kpi(lead != null ? lead.toFixed(1) : "-", `先頭の${label}`) + kpi(second != null ? second.toFixed(1) : "-", `2番目に速い馬の${label}`) +
     kpi(med != null ? med.toFixed(1) : "-", `真ん中の馬の${label}`) +
     kpi(lead != null && med != null ? `+${(med - lead).toFixed(1)}秒` : "-", "先頭と真ん中の差") + `</div>` +
-    `<div class="scroll" style="max-height:360px;overflow-y:auto"><table><tr><th class="n">着</th><th class="n">馬番</th><th>馬名</th><th class="n" title="走破タイム − 上がり3F">前半(残り600まで)</th>` +
+    `<div class="scroll" style="max-height:360px;overflow-y:auto"><table class="domsort"><tr><th class="n">着</th><th class="n">馬番</th><th>馬名</th><th class="n" title="走破タイム − 上がり3F">前半(残り600まで)</th>` +
     `<th class="n" title="先頭の前半との差(秒)">先頭との差</th>${has1000 ? `<th class="n">1000m通過(推定)</th>` : ""}<th class="n">600m通過(推定)</th><th class="n">上がり3F</th>` +
     corners.map(k => `<th class="n" title="コーナー通過順位の区切りから出した、先頭からのおおよその馬身">${k}角の差</th>`).join("") + `<th>推定ラップ</th></tr>`;
   for (const r of rows) {
@@ -1362,7 +1362,7 @@ function renderReview(rid, rows) {
   h += `</dl></div></div>`;
   h += paceEstHTML(rid, res);
   // 馬ごとの予想と結果
-  h += `<div class="scroll"><table class="rvt"><tr><th class="n">着</th><th class="n">馬番</th><th>馬名</th><th class="n">予想</th><th class="n" title="予想順位 − 着順。プラスは予想より上">差</th>` +
+  h += `<div class="scroll"><table class="rvt domsort"><tr><th class="n">着</th><th class="n">馬番</th><th>馬名</th><th class="n">予想</th><th class="n" title="予想順位 − 着順。プラスは予想より上">差</th>` +
     `<th class="n">人気・オッズ</th><th class="n">勝率</th><th class="n" title="1〜2着の確率の合計">2着以内</th><th class="n" title="1〜3着の確率の合計">3着以内</th><th class="n" title="1〜5着の確率の合計">5着以内</th>` +
     `<th class="n">4角 予想→実際</th><th class="n">上がり 予想→実際</th><th>脚質 予想→実際</th></tr>`;
   for (const r of res) {
@@ -3049,6 +3049,32 @@ function sortHorses(rid, rows) {
     return c * cur.dir || num(a["平均_順位"]) - num(b["平均_順位"]);
   });
 }
+// 回顧の表(各馬のペース(推測)・馬ごとの予想と結果): 見出しを押すと並べ替え、もう一度で逆順(2026-12-20 ユーザーの指示)。最初は元の並び
+function domSortKey(cell) {
+  const t = (cell?.textContent || "").trim().replace(/,/g, "");
+  if (!t || t === "-") return null;
+  const m = t.match(/^[+\-−]?\d+(\.\d+)?/);
+  return m ? parseFloat(m[0].replace("−", "-")) : t;
+}
+document.addEventListener("click", e => {
+  const th = e.target.closest?.("table.domsort th");
+  if (!th) return;
+  const table = th.closest("table"), head = th.parentElement, idx = [...head.children].indexOf(th);
+  const body = [...table.rows].filter(r => r !== head);
+  body.forEach((r, i) => { if (r.dataset.orig == null) r.dataset.orig = i; });
+  const dir = +table.dataset.sortIdx === idx && table.dataset.sortIdx != null ? -(+table.dataset.sortDir) : 1;
+  table.dataset.sortIdx = idx; table.dataset.sortDir = dir;
+  body.sort((a, b) => {
+    const x = domSortKey(a.cells[idx]), y = domSortKey(b.cells[idx]);
+    if (x == null || y == null) return x == null && y == null ? a.dataset.orig - b.dataset.orig : x == null ? 1 : -1;   // 値の無い行はいつも後ろ
+    const c = typeof x === typeof y ? (typeof x === "number" ? x - y : String(x).localeCompare(y, "ja")) : typeof x === "number" ? -1 : 1;
+    return c * dir || a.dataset.orig - b.dataset.orig;
+  });
+  const parent = body[0]?.parentElement;
+  if (parent) body.forEach(r => parent.appendChild(r));
+  head.querySelectorAll(".sortmark").forEach(s => s.remove());
+  th.insertAdjacentHTML("beforeend", `<span class="sortmark">${dir === 1 ? "▲" : "▼"}</span>`);
+});
 function setupHorseSort(root, rid) {
   root.querySelectorAll("th.sortable").forEach(th => th.onclick = () => {
     const i = +th.dataset.sort, cur = horseSortState(rid);

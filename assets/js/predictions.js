@@ -755,26 +755,38 @@ function canAltWin(rows, pOf) {
 }
 function canNoTrain(rows) { return canAltWin(rows, r => num(r[TRAIN_BEFORE])); }
 const rankOf = p => { const rank = new Array(p.length); p.map((v, i) => i).sort((a, b) => (p[b] ?? -1) - (p[a] ?? -1)).forEach((i, k) => { rank[i] = p[i] == null ? null : k + 1; }); return rank; };
-function altWinRows(rows, pOf, preOf, topOf = () => null) {
+function altWinRows(rows, pOf, preOf) {
   if (!canAltWin(rows, pOf)) return rows;
-  const active = activeRows(rows), factors = raceFactors(rows), place = placeCount(rows);
+  const active = activeRows(rows), factors = raceFactors(rows), place = placeCount(rows), lam = [factors.l2, factors.l3];
   const raw = active.map(pOf), tot = raw.reduce((a, b) => a + b, 0);
-  const p = raw.map(v => v / tot), rank = rankOf(p), fin = finishDist(p, 4000, [factors.l2, factors.l3]);
+  const p = raw.map(v => v / tot), rank = rankOf(p), fin = finishDist(p, 4000, lam);
+  // 12/20 Rv 指摘1: 2着内・3着内・1〜5着・予想着順は、今の勝率でも同じ抽選を回し、その差だけを CSV の値(専門モデルを重ねた値など)に足す。
+  // 出し方の違いが打ち消し合い、外した分だけが動く。CSV に値が無い列は抽選の値をそのまま使う
+  const cr = active.map(r => num(r["平均_勝率"])), cOk = cr.every(v => v != null && v >= 0), cTot = cOk ? cr.reduce((a, b) => a + b, 0) : 0;
+  const cfin = cOk && cTot > 0 ? finishDist(cr.map(v => v / cTot), 4000, lam) : null;
+  const shift = (csvV, altV, curV, lo = 0, hi = 1) => csvV != null && curV != null ? Math.min(hi, Math.max(lo, csvV + altV - curV)) : altV;
   const preRaw = active.map(preOf), preOk = preRaw.every(v => v != null && v >= 0), preTot = preOk ? preRaw.reduce((a, b) => a + b, 0) : 0;
   const pp = preRaw.map(v => preOk && preTot > 0 ? v / preTot : null), prank = rankOf(pp);
   const drop = ["妥当オッズ_単勝", "妥当オッズ_複勝", "平均_2着内", "平均_3着内", "予想着順", "1着の確率", "2着の確率", "3着の確率", "4着の確率", "5着の確率"];
+  const sum = (f, i, k) => f ? f.pos.slice(0, k).reduce((a, x) => a + x[i], 0) : null;
   const mapped = new Map(active.map((r, i) => {
-    const given = topOf(r) || {};
-    const top2 = given.top2 ?? fin.pos[0][i] + fin.pos[1][i], top3 = given.top3 ?? fin.pos[0][i] + fin.pos[1][i] + fin.pos[2][i];
+    const top2 = shift(num(r["平均_2着内"]), sum(fin, i, 2), sum(cfin, i, 2)), top3 = shift(num(r["平均_3着内"]), sum(fin, i, 3), sum(cfin, i, 3));
     const placeProb = place === 2 ? top2 : place === 3 ? top3 : null;
     const o = { ...r, "平均_勝率": p[i], "平均_順位": rank[i], "平均_2着内": top2, "平均_3着内": top3,
-      "妥当オッズ_単勝": p[i] > 0 ? Math.round(10 / p[i]) / 10 : null, "妥当オッズ_複勝": placeProb > 0 ? Math.round(10 / placeProb) / 10 : null, "予想着順": fin.mean[i] };
-    for (let k = 1; k <= 5; k++) o[`${k}着の確率`] = fin.pos[k - 1][i];
+      "妥当オッズ_単勝": p[i] > 0 ? Math.round(10 / p[i]) / 10 : null, "妥当オッズ_複勝": placeProb > 0 ? Math.round(10 / placeProb) / 10 : null,
+      "予想着順": shift(num(r["予想着順"]), fin.mean[i], cfin ? cfin.mean[i] : null, 1, Infinity) };
+    for (let k = 1; k <= 5; k++) o[`${k}着の確率`] = shift(num(r[`${k}着の確率`]), fin.pos[k - 1][i], cfin ? cfin.pos[k - 1][i] : null);
     for (const c of drop) if (PRE + c in o) o[PRE + c] = null;
     o["枠順時_勝率"] = pp[i]; o["枠順時_順位"] = prank[i];
     return [r, o];
   }));
-  return rows.map(r => mapped.get(r) || r);
+  // 指摘4: 取消の馬は favRows と同じく予想の値を空にする(古い順位が出し直した順位とぶつからないように)
+  return rows.map(r => {
+    if (mapped.has(r)) return mapped.get(r);
+    const c = { ...r, "平均_勝率": null, "平均_順位": null, "平均_2着内": null, "平均_3着内": null, "妥当オッズ_単勝": null, "妥当オッズ_複勝": null, "予想着順": null };
+    for (let k = 1; k <= 5; k++) c[`${k}着の確率`] = null;
+    return c;
+  });
 }
 function noTrainRows(rows) { return altWinRows(rows, r => num(r[TRAIN_BEFORE]), r => num(r[PRE + TRAIN_BEFORE])); }
 // 12/20 ユーザーの指示: 馬場傾向の分を予想から外す(馬場抜き_*.csv の勝率・2着内・3着内。既定OFF)。
@@ -783,10 +795,9 @@ function noBiasSaved() { try { return localStorage.getItem("keiba-viewer:noBias"
 const nbOf = (rid, r) => state.nobias?.get(rid)?.get(String(+r.umaban));
 function canNoBias(rid, rows) { return !!state.nobias?.get(rid) && canAltWin(rows, r => num(nbOf(rid, r)?.["馬場抜き_勝率"])); }
 function noBiasRows(rid, rows) {
-  return altWinRows(rows, r => num(nbOf(rid, r)?.["馬場抜き_勝率"]), () => null,
-    r => { const x = nbOf(rid, r); return { top2: num(x?.["馬場抜き_2着内"]), top3: num(x?.["馬場抜き_3着内"]) }; });
-}
-// 勝率 p から、1〜5着の確率と平均の着順(勝率の比で1着から順に決める抽選を n 回。乱数は毎回同じ)
+  // 2着内・3着内も、馬場抜きの勝率から altWinRows と同じ差の足し方で出す(馬場抜き_2着内 は別の式なので混ぜない。12/20 Rv 指摘1)
+  return altWinRows(rows, r => num(nbOf(rid, r)?.["馬場抜き_勝率"]), () => null);
+}// 勝率 p から、1〜5着の確率と平均の着順(勝率の比で1着から順に決める抽選を n 回。乱数は毎回同じ)
 function finishDist(p, n = 4000, lam = [1, 1]) {
   let seed = 12345;
   const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed + 0.5) / 2147483648; };
@@ -1335,7 +1346,7 @@ function paceEstHTML(rid, res) {
     kpi(lead != null && med != null ? `+${(med - lead).toFixed(1)}秒` : "-", "先頭と真ん中の差") + `</div>` +
     `<div class="scroll" style="max-height:360px;overflow-y:auto"><table class="domsort"><tr><th class="n">着</th><th class="n">馬番</th><th>馬名</th><th class="n" title="走破タイム − 上がり3F">前半(残り600まで)</th>` +
     `<th class="n" title="先頭の前半との差(秒)">先頭との差</th>${has1000 ? `<th class="n">1000m通過(推定)</th>` : ""}<th class="n">600m通過(推定)</th><th class="n">上がり3F</th>` +
-    corners.map(k => `<th class="n" title="コーナー通過順位の区切りから出した、先頭からのおおよその馬身">${k}角の差</th>`).join("") + `<th>推定ラップ</th></tr>`;
+    corners.map(k => `<th class="n" title="コーナー通過順位の区切りから出した、先頭からのおおよその馬身">${k}角の差</th>`).join("") + `<th class="nosort">推定ラップ</th></tr>`;
   for (const r of rows) {
     h += `<tr><td class="n">${esc(r["着順"] ?? "")}</td><td class="n">${umaBadge(r["馬番"], nUma)}</td><td style="white-space:nowrap">${esc(name.get(String(+r["馬番"])) || "")}</td>` +
       `<td class="n">${fix(num(r["前半_残り600まで"]))}</td><td class="n">${num(r["先頭との前半の差"]) != null ? "+" + num(r["先頭との前半の差"]).toFixed(1) : "-"}</td>` +
@@ -1430,10 +1441,10 @@ function renderReview(rid, rows) {
     const l3p = num(pr["上がり3Fの予想"]), l3r = num(r["上がり3F"]);
     h += `<tr><td class="n"><b>${k ?? "-"}</b></td><td class="n">${r["馬番"] != null && r["馬番"] !== "" ? umaBadge(r["馬番"], nUma) : ""}</td><td>${esc(r["馬名"])}</td><td class="n">${rank ?? "-"}</td>` +
       `<td class="n"><span class="${cls}">${d == null ? "" : (d > 0 ? "+" : "") + d}</span></td>` +
-      `<td class="n">${esc(r["人気"] || "-")}人気${num(r["単勝オッズ"]) != null ? ` / ${fix(num(r["単勝オッズ"]))}倍` : ""}</td><td class="n">${pct(num(pr["平均_勝率"]))}</td>` +
+      `<td class="n" data-sort="${num(r["単勝オッズ"]) ?? ""}">${esc(r["人気"] || "-")}人気${num(r["単勝オッズ"]) != null ? ` / ${fix(num(r["単勝オッズ"]))}倍` : ""}</td><td class="n">${pct(num(pr["平均_勝率"]))}</td>` +
       `<td class="n">${pct(upTo(pr, 2))}</td><td class="n">${pct(upTo(pr, 3))}</td><td class="n">${pct(upTo(pr, 5))}</td>` +
-      `<td class="n">${num(pr["4角の番手"]) != null ? Math.round(num(pr["4角の番手"])) : "-"}<span class="dim">→</span>${lastPos(r) ?? "-"}</td>` +
-      `<td class="n">${l3p != null ? l3p.toFixed(1) : "-"}<span class="dim">→</span>${l3r != null ? l3r.toFixed(1) : "-"}</td>` +
+      `<td class="n" data-sort="${lastPos(r) ?? ""}">${num(pr["4角の番手"]) != null ? Math.round(num(pr["4角の番手"])) : "-"}<span class="dim">→</span>${lastPos(r) ?? "-"}</td>` +
+      `<td class="n" data-sort="${l3r ?? ""}">${l3p != null ? l3p.toFixed(1) : "-"}<span class="dim">→</span>${l3r != null ? l3r.toFixed(1) : "-"}</td>` +
       `<td>${esc(styleOf(pr))}<span class="dim">→</span>${esc(r["脚質"] || "-")}</td></tr>`;
   }
   h += `</table></div><div class="note">予想の質は、勝ち馬に付けていた勝率(対数損失)と、予想順位と着順の順位相関と、1〜3着の馬に付けていた勝率の合計(馬券内。12/13 から。前の回顧は前の2つだけ)を、` +
@@ -1947,8 +1958,8 @@ function trainingCard(rid, rows) {
   // 12/20 ユーザーの指示: 調教の補正(U64)で勝率・順位がどう動いたか(補正前 → 予想 CSV の今の値)と、補正を外す✓をこの欄に出す
   const csv = state.races.get(rid) || [], act = activeRows(csv);
   const bef = act.map(r => num(r[TRAIN_BEFORE])), hasAdj = bef.every(v => v != null) && act.some((r, i) => Math.abs((num(r["平均_勝率"]) ?? 0) - bef[i]) > 1e-9);
-  const brank = hasAdj ? rankOf(bef) : [];
-  const adj = new Map(act.map((r, i) => [num(r.umaban), { d: hasAdj ? (num(r["平均_勝率"]) - bef[i]) * 100 : null, mv: hasAdj ? brank[i] - num(r["平均_順位"]) : null, b: bef[i], a: num(r["平均_勝率"]), br: brank[i], ar: num(r["平均_順位"]) }]));
+  const brank = hasAdj ? rankOf(bef) : [], arank = rankOf(act.map(r => num(r["平均_勝率"])));   // 今の順位も取消を除いて並べ直す(指摘4)
+  const adj = new Map(act.map((r, i) => [num(r.umaban), { d: hasAdj ? (num(r["平均_勝率"]) - bef[i]) * 100 : null, mv: hasAdj ? brank[i] - arank[i] : null, b: bef[i], a: num(r["平均_勝率"]), br: brank[i], ar: arank[i] }]));
   const list = [...rows].sort((a, b) => num(a.umaban) - num(b.umaban)).map(r => [r, t.get(num(r.umaban))]).filter(x => x[1] || (hasAdj && adj.has(num(r.umaban))));
   if (!list.length) return "";
   const adjCells = r => {
@@ -1959,14 +1970,14 @@ function trainingCard(rid, rows) {
   };
   let summary = "";
   if (hasAdj) {
-    const h0 = act[brank.indexOf(1)], h1 = act.find(r => num(r["平均_順位"]) === 1), moved = [...adj.values()].filter(x => x.mv).length;
+    const h0 = act[brank.indexOf(1)], h1 = act[arank.indexOf(1)], moved = [...adj.values()].filter(x => x.mv).length;
     const who = r => r ? `${esc(r.umaban)}番 ${esc(r.horse_name || "")}` : "-";
     summary = `<p style="font-size:13px;margin:4px 0"><b>調教の補正</b>: ` + (h0 && h1 && +h0.umaban !== +h1.umaban ? `本命が変わった(${who(h0)} → ${who(h1)})` :
       `本命は変わらず(${who(h1)} ${pct(num(h1?.[TRAIN_BEFORE]))} → ${pct(num(h1?.["平均_勝率"]))})`) + `。順位が動いたのは ${moved}頭。` +
       `<span class="muted">右の2列だけは予想の勝率に反映済みの補正(補正前 → 今の予想)。</span></p>`;
   }
-  const box = hasAdj ? `<label class="muted" style="font-size:13px" title="✓のとき、出走馬の表などの勝率・順位・2着内・3着内・妥当オッズ・1〜5着を、調教の補正をかける前の値で出す。推奨買い目・組み合わせ・自信・混戦は補正込みのまま。得意モデル・モデルを選んだ表示は、もともと補正を含まないので使えません">` +
-    `<input type="checkbox" class="noTrain" ${noTrainSaved() && !state.favActive && !state.noBias ? "checked" : ""} ${state.favActive || state.noBias ? "disabled" : ""}> 調教の仕上がり分を予想から外す</label>` : "";
+  const box = hasAdj ? `<label class="muted" style="font-size:13px" title="✓のとき、出走馬の表などの勝率・順位・2着内・3着内・妥当オッズ・1〜5着を、調教の補正をかける前の値で出す。推奨買い目・組み合わせ・自信・混戦は補正込みのまま。得意モデル・モデルを選んだ表示は、もともと補正を含まないので使えません。馬場傾向の分を外しているときも使えません(馬場抜きは調教の補正も入っていないため)。どちらか片方だけ選べます">` +
+    `<input type="checkbox" class="noTrain" ${state.noTrain ? "checked" : ""} ${state.favActive || state.noBias || !canNoTrain(csv) ? "disabled" : ""}> 調教の仕上がり分を予想から外す</label>` : "";
   const cell = (v, d, sign) => num(v) == null ? "—" : (sign && num(v) > 0 ? "+" : "") + num(v).toFixed(d);
   const body = list.map(([r, x = {}]) => `<tr><td>${num(r.umaban)}</td><td style="text-align:left">${esc(r.horse_name || r["馬名"] || "")}</td><td>${esc(x["調教区分"])}</td>` +
     `<td>${cell(x["仕上がり点"], 0)}</td><td>${cell(x["ふだんとの差"], 2, true)}</td>` +
@@ -2013,9 +2024,9 @@ function renderRace(rid) {
     `<input type="checkbox" class="favView" ${state.favActive && !pickOn ? "checked" : ""} ${favoriteReady && !pick ? "" : "disabled"}> 得意モデルのみの予想を表示</label>`;
   const favNote = pickOn ? `<div class="note fav-note">「モデルごとの自信」の表で選んだモデル(${esc(pick.join("・"))})だけの平均で出しています。` +
     `推奨買い目・組み合わせ・自信の段階・混戦の段階・確度は6モデルの平均のまま。総合に戻すには表の「総合」を選んでください。</div>` :
-    state.noBias ? `<div class="note fav-note">馬場傾向の分を外した勝率で出しています(馬場傾向を抜いた予想と比べる の欄の✓)。調教の補正も入っていません。` +
+    state.noBias ? `<div class="note fav-note">馬場傾向の分を外した勝率で出しています(馬場傾向を抜いた予想と比べる の欄の✓)。調教の補正も入っていません。2着内・3着内・1〜5着は、外したことで動いた分だけを今の値に足しています。` +
     `推奨買い目・組み合わせ・自信の段階・混戦の段階・確度は今の予想のまま。</div>` :
-    state.noTrain ? `<div class="note fav-note">調教の仕上がり分(調教の補正)を外した勝率で出しています(調教の仕上がり欄の✓)。` +
+    state.noTrain ? `<div class="note fav-note">調教の仕上がり分(調教の補正)を外した勝率で出しています(調教の仕上がり欄の✓)。2着内・3着内・1〜5着は、外したことで動いた分だけを今の値に足しています。` +
     `推奨買い目・組み合わせ・自信の段階・混戦の段階・確度は補正込みのまま。</div>` :
     state.favActive ? `<div class="note fav-note">得意モデル(${esc(fav.join("・"))})だけの平均で出しています` +
     `(${esc(r0["得意な条件"] || "")})。推奨買い目・組み合わせ・自信の段階・混戦の段階・確度は6モデルの平均のまま。</div>` : "";
@@ -2064,7 +2075,7 @@ function renderRace(rid) {
   modelCard += `</table></div><div class="note">✓で予想に使うモデルを選べます。「総合」は6モデルの平均(ふだんの予想)。個別のモデルに✓を入れると、` +
     `このレースの出走馬の表などの勝率・順位・2着内・3着内・妥当オッズ・1〜5着を、✓を入れたモデルだけの平均で出し直します(複数選べます)。` +
     `総合と個別のモデルは一緒には選べず、個別を全部外す・全部選ぶと総合に戻ります。推奨買い目・組み合わせ・自信・混戦は6モデルの平均のまま。` +
-    `選んだものはレースごとに覚え、ページを読み直すと総合に戻ります。</div>`;
+    `選んだものはレースごとに覚え、ページを読み直すと消えます(得意モデルのみの✓の状態に戻ります)。</div>`;
   modelCard += `<div class="note">回収率は検証期間(2019〜2023年)にその区分だったレースで、予想順位どおりに単勝1位・複勝1位・馬連1-2・馬単1→2・3連複1-2-3 を各1点買ったとき。緑は 100% 以上。区分にのせると自信の上位%。</div></div>`;
 
   // 展開・馬場
@@ -2238,13 +2249,13 @@ function renderRace(rid) {
     renderRace(rid);
   });
   document.querySelectorAll(".noBias").forEach(box => box.addEventListener("change", e => {
-    try { localStorage.setItem("keiba-viewer:noBias", e.target.checked ? "1" : "0"); } catch (err) { state.noBiasSaved = e.target.checked; }
+    try { localStorage.setItem("keiba-viewer:noBias", e.target.checked ? "1" : "0"); if (e.target.checked) localStorage.setItem("keiba-viewer:noTrain", "0"); } catch (err) { state.noBiasSaved = e.target.checked; if (e.target.checked) state.noTrainSaved = false; }
     const y = window.scrollY;
     renderRace(rid);
     window.scrollTo(0, y);
   }));
   document.querySelectorAll(".noTrain").forEach(box => box.addEventListener("change", e => {
-    try { localStorage.setItem("keiba-viewer:noTrain", e.target.checked ? "1" : "0"); } catch (err) { state.noTrainSaved = e.target.checked; }
+    try { localStorage.setItem("keiba-viewer:noTrain", e.target.checked ? "1" : "0"); if (e.target.checked) localStorage.setItem("keiba-viewer:noBias", "0"); } catch (err) { state.noTrainSaved = e.target.checked; if (e.target.checked) state.noBiasSaved = false; }
     const y = window.scrollY;   // 欄の中で切り替えるので、描き直しても今の位置のままにする
     renderRace(rid);
     window.scrollTo(0, y);
@@ -2255,6 +2266,13 @@ function renderRace(rid) {
     state.modelPick ??= new Map();
     // 総合を選ぶ・個別を全部外す → 総合(全モデル)。個別を選ぶ → 総合の✓は外れ、✓の付いた個別のモデルだけ
     const next = !m || !now.length ? allMs : now;
+    // 12/20 Rv 指摘5: 総合(全部外す・全部選ぶも)は選択を消し、得意モデルのみの✓も外す(総合を選んだ意思を残す)
+    if (next.length >= allMs.length) {
+      state.modelPick.delete(rid);
+      try { localStorage.setItem("keiba-viewer:fav", "0"); } catch (err) { state.fav = false; }
+      const y0 = window.scrollY; renderRace(rid); window.scrollTo(0, y0);
+      return;
+    }
     if (next.length < allMs.length && !canFavorite(state.races.get(rid), next)) { e.target.checked = !e.target.checked; return; }
     state.modelPick.set(rid, next);
     const y = window.scrollY;   // 表の中で選ぶので、描き直しても今の位置のままにする
@@ -2263,6 +2281,7 @@ function renderRace(rid) {
   }));
   document.querySelectorAll(".favView").forEach(box => box.addEventListener("change", e => {
     try { localStorage.setItem("keiba-viewer:fav", e.target.checked ? "1" : "0"); } catch (err) { state.fav = e.target.checked; }
+    state.modelPick?.delete(rid);   // 得意モデルの✓を押したら、表で選んだモデルは消す(12/20 Rv 指摘5)
     renderRace(rid);
   }));
   document.querySelectorAll("th.bsort").forEach(th => th.onclick = () => {
@@ -2446,14 +2465,19 @@ function nobiasCard(rid, rows) {
   // 12/17 ユーザーの指示: 開け閉めはチェックボックスでなく、ほかの欄と同じく見出しを押す形(setupCardFolds)。最初はたたむ。
   //   前にチェックを入れていた(keiba-viewer:nobias = 1)ブラウザでは最初から開いておく
   let h = `<div class="card" data-shut="${nobiasOn() ? "0" : "1"}"><h3>馬場傾向を抜いた予想と比べる</h3>`;
-  h += `<label class="muted" style="font-size:13px" title="✓のとき、出走馬の表などの勝率・順位・2着内・3着内・妥当オッズ・1〜5着を、馬場抜きの値で出す(調教の補正も入らない)。推奨買い目・組み合わせ・自信・混戦は今の予想のまま。得意モデル・モデルを選んだ表示のときは使えません">` +
+  h += `<label class="muted" style="font-size:13px" title="✓のとき、出走馬の表などの勝率・順位・2着内・3着内・妥当オッズ・1〜5着を、馬場抜きの値で出す(調教の補正も入らない)。推奨買い目・組み合わせ・自信・混戦は今の予想のまま。得意モデル・モデルを選んだ表示のときは使えません。調教の仕上がり分を外す✓とはどちらか片方だけ選べます">` +
     `<input type="checkbox" class="noBias" ${state.noBias ? "checked" : ""} ${state.favActive || !canNoBias(rid, state.races.get(rid) || []) ? "disabled" : ""}> 馬場傾向の分を予想から外す</label>`;
-  const csvBy = new Map((state.races.get(rid) || rows).map(r => [String(+r.umaban), r]));   // 今の値は予想 CSV のまま(外して出しているときも)
+  // 今の値は予想 CSV のまま(外して出しているときも)。12/20 Rv 指摘2: 馬場抜きは調教の補正の前の平均から作るので、
+  // 調教補正前_勝率 があればそれ(とその並べ直しの順位)と比べ、差に調教の補正の分が混ざらないようにする
+  const csvRows = state.races.get(rid) || rows, cAct = activeRows(csvRows);
+  const cb = cAct.map(r => num(r[TRAIN_BEFORE])), useBef = cb.length > 0 && cb.every(v => v != null);
+  const cbTot = useBef ? cb.reduce((a, b) => a + b, 0) : 0, cbRank = useBef ? rankOf(cb) : [];
+  const curOf = new Map(cAct.map((r, i) => [String(+r.umaban), useBef ? { p: cbTot > 0 ? cb[i] / cbTot : null, k: cbRank[i] } : { p: num(r["平均_勝率"]), k: num(r["平均_順位"]) }]));
   const list = rows.map(r => { const x = nb.get(String(+r.umaban)); return { r, p: num(x?.["馬場抜き_勝率"]), k: num(x?.["馬場抜き_順位"]), t3: num(x?.["馬場抜き_3着内"]) }; })
     .filter(x => x.p != null).sort((a, b) => a.k - b.k);
-  h += `<div class="scroll"><table><tr><th class="n">順位<br><small>馬場抜き</small></th><th class="n">今の<br>順位</th><th>馬番</th><th>馬名</th><th class="n">勝率<br><small>馬場抜き</small></th><th class="n">今の<br>勝率</th><th class="n">差</th><th class="n">3着内<br><small>馬場抜き</small></th></tr>`;
+  h += `<div class="scroll"><table><tr><th class="n">順位<br><small>馬場抜き</small></th><th class="n" title="${useBef ? "今の予想の、調教の補正をかける前の順位(馬場抜きも補正前から作るため)" : "今の予想の順位"}">今の<br>順位${useBef ? "<br><small>補正前</small>" : ""}</th><th>馬番</th><th>馬名</th><th class="n">勝率<br><small>馬場抜き</small></th><th class="n" title="${useBef ? "今の予想の、調教の補正をかける前の勝率" : "今の予想の勝率"}">今の<br>勝率${useBef ? "<br><small>補正前</small>" : ""}</th><th class="n" title="今 − 馬場抜き(ポイント)。馬場傾向の分だけの差">差</th><th class="n">3着内<br><small>馬場抜き</small></th></tr>`;
   for (const x of list) {
-    const c0 = csvBy.get(String(+x.r.umaban)) || x.r, cur = num(c0["平均_勝率"]), ck = num(c0["平均_順位"]), d = cur != null ? cur - x.p : null;
+    const c0 = curOf.get(String(+x.r.umaban)) || {}, cur = c0.p ?? null, ck = c0.k ?? null, d = cur != null ? cur - x.p : null;
     h += `<tr><td class="n"><b>${x.k}</b></td><td class="n">${ck ?? "-"}${ck != null && ck !== x.k ? ` <span class="${ck < x.k ? "hi" : "dim"}">${ck < x.k ? "↑" : "↓"}${Math.abs(ck - x.k)}</span>` : ""}</td>` +
       `<td>${umaBadge(x.r.umaban, rows.length)}</td><td>${esc(x.r.horse_name || "")}</td><td class="n">${pct(x.p)}</td><td class="n">${cur != null ? pct(cur) : "-"}</td>` +
       `<td class="n">${d == null ? "" : `<span class="${d >= 0.005 ? "hi" : d <= -0.005 ? "dim" : ""}">${d >= 0 ? "+" : "−"}${(Math.abs(d) * 100).toFixed(1)}</span>`}</td><td class="n">${x.t3 != null ? pct(x.t3) : "-"}</td></tr>`;
@@ -3191,14 +3215,18 @@ function sortHorses(rid, rows) {
 }
 // 回顧の表(各馬のペース(推測)・馬ごとの予想と結果): 見出しを押すと並べ替え、もう一度で逆順(2026-12-20 ユーザーの指示)。最初は元の並び
 function domSortKey(cell) {
+  // 12/20 Rv 指摘9: data-sort があればそれで並べる(2つの値が入った欄)。「1:34.5」のようなタイムは秒にする
+  if (cell?.dataset?.sort != null) { const v = num(cell.dataset.sort); return v ?? (cell.dataset.sort || null); }
   const t = (cell?.textContent || "").trim().replace(/,/g, "");
+  const tm = t.match(/^(\d+):(\d+(\.\d+)?)/);
+  if (tm) return +tm[1] * 60 + +tm[2];
   if (!t || t === "-") return null;
   const m = t.match(/^[+\-−]?\d+(\.\d+)?/);
   return m ? parseFloat(m[0].replace("−", "-")) : t;
 }
 document.addEventListener("click", e => {
   const th = e.target.closest?.("table.domsort th");
-  if (!th) return;
+  if (!th || th.classList.contains("nosort")) return;
   const table = th.closest("table"), head = th.parentElement, idx = [...head.children].indexOf(th);
   const body = [...table.rows].filter(r => r !== head);
   body.forEach((r, i) => { if (r.dataset.orig == null) r.dataset.orig = i; });
@@ -3539,7 +3567,7 @@ function renderViz(rid, rows, favBox = "") {
   const res = new Map((state.results.get(rid) || []).map(x => [String(+x["馬番"]), num(x["着順"])]));
   const ticks = [...new Set([1, ...Array.from({ length: Math.floor(n / 5) }, (_, k) => (k + 1) * 5), n])].filter(v => v <= n);
   const gridTicks = [...new Set([...ticks, 2, 3])].filter(v => v <= n).sort((a, b) => a - b);   // 2着・3着の縦の点線も(2026-11-22 ユーザーの指示)
-  const items = rows.map((r, i) => ({ r, i, b: rankBand(rid, m, r.umaban, !pre && (state.favActive || state.noTrain || state.noBias) ? rows : null), k: res.get(String(+r.umaban)) }))
+  const items = rows.map((r, i) => ({ r, i, b: rankBand(rid, m, r.umaban, state.favActive || state.noTrain || state.noBias ? rows : null), k: res.get(String(+r.umaban)) }))
     .filter(o => o.b && o.b[0] != null);
   // 単勝オッズと人気(2026-11-22 ユーザーの指示。出走馬の表と同じ getOdds。人気はオッズの低い順)
   for (const o of items) o.o = getOdds(rid, o.r.umaban, o.r);
@@ -6272,7 +6300,7 @@ function updateAutoLamp() {
   if (driveNeedsLogin) why = "再ログインが必要なため止まっています";
   else if (!hasToday) why = "今日のレースのデータを読み込んでいないため止まっています";
   else if (document.visibilityState !== "visible") why = "画面が隠れているあいだは止まっています";
-  else { on = true; why = "数分おきに新しいデータを確かめて自動で更新します"; }
+  else { on = true; why = relogMinutes() === 0 ? "まもなく再ログインが必要です(ログインの期限が切れかけています)" : "数分おきに新しいデータを確かめて自動で更新します"; }
   autoLamp.className = on ? "on" : "off";
   // 12/20 ユーザーの指示: 再ログインが要るまでの残りの分数だけを出す。ログインのトークン(login.js の drive-session、同じタブの sessionStorage)の期限から。
   // login.js は残り1分未満を切れたものとして扱うので、その1分を引く

@@ -1263,6 +1263,7 @@ function paceEstHTML(rid, res) {
   const pe = state.paceEst.get(rid);
   if (!pe?.length) return "";
   const name = new Map(res.map(r => [String(+r["馬番"]), r["馬名"]]));
+  const nUma = Math.max(...res.map(r => +r["馬番"] || 0));   // 枠の色は出走馬の表と同じく一番大きい馬番から
   const rows = [...pe].sort((a, b) => (num(a["前半_残り600まで"]) ?? 999) - (num(b["前半_残り600まで"]) ?? 999));
   const t1 = rows.map(r => num(r["推定_1000m通過"])).filter(v => v != null);
   const has1000 = t1.length > 0, key = has1000 ? "推定_1000m通過" : "前半_残り600まで";
@@ -1279,7 +1280,7 @@ function paceEstHTML(rid, res) {
     `<th class="n" title="先頭の前半との差(秒)">先頭との差</th>${has1000 ? `<th class="n">1000m通過(推定)</th>` : ""}<th class="n">600m通過(推定)</th><th class="n">上がり3F</th>` +
     corners.map(k => `<th class="n" title="コーナー通過順位の区切りから出した、先頭からのおおよその馬身">${k}角の差</th>`).join("") + `<th>推定ラップ</th></tr>`;
   for (const r of rows) {
-    h += `<tr><td class="n">${esc(r["着順"] ?? "")}</td><td class="n">${esc(r["馬番"])}</td><td style="white-space:nowrap">${esc(name.get(String(+r["馬番"])) || "")}</td>` +
+    h += `<tr><td class="n">${esc(r["着順"] ?? "")}</td><td class="n">${umaBadge(r["馬番"], nUma)}</td><td style="white-space:nowrap">${esc(name.get(String(+r["馬番"])) || "")}</td>` +
       `<td class="n">${fix(num(r["前半_残り600まで"]))}</td><td class="n">${num(r["先頭との前半の差"]) != null ? "+" + num(r["先頭との前半の差"]).toFixed(1) : "-"}</td>` +
       (has1000 ? `<td class="n"><b>${fix(num(r["推定_1000m通過"]))}</b></td>` : "") + `<td class="n">${fix(num(r["推定_600m通過"]))}</td><td class="n">${fix(num(r["上がり3F"]))}</td>` +
       corners.map(k => `<td class="n">${num(r[`${k}角の差_馬身`]) != null ? num(r[`${k}角の差_馬身`]).toFixed(1) : "-"}</td>`).join("") +
@@ -1295,7 +1296,7 @@ function renderReview(rid, rows) {
   const rv = state.review.get(rid) || {}, r0 = rows[0];
   const pred = new Map(rows.map(r => [String(+r.umaban), r]));
   const fin = res.filter(r => num(r["着順"]) != null);
-  const n = res.length;
+  const n = res.length, nUma = Math.max(...res.map(r => +r["馬番"] || 0));
   // --- レース内容 ---
   const laps = String(rv["ラップ"] || "").split(",").filter(Boolean).map(Number);
   const f3 = num(rv["前半3F"]), l3 = num(rv["後半3F"]), bf3 = num(rv["基準_前半3F"]), bl3 = num(rv["基準_後半3F"]);
@@ -1370,7 +1371,7 @@ function renderReview(rid, rows) {
     const d = k != null && rank != null ? rank - k : null;
     const cls = d == null ? "" : d >= 5 ? "up" : d <= -5 ? "down" : "";
     const l3p = num(pr["上がり3Fの予想"]), l3r = num(r["上がり3F"]);
-    h += `<tr><td class="n"><b>${k ?? "-"}</b></td><td class="n">${esc(r["馬番"] ?? "")}</td><td>${esc(r["馬名"])}</td><td class="n">${rank ?? "-"}</td>` +
+    h += `<tr><td class="n"><b>${k ?? "-"}</b></td><td class="n">${r["馬番"] != null && r["馬番"] !== "" ? umaBadge(r["馬番"], nUma) : ""}</td><td>${esc(r["馬名"])}</td><td class="n">${rank ?? "-"}</td>` +
       `<td class="n"><span class="${cls}">${d == null ? "" : (d > 0 ? "+" : "") + d}</span></td>` +
       `<td class="n">${esc(r["人気"] || "-")}人気${num(r["単勝オッズ"]) != null ? ` / ${fix(num(r["単勝オッズ"]))}倍` : ""}</td><td class="n">${pct(num(pr["平均_勝率"]))}</td>` +
       `<td class="n">${pct(upTo(pr, 2))}</td><td class="n">${pct(upTo(pr, 3))}</td><td class="n">${pct(upTo(pr, 5))}</td>` +

@@ -501,6 +501,8 @@
           for (let j = 0; j < horses.length; j++) {
             if (j === i) continue;
             const d0 = horses[i].s[k] - horses[j].s[k], d1 = horses[i].s[k + 1] - horses[j].s[k + 1];
+            if ((d0 >= p.bodyLength && d1 >= p.bodyLength) || (d0 <= -p.bodyLength && d1 <= -p.bodyLength)) continue;   // この刻みの間は前後に重ならない(12/21 Codex Rv 4 回目、速さのため)
+            if (keep.has(j) || (moved(j, k) === lat[j][k] && moved(j, k + 1) === lat[j][k + 1])) continue;          // 相手もずらさない間は、元のまま(元の動きの確かめは済み)
             const b0 = lat[i][k] - lat[j][k], b1 = lat[i][k + 1] - lat[j][k + 1];
             const m0 = moved(i, k) - moved(j, k), m1 = moved(i, k + 1) - moved(j, k + 1);
             const inside = u => Math.abs(d0 + (d1 - d0) * u) < p.bodyLength;

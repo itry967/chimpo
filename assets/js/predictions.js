@@ -2216,8 +2216,16 @@ function closeRacePopouts() {
   for (const name of racePopouts.keys()) restoreRacePopout(name);
 }
 // 再読み込み・閉じる前に、出していたエリアを覚える(戻すのは下の「前回ホップアウトしていた」の欄から。12/21)
+// 出し直していない候補(racePopoutPending)も残す。値が配列でなければ捨てる(12/21 Codex Rv)
+function readSavedPopouts() {
+  try { const v = JSON.parse(sessionStorage.getItem("keiba-viewer:popouts") || "[]"); return Array.isArray(v) ? v.filter(x => typeof x === "string") : []; } catch (e) { return []; }
+}
+function writeSavedPopouts(names) {
+  try { names.length ? sessionStorage.setItem("keiba-viewer:popouts", JSON.stringify(names)) : sessionStorage.removeItem("keiba-viewer:popouts"); } catch (e) {}
+}
+let racePopoutPending = readSavedPopouts();   // 読み込んだときに一度だけ読む
 window.addEventListener("pagehide", () => {
-  try { const names = [...racePopouts.keys()]; if (names.length) sessionStorage.setItem("keiba-viewer:popouts", JSON.stringify(names)); } catch (e) {}
+  writeSavedPopouts([...new Set([...racePopouts.keys(), ...racePopoutPending])]);
   closeRacePopouts();
 });
 function pauseRacePopouts() {
@@ -2229,8 +2237,13 @@ function pauseRacePopouts() {
 }
 function openRacePopout(card, rid) {
   const name = card.dataset.pop;
+  // 同じエリアがもう出ていれば、そのウインドウを前に出すだけ(二重に開かない。12/21 Codex Rv)
+  const open = racePopouts.get(name);
+  if (open && !open.win.closed) { try { open.win.focus(); } catch (e) {} return true; }
   const win = window.open("", "_blank", "popup,width=900,height=620,resizable=yes,scrollbars=yes");
-  if (!win) { alert("ホップアウトできませんでした。このページのポップアップを許可してください。"); return; }
+  if (!win) { alert("ホップアウトできませんでした。このページのポップアップを許可してください。"); return false; }
+  racePopoutPending = racePopoutPending.filter(x => x !== name);
+  document.querySelectorAll("#main .popout-restore [data-name]").forEach(b => { if (b.dataset.name === name) b.remove(); });
   const doc = win.document;
   win.openRaceSimulation = openRaceSimulation;
   doc.documentElement.lang = "ja";
@@ -2311,28 +2324,23 @@ function mountRacePopouts(rid, refreshing) {
   }
   // 前回(再読み込みの前)ホップアウトしていたエリアを、1つずつ押して出し直せる欄。
   // ブラウザは1回の操作で1つしか別ウインドウを開かせないので、まとめては開かない(12/21)
-  let saved = [];
-  try { saved = JSON.parse(sessionStorage.getItem("keiba-viewer:popouts") || "[]"); } catch (e) {}
-  saved = saved.filter(n => !racePopouts.has(n));
-  if (saved.length) {
+  racePopoutPending = racePopoutPending.filter(n => !racePopouts.has(n));
+  if (racePopoutPending.length) {
     const bar = document.createElement("div");
-    bar.className = "card muted";
+    bar.className = "card muted popout-restore";
     bar.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 10px";
     bar.append("前回ホップアウトしていたエリア:");
-    const drop = n => {
-      saved = saved.filter(x => x !== n);
-      try { saved.length ? sessionStorage.setItem("keiba-viewer:popouts", JSON.stringify(saved)) : sessionStorage.removeItem("keiba-viewer:popouts"); } catch (e) {}
-    };
-    for (const n of saved) {
+    for (const n of racePopoutPending) {
       const b = document.createElement("button");
-      b.type = "button"; b.textContent = "↗ " + n; b.title = n + "をもう一度ホップアウトする";
-      b.onclick = () => { const c = cards.get(n); drop(n); b.remove(); if (c) openRacePopout(c, rid); if (!saved.length) bar.remove(); };
+      b.type = "button"; b.textContent = "↗ " + n; b.title = n + "をもう一度ホップアウトする"; b.dataset.name = n;
+      // 開けたときだけ候補から外す(ポップアップが止められたら残して、許可のあと押し直せる)
+      b.onclick = () => { const c = cards.get(n); if (c && openRacePopout(c, rid)) { b.remove(); if (!bar.querySelector("[data-name]")) bar.remove(); } };
       if (!cards.has(n)) { b.disabled = true; b.title = "このレースでは" + n + "がまだ出ていません"; }
       bar.append(b);
     }
     const x = document.createElement("button");
     x.type = "button"; x.textContent = "消す"; x.title = "この欄を消す(覚えた一覧も消す)";
-    x.onclick = () => { try { sessionStorage.removeItem("keiba-viewer:popouts"); } catch (e) {} bar.remove(); };
+    x.onclick = () => { racePopoutPending = []; writeSavedPopouts([]); bar.remove(); };
     bar.append(x);
     document.getElementById("main").prepend(bar);
   }
@@ -5034,7 +5042,8 @@ function renderDayPage(date) {
     // 芝の本日のコース(仮柵 A〜E)。12/21 ユーザーの指示「日別の馬場予想の芝に本日のコース設定を表示して」
     const railOf = rid => String(state.races.get(rid)?.[0]?.["仮柵"] ?? "").trim();
     const rails = s === "芝" ? [...new Set(rs.map(railOf).filter(Boolean))] : [];
-    const railDays = rs.map(rid => num(state.races.get(rid)?.[0]?.["仮柵を替えて何日目"])).find(v => v != null);
+    // 日数は仮柵が1つのときだけ、その仮柵の行から(仮柵が混ざる日は出さない。12/21 Codex Rv)
+    const railDays = rails.length === 1 ? rs.filter(rid => railOf(rid) === rails[0]).map(rid => num(state.races.get(rid)?.[0]?.["仮柵を替えて何日目"])).find(v => v != null) : null;
     const railChip = rails.length ? ` <span class="chip" title="芝のコース区分(仮柵の位置)。A がいちばん内で、B・C… と外へ。${railDays != null ? `今の位置になって ${railDays} 日目の開催日。` : ""}">${esc(rails.map(x => x + "コース").join("・"))}${railDays != null ? `(${railDays}日目)` : ""}</span>` : "";
     return `<div class="day-bias"><h4 style="margin:4px 0">${esc(s)}${railChip}<span class="muted" style="font-weight:400">(${rs.length}レース: ${rs.map(rid => +rid.slice(14, 16) + "R").join("・")})</span></h4>` +
       goingRow(rs[0], s, rs.map(rid => state.races.get(rid)?.[0]?.["予想時の馬場状態"])) + babaCompare(rs[0]) + res + clockItem + clockCompare(rs[0]) + (items ? items + biasEvidence(state.races.get(rs[0])?.[0], state.info.get(rs[0]), blockTrail(date, bj, s)) : `<span class="muted">馬場傾向の列がありません</span>`) + `</div>`;

@@ -476,24 +476,36 @@
     });
     // 芝の傷んだ内を避ける(homeRail): 4角(直線の turnStart 手前)から直線の入口までに、全馬を同じ量だけ外へずらす。
     //   近くの馬どうしのずれの差は小さい(2.6m 前後で数 cm)ので、ぶつかりも待ちも増えず、時刻・着順は変わらない(U77、12/21 Codex Rv)
-    //   ただし傷んだ内を通る馬もいる(ユーザー 12/21): 直線の入口で内ラチ沿い(railGap + 0.5m 未満)にいる馬が外を回ると、
-    //   道のりが (homeRail - その馬の内外) × wearTurnAngle 増える。もともと帯より外(homeRail 以上)を通っていて外へ回る必要のない馬のうち、
-    //   すぐ後ろでゴールする馬との差(ゴールの時刻の差 × 平均の速さ)がそれより小さければ、外を回ると時刻・着順と辻褄が合わない。
-    //   その馬はずらさずに内を通す(「内を駆け抜けて勝つ」形なので、wornInsideTop 着以内の馬だけ)。ほかの馬は外へ寄るだけなので、その馬とはぶつからない
+    //   ただし傷んだ内を通る馬もいる(ユーザー 12/21): 外を回すと時刻・着順と辻褄が合わない上位の馬は、ずらさずに内を通す(pickInsideWorn)。
+    //   内に残すと、4角でその馬より内にいた馬が外へずれる途中で重なる・すり抜けることがあるので、ずらしたあとの全区間で
+    //   前後に重なる馬との内外の順が入れ替わる・hardGap(元がそれより近ければ元の間隔)より近づく馬は、内に残さない(12/21 Codex Rv【重大】)
     const wear = Math.max(0, (p.homeRail ?? p.railGap) - p.railGap), insideWorn = [];
     if (wear > 0) {
-      const kAt = h => h.s.findIndex(v => v >= sHome);
-      const fin = horses.map((h, i) => i).filter(i => Number.isFinite(horses[i].finishTime) && kAt(horses[i]) >= 0).sort((a, b) => horses[a].finishTime - horses[b].finishTime);
-      const keep = new Set();
-      fin.forEach((i, r) => {
-        const h = horses[i], li = lat[i][kAt(h)];
-        if (r >= p.wornInsideTop || li >= p.railGap + 0.5) return;
-        const next = fin.slice(r + 1).find(j => lat[j][kAt(horses[j])] >= p.homeRail);
-        if (next == null) return;
-        const margin = (horses[next].finishTime - h.finishTime) * D / h.finishTime;
-        if ((p.homeRail - li) * p.wearTurnAngle > margin) { keep.add(i); insideWorn.push(h.umaban); }
-      });
-      horses.forEach((h, i) => { if (!keep.has(i)) for (let k = 0; k < steps; k++) lat[i][k] += wear * Math.min(1, Math.max(0, (h.s[k] - (sHome - p.turnStart)) / p.turnStart)); });
+      const t0 = sHome - p.turnStart, ramp = v => Math.min(1, Math.max(0, (v - t0) / p.turnStart));
+      const latHome = i => {   // 直線の入口(sHome)の内外を、そこを挟む 2 つの刻みから線形に補間する(12/21 Codex Rv)
+        const sv = horses[i].s, k = sv.findIndex(v => v >= sHome);
+        if (k <= 0) return null;
+        return lat[i][k - 1] + (lat[i][k] - lat[i][k - 1]) * (sHome - sv[k - 1]) / Math.max(sv[k] - sv[k - 1], 1e-9);
+      };
+      // 競走中止の馬・ゴールまで走っていない馬は、候補にも比べる相手にもしない(12/21 Codex Rv)
+      const cands = horses.map((h, i) => ({ i, order: h.order, finishTime: h.finishTime,
+        latHome: h.status !== '中止' && h.s[steps - 1] >= D && Number.isFinite(h.finishTime) ? latHome(i) : null })).filter(c => c.latHome != null);
+      const keep = new Set(pickInsideWorn(cands, { ...p, distance: D }).map(c => c.i));
+      const moved = (i, k) => lat[i][k] + (keep.has(i) ? 0 : wear * ramp(horses[i].s[k]));
+      const unsafe = i => {
+        for (let k = 0; k < steps; k++) {
+          if (horses[i].s[k] < t0) continue;
+          for (let j = 0; j < horses.length; j++) {
+            if (j === i || Math.abs(horses[i].s[k] - horses[j].s[k]) >= p.bodyLength) continue;
+            const before = lat[i][k] - lat[j][k], after = moved(i, k) - moved(j, k);
+            if (before * after < 0 || Math.abs(after) < Math.min(p.hardGap, Math.abs(before)) - 1e-9) return true;
+          }
+        }
+        return false;
+      };
+      for (let again = true; again;) { again = false; for (const i of [...keep]) if (unsafe(i)) { keep.delete(i); again = true; } }
+      const out = horses.map((h, i) => Array.from({ length: steps }, (_, k) => moved(i, k)));
+      horses.forEach((h, i) => { lat[i] = out[i]; if (keep.has(i)) insideWorn.push(h.umaban); });
     }
     horses.forEach((h, i) => { h.lat = lat[i]; });
     return { distance: D, winTime: input.winTime, pace: input.pace, approx: !!input.approx, times, dt: p.dt, horses, params: p, stats, sAt, insideWorn, lanes: Object.fromEntries(horses.map((h, i) => [h.umaban, lane[i]])),
@@ -520,6 +532,21 @@
 
   // 乱数のモード(フェーズ2): 着順を勝率から順に引き(Plackett–Luce)、差を秒差の幅の中で引く
   function mulberry32(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  // U77(12/21): 傷んだ内を通す馬を選ぶ(ユーザー「外を回すとタイム・走路と辻褄が合わない馬は帯を走ってよい」)。
+  //   cands: [{i, order(着順), finishTime(実際のゴールの時刻), latHome(直線の入口の内外 m)}]。次の 3 つがそろう馬を返す:
+  //   着順が wornInsideTop 以内・直線の入口で内ラチ沿い(railGap + 0.5m 未満)・外を回ると増える道のり (homeRail - latHome) × wearTurnAngle が、
+  //   後ろでゴールする「もともと帯より外(homeRail 以上)を通る馬」との差(ゴールの時刻の差 × 平均の速さ)より大きい(外を回すとその馬に抜かれる)
+  function pickInsideWorn(cands, p) {
+    const fin = cands.slice().sort((a, b) => a.finishTime - b.finishTime), out = [];
+    fin.forEach((c, r) => {
+      if (!(c.order <= p.wornInsideTop) || !(c.latHome < p.railGap + 0.5)) return;
+      const next = fin.slice(r + 1).find(q => q.latHome >= p.homeRail);
+      if (next == null) return;
+      if ((p.homeRail - c.latHome) * p.wearTurnAngle > (next.finishTime - c.finishTime) * p.distance / c.finishTime) out.push(c);
+    });
+    return out;
+  }
+
   // U77(12/21): 芝の傷んだ内(馬が直線で避ける帯)を模型に描くための形。4角(直線の turnStart 手前)から幅 0 で始まり、
   //   直線の入口で homeRail(m)になって、ゴールの 40m 先まで続く。[{s, width}] を返す(homeRail が無ければ空)。
   //   色は映像で測った芝の色の比: 新潟 2022 の開催の初日(7/30 1R)と最終日(9/4 5R)の直線の正面の画の芝の中央値
@@ -529,7 +556,11 @@
     const p = plan.params, D = plan.distance, hr = p.homeRail;
     if (!(hr > p.railGap)) return [];
     const sHome = plan.sAt.c4, t0 = Math.max(0, sHome - p.turnStart), out = [];
-    for (let s = t0; s <= D + 40 + 1e-9; s += step) out.push({ s, width: hr * Math.min(1, Math.max(0, (s - (sHome - p.turnStart)) / p.turnStart)) });
+    const ss = [];
+    for (let s = t0; s < D + 40; s += step) ss.push(s);
+    ss.push(sHome, D + 40);   // 直線の入口とゴールの 40m 先を必ず頂点に入れる(12/21 Codex Rv)
+    for (const s of [...new Set(ss.map(v => Math.round(v * 1e6) / 1e6))].sort((a, b) => a - b))
+      out.push({ s, width: hr * Math.min(1, Math.max(0, (s - (sHome - p.turnStart)) / p.turnStart)) });
     return out;
   }
 
@@ -576,5 +607,5 @@
     return difference < -0.2 ? 'ハイ' : difference > 0.2 ? 'スロー' : '平均';
   }
 
-  return { DEFAULTS, WORN_COLOR, wornBand, supportsRace, savedPrediction, homeStraight, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
+  return { DEFAULTS, WORN_COLOR, wornBand, pickInsideWorn, supportsRace, savedPrediction, homeStraight, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
 });

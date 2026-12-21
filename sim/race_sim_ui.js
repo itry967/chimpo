@@ -295,9 +295,9 @@
         state.selected=plan.order[0];
         window.raceSimGateHorseCount=plan.horses.length; window.setGateHorseCount?.(plan.horses.length);
         $('runSurface').value=surface; updateRunDistances(input.distance); $('runDistance').value=String(input.distance);
-        // U77: 芝の傷んだ内(直線で避ける帯)を、映像で測った色で薄く描く。build の中で模型の芝の上に重ねる
+        // U77: 芝の傷んだ内(直線で避ける帯)を、映像で測った色で薄く描く。build の中で模型の芝の上に重ねる(高さは元の標高のまま、build で持ち上げる)
         window.raceSimWornBand=(()=>{const band=RaceSim.wornBand(plan);if(!band.length)return null;
-          const at=(q,lat)=>{const p=lateralPosition(path,q.s,plan.distance,lat,data.direction).xyz;return [p[0],p[1],p[2]+.04]};
+          const at=(q,lat)=>{const p=lateralPosition(path,q.s,plan.distance,lat,data.direction).xyz;return p};
           return {inner:band.map(q=>at(q,0)),outer:band.map(q=>at(q,q.width)),color:RaceSim.WORN_COLOR};})();
         build(data);
         $('simRaceTitle').textContent=`${mine?'【My予想】':''}${info['競馬場名']||data.name} ${Number(raceId.slice(-2))}R・${state.input.surface}${state.input.distance}m　${state.plan.horses.length}頭`; $('simApprox').hidden=!state.plan.approx;

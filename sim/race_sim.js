@@ -472,6 +472,7 @@
     horses.forEach((h, i) => {
       h.s = act[i];
       const k = h.s.findIndex(v => v >= D);
+      h.reached = k > 0;   // ゴールまで走ったか(大差の馬はゴール後の減速で最後の刻みがゴール手前に戻ることがある。12/21 Codex Rv)
       if (k > 0) h.finishTime = times[k - 1] + (D - h.s[k - 1]) / Math.max(h.s[k] - h.s[k - 1], 1e-9) * p.dt;
     });
     // 芝の傷んだ内を避ける(homeRail): 4角(直線の turnStart 手前)から直線の入口までに、全馬を同じ量だけ外へずらす。
@@ -489,16 +490,23 @@
       };
       // 競走中止の馬・ゴールまで走っていない馬は、候補にも比べる相手にもしない(12/21 Codex Rv)
       const cands = horses.map((h, i) => ({ i, order: h.order, finishTime: h.finishTime,
-        latHome: h.status !== '中止' && h.s[steps - 1] >= D && Number.isFinite(h.finishTime) ? latHome(i) : null })).filter(c => c.latHome != null);
+        latHome: h.status !== '中止' && h.reached && Number.isFinite(h.finishTime) ? latHome(i) : null })).filter(c => c.latHome != null);
       const keep = new Set(pickInsideWorn(cands, { ...p, distance: D }).map(c => c.i));
       const moved = (i, k) => lat[i][k] + (keep.has(i) ? 0 : wear * ramp(horses[i].s[k]));
+      // 刻み(dt)の間も、前後の位置と内外を線形に補間して SUB 点ずつ見る(刻みの上だけだと間の接近を見逃す。12/21 Codex Rv 2 回目)
+      const SUB = 8;
       const unsafe = i => {
-        for (let k = 0; k < steps; k++) {
-          if (horses[i].s[k] < t0) continue;
+        for (let k = 0; k < steps - 1; k++) {
           for (let j = 0; j < horses.length; j++) {
-            if (j === i || Math.abs(horses[i].s[k] - horses[j].s[k]) >= p.bodyLength) continue;
-            const before = lat[i][k] - lat[j][k], after = moved(i, k) - moved(j, k);
-            if (before * after < 0 || Math.abs(after) < Math.min(p.hardGap, Math.abs(before)) - 1e-9) return true;
+            if (j === i) continue;
+            for (let q = 0; q <= SUB; q++) {
+              const u = q / SUB, at = (a, b) => a + (b - a) * u;
+              const ds = at(horses[i].s[k], horses[i].s[k + 1]) - at(horses[j].s[k], horses[j].s[k + 1]);
+              if (Math.abs(ds) >= p.bodyLength) continue;
+              const before = at(lat[i][k], lat[i][k + 1]) - at(lat[j][k], lat[j][k + 1]);
+              const after = at(moved(i, k), moved(i, k + 1)) - at(moved(j, k), moved(j, k + 1));
+              if (before * after < 0 || Math.abs(after) < Math.min(p.hardGap, Math.abs(before)) - 1e-9) return true;
+            }
           }
         }
         return false;
@@ -542,7 +550,7 @@
       if (!(c.order <= p.wornInsideTop) || !(c.latHome < p.railGap + 0.5)) return;
       const next = fin.slice(r + 1).find(q => q.latHome >= p.homeRail);
       if (next == null) return;
-      if ((p.homeRail - c.latHome) * p.wearTurnAngle > (next.finishTime - c.finishTime) * p.distance / c.finishTime) out.push(c);
+      if ((p.homeRail - c.latHome) * p.wearTurnAngle > (next.finishTime - c.finishTime) * p.distance / c.finishTime + 1e-6) out.push(c);   // 同じ値は通さない(計算の誤差を見込む)
     });
     return out;
   }

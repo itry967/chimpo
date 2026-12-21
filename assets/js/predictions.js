@@ -2376,8 +2376,8 @@ function renderRace(rid, refreshing = false) {
   const maxWin = Math.max(...rows.map(r => num(r["平均_勝率"]) || 0));
   // 2着内・3着内: 専門モデル(U20)を重ねた 平均_2着内・平均_3着内 があればそれ(得意モデルだけの平均を出しているときはモデルの平均)
   const stacked = (r, k) => num(r[`平均_${k}`]);
-  const top3 = r => { if (num(r["オッズで取消"]) === 1) return null; const s = stacked(r, "3着内"); if (s != null) return s; const v = ms.map(m => num(r[`${m}_3着内`])).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b) / v.length : null; };
-  const top2 = r => { if (num(r["オッズで取消"]) === 1) return null; const s = stacked(r, "2着内"); if (s != null) return s; const v = ms.map(m => num(r[`${m}_2着内`])).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b) / v.length : null; };
+  const top3 = r => { if (num(r["オッズで取消"]) === 1) return null; const s = stacked(r, "3着内"); if (s != null) return s; return wMean(r, ms, "", "3着内"); };
+  const top2 = r => { if (num(r["オッズで取消"]) === 1) return null; const s = stacked(r, "2着内"); if (s != null) return s; return wMean(r, ms, "", "2着内"); };
   const maxTop3 = Math.max(...rows.map(r => top3(r) || 0));
   const has = c => c in r0;
 
@@ -2510,6 +2510,7 @@ function renderRace(rid, refreshing = false) {
       `<td class="n">${w == null ? "" : w + (z == null ? "" : `<span class="dim">(${z > 0 ? "+" : ""}${z})</span>`)}</td>` +
       `<td class="jk"${jockeyRatingTitle(r) ? ` title="${esc(jockeyRatingTitle(r))}" tabindex="0"` : ""}>${jkLink(rid, r)}</td>` +
       `<td class="n">${ratingCell(r, "騎手レーティング")}${ratingConf(r, "騎手レーティング")}</td>` +
+      `<td class="n">${venueJockeyCell(r)}</td>` +
       `<td class="n">${odds != null ? `${fix(odds)}<span class="dim ninki">${ninki.get(String(r.umaban))}人気</span>` : `<span class="dim">—</span>`}</td>` +
       `<td class="n">${fix(num(r["妥当オッズ_単勝"]))}${gapMark(getOdds(rid, r.umaban, r), num(r["妥当オッズ_単勝"]), "単勝")}${colMove(r, "妥当オッズ_単勝", 1, true)} / ` +
       `${fix(num(r["妥当オッズ_複勝"]))}${gapMark(num(r["複勝オッズ_下限"]), num(r["妥当オッズ_複勝"]), "複勝(下限)")}${colMove(r, "妥当オッズ_複勝", 1, true)}</td>` +
@@ -2858,6 +2859,7 @@ function horseCols(rid) {
     ["馬体重", r => num(r["馬体重"]), -1, "n", ""],
     ["騎手", r => jockeyOf(rid, r), 1, "", "騎手(予想 CSV の時点。騎手変更は予想の作り直しで入る)"],
     ["騎手<br>レーティング", r => jockeyRating(r), -1, "n", "騎乗馬の強さから見込まれる着順と実際の差を50点基準に換算。騎手名に合わせると詳細を表示"],   // 2026-11-22 ユーザーの指示: 2・3着内の右に
+    [`騎手<br>(${esc(venueJockeyLabel(rid))})`, r => venueJockeyRating(r)?.score, -1, "n", "前日までの3年・同じ場と芝ダ（距離不問）。40走未満は薄く表示"],
     ["単勝<br>オッズ", o, 1, "n", ""],   // 11/28 ユーザーの指示: 妥当オッズと左右を入れ替え
     ["妥当オッズ<br>単/複", r => num(r["妥当オッズ_単勝"]), 1, "n", "単勝の妥当オッズで並べる"],
     ["単勝<br>期待値", r => ratio(o(r), num(r["妥当オッズ_単勝"])), -1, "n", "単勝の期待値 = 単勝オッズ ÷ 妥当オッズ(単勝)"],
@@ -3306,6 +3308,29 @@ function jockeyRating(r, {row: p, ambiguous} = jockeyLookup(r)) {
   const n = num(r["騎手レーティング対象数"]);
   return n != null && n > 0 ? num(r["騎手レーティング"]) : null;
 }
+function venueJockeyLabel(rid) {
+  const surface = state.info?.get(rid)?.["芝ダ"] || state.races?.get(rid)?.[0]?.["芝ダ"];
+  return surface ? JYO_NAME(rid.slice(8, 10)) + surface : "場×芝ダ";
+}
+function venueJockeyRating(r) {
+  const rid = r.race_id, venue = rid.slice(8, 10);
+  const surface = state.info?.get(rid)?.["芝ダ"] || r["芝ダ"];
+  const code = jockeyCode(r) || jockeyLookup(r).row?.["コード"];
+  if (!code || !surface) return null;
+  const row = state.peopleConditions?.get(rid.slice(0, 8))?.find(v =>
+    v["区分"] === "騎手" && sameCode(v["コード"], code) && v["芝ダ"] === surface &&
+    String(v["場"] || "").padStart(2, "0") === venue && !v["距離"]);
+  const n = num(row?.["走数"]), score = personScore(num(row?.["値"]));
+  return n > 0 && score != null ? {score, n, condition: JYO_NAME(venue) + surface} : null;
+}
+function venueJockeyCell(r) {
+  const rating = venueJockeyRating(r);
+  if (!rating) return '<span class="dim">-</span>';
+  const {score, n, condition} = rating, level = confidenceLevel(n, "騎手");
+  const label = condition + "（距離不問・前日までの3年）";
+  return `<span class="${level === "低" ? "dim" : ""}" title="${esc(label)} ${n}走・確度 ${level}">${score.toFixed(1)}</span>` +
+    confByRuns(n, "騎手", {}, label);
+}
 function jockeyRatingTitle(r) {
   const lookup = jockeyLookup(r), p = lookup.row;
   if (lookup.ambiguous) return ambiguousPerson("騎手");
@@ -3651,16 +3676,17 @@ function evMove(odds, r, col) {
   return !changeView() || odds == null || !a || !b ? "" : valueMove(odds / b, odds / a, 2);
 }
 // 2着内・3着内(モデルの平均)の変化
+// モデルごとの値(<頭><モデル>_<名前>)の重み付き平均(<モデル>_重み、無ければ等しい重み)。表の2着内・3着内と、その変化で同じものを使う(12/21 Codex Rv)
+function wMean(r, ms, pre, name) { let s = 0, w = 0; for (const m of ms) { const x = num(r[`${pre}${m}_${name}`]); if (x == null) continue; const k = num(r[`${m}_重み`]) ?? 1; s += k * x; w += k; } return w > 0 ? s / w : null; }
 function preTops(r, ms) {
   if (!changeView() || state.noBias) return "";   // 馬場傾向を外した表示には、枠順確定の時点の馬場抜きが無いので出さない(Codex Rv)
   if (num(r["オッズで取消"]) === 1) return "";      // 取消の馬は 2着内・3着内を出さないので変化も出さない(12/21 Codex Rv)
   // 12/21 Codex Rv: 表に出している 平均_2着内・3着内 と、枠順時の同じ列の差で出す(得意モデル表示は favPreApply が同じ出し方で枠順時を作る)。
   // 今の列はあるのに枠順時が無い(調教抜きの表示など)ときは出し方がそろわないので出さない。どちらも無い昔の CSV だけモデルの平均(重み付き)の差
-  const mean = (pre, name) => { let s = 0, w = 0; for (const m of ms) { const x = num(r[`${pre}${m}_${name}`]); if (x == null) continue; const k = num(r[`${m}_重み`]) ?? 1; s += k * x; w += k; } return w > 0 ? s / w : null; };
   const one = name => {
     const cur = num(r[`平均_${name}`]), pre = num(r[`${PRE}平均_${name}`]);
-    if (cur != null && pre == null) return "";
-    const a = cur != null ? pre : mean(PRE, name), b = cur != null ? cur : mean("", name);
+    if ((cur == null) !== (pre == null)) return "";   // 片方だけあるときは出し方がそろわないので出さない(Codex Rv)
+    const a = cur != null ? pre : wMean(r, ms, PRE, name), b = cur != null ? cur : wMean(r, ms, "", name);
     if (a == null || b == null || Math.abs(b - a) < 0.0005) return "";
     return `<span class="chg ${b > a ? "up" : "down"}">${name} ${b > a ? "+" : ""}${((b - a) * 100).toFixed(1)}%</span>`;
   };

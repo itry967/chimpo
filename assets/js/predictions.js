@@ -23,8 +23,8 @@ const state = { races: new Map(), combos: new Map(), plans: new Map(), odds: new
 
 // 読んだデータを空にする(見ているレースと開いている行はそのまま)
 function clearData() {
-  for (const k of ["races", "combos", "plans", "odds", "oddsKind", "info", "results", "pays", "review", "paceEst", "fileUpdated", "fileTime", "loaded", "training"]) state[k].clear();
-  state.band = null; state.strength = null;
+  resetTables();
+  state.loaded.clear();
 }
 
 // ---------- CSV ----------
@@ -79,7 +79,7 @@ function updTag(kinds, rids) {
 }
 
 async function readFile(file, path, modifiedTime) {
-  const rows = parseCSV(await file.text());
+  const rows = file.rows ?? parseCSV(await file.text());
   const name = (path || file.webkitRelativePath || file.name).replace(/\\/g, "/");
   const conditionDay = name.match(/(?:^|\/)(\d{8})\/人のレーティング_条件別\.csv$/)?.[1];
   if (!rows.length && conditionDay) {
@@ -277,16 +277,112 @@ async function walk(entry, out, path = "", top = true) {
   }
 }
 
+// 解析形式を変えたら版を上げる。元データの保存とは別の、失ってもよいキャッシュ。
+const parsedVersion = 1;
+async function parsedStore(name) {
+  try {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open(name, parsedVersion);
+      req.onupgradeneeded = () => {
+        if (req.result.objectStoreNames.contains("rows")) req.result.deleteObjectStore("rows");
+        req.result.createObjectStore("rows");
+      };
+      let blocked = false;
+      req.onerror = reject;
+      req.onblocked = () => { blocked = true; reject(); };
+      req.onsuccess = () => blocked ? req.result.close() : resolve(req.result);
+    });
+    db.onversionchange = () => db.close();
+    return db;
+  } catch { return null; }
+}
+async function cachedRows(db, key, sig, read, valid) {
+  if (!db || !sig) return read();
+  try {
+    const entry = await new Promise((resolve, reject) => {
+      const req = db.transaction("rows").objectStore("rows").get(key);
+      req.onerror = reject;
+      req.onsuccess = () => resolve(req.result);
+    });
+    if (entry?.version === parsedVersion && entry.sig === sig && valid(entry.value)) return entry.value;
+  } catch {}
+  const value = await read();
+  if (value !== null) {
+    try {
+      const tx = db.transaction("rows", "readwrite");
+      tx.onerror = e => e.preventDefault();
+      const store = tx.objectStore("rows");
+      if (Array.isArray(value) && !value.length) store.delete(key);
+      else store.put({ version: parsedVersion, sig, value }, key);
+    } catch {}
+  }
+  return value;
+}
+function pruneRows(db, keys) {
+  if (!db) return;
+  try {
+    const store = db.transaction("rows", "readwrite").objectStore("rows");
+    const req = store.getAllKeys();
+    req.onsuccess = () => {
+      for (const key of req.result) if (!keys.has(key)) store.delete(key);
+    };
+  } catch {}
+}
+// CSV ごとに元の列名を保存し、種類によって異なる必須列の欠落も検出する。
+function validRows(rows, columns) {
+  return Array.isArray(columns) && columns.length > 0 && Array.isArray(rows) && rows.length > 0 &&
+    rows.every(row => row && !Array.isArray(row) && columns.every(col => Object.hasOwn(row, col) && typeof row[col] === "string"));
+}
+function loadGroups(items, dateOf) {
+  const dates = new Set(items.map(dateOf).filter(Boolean));
+  let day;
+  try { day = sessionStorage.getItem("keiba-viewer:dayPage") || sessionStorage.getItem("keiba-viewer:current")?.slice(0, 8); } catch {}
+  if (!dates.has(day)) {
+    const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }).replaceAll("-", "");
+    const stamp = d => Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6));
+    const distance = d => Math.abs(stamp(d) - stamp(today));
+    day = [...dates].sort((a, b) => distance(a) - distance(b) || b.localeCompare(a))[0];
+  }
+  const groups = [[], []];
+  for (const item of items) groups[dateOf(item) && dateOf(item) !== day ? 1 : 0].push(item);
+  return items.length ? groups.filter(group => group.length) : [[]];
+}
+function loadTimer() {
+  if (new URLSearchParams(location.search).get("perf") !== "1") return () => {};
+  const start = performance.mark("viewer-start"), times = {};
+  return label => {
+    const end = performance.mark("viewer-" + label);
+    times[label] = Math.round(performance.measure("viewer-" + label, {start: start.startTime, end: end.startTime}).duration);
+    if (label === "total") console.info("viewer (ms)", times);
+  };
+}
+const tableKeys = "races combos plans odds oddsKind info results pays secs review paceEst fileUpdated fileTime training babaCmp blockBias clockCmp decor goingEst goingRace history jraRate level nobias people peopleConditions predTravel stateBias times timesPre travel".split(" ");
+function resetTables() {
+  for (const key of tableKeys) {
+    state[key]?.clear();
+  }
+  state.band = state.strength = null;
+  paintDecor();
+}
+
 async function loadFiles(list, keepView = false) {
   // 読み直しで変わったファイルが無ければ描き直さない(12/21 Codex の速さの案 ⑥。発走の表示などは別のタイマーで更新)。
   // 入力中で描き直しを見送った分があれば描く(12/21 Codex Rv)
-  if (keepView && !list.length && !state.renderPending) return;
-  let n = 0;
+  if (keepView && !list.length && !state.renderPending && state.races.size) return;
   for (const item of list) {
     const [f, p, modifiedTime] = Array.isArray(item) ? item : [item, null, null];
-    if (f.name.toLowerCase().endsWith(".csv")) n += await readFile(f, p, modifiedTime);
+    if (f.name.toLowerCase().endsWith(".csv")) await readFile(f, p, modifiedTime);
   }
-  if (!n && !state.races.size && !state.band) {
+  if (state.dayPage && ![...state.races.keys()].some(id => id.startsWith(state.dayPage))) state.dayPage = null;
+  if (!state.races.size) {
+    state.current = null;
+    state.renderPending = false;
+    closeRacePopouts();
+    document.getElementById("main").replaceChildren();
+  }
+  if (!state.races.size && !state.band) {
+    document.getElementById("app").hidden = true;
+    document.getElementById("drop").hidden = false;
     document.getElementById("status").textContent = "レースデータがありません。";
   }
   if (state.races.size || state.band) {
@@ -306,6 +402,12 @@ async function loadFiles(list, keepView = false) {
   }
 }
 window.loadFiles = loadFiles;
+document.addEventListener("focusout", () => {
+  if (!state.renderPending) return;
+  setTimeout(() => {
+    if (state.renderPending && !document.activeElement?.matches(EDITING_SEL)) loadFiles([], true);
+  }, 0);
+});
 
 // ---------- Drive取得ページから受け取ったCSV ----------
 // index.html がGoogle認証・Drive取得を行い、IndexedDB経由でCSVを引き渡す。
@@ -313,12 +415,70 @@ function openDriveTransferDb() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open("predictions-drive-transfer", 1);
     req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains("payload")) req.result.createObjectStore("payload"); };
-    req.onsuccess = () => resolve(req.result);
+    let blocked = false;
+    req.onblocked = () => {
+      blocked = true;
+      reject(new Error("別タブで保存先を使用中です。閉じて再試行してください。"));
+    };
+    req.onsuccess = () => blocked ? req.result.close() : resolve(req.result);
     req.onerror = () => reject(req.error || new Error("この端末への保存の読み書きが中断されました。もう一度お試しください。"));
   });
 }
+let previousBundles = new Map();
+async function loadBundles(bundles, keepView, timer) {
+  const db = await parsedStore("viewer-drive-parsed");
+  const next = new Map();
+  const keyOf = b => JSON.stringify([b.date, b.kind]);
+  async function unpack(b, read) {
+    const key = keyOf(b);
+    let sig;
+    try {
+      const bytes = b.blob ? await b.blob.arrayBuffer() : new TextEncoder().encode(b.b64);
+      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      sig = (b.modifiedTime || "") + "|" + Array.from(new Uint8Array(hash)).join(".");
+    } catch {}
+    const old = previousBundles.get(key);
+    const parse = async () => {
+      const data = await read();
+      data.files = (data.files || []).map(({p, t, c}) => {
+        const rows = parseCSV(c);
+        return {p, t, size: c.length, rows, columns: Object.keys(rows[0] || {})};
+      });
+      return data;
+    };
+    const value = sig && old?.sig === sig ? old.value : await cachedRows(db, key, sig, parse,
+      data => data?.date === b.date && data.kind === b.kind && Array.isArray(data.files) &&
+        data.files.length && data.files.every(f => typeof f?.p === "string" && f.p &&
+          Number.isSafeInteger(f.size) && f.size >= 0 && validRows(f.rows, f.columns)));
+    next.set(key, {sig, value});
+    return value;
+  }
+  try {
+    // 更新は全日分の世代を確認してから一括で反映する。
+    const groups = keepView ? [bundles] : loadGroups(bundles, b => b.date);
+    for (const [i, group] of groups.entries()) {
+      const files = await expandBundles(group, unpack);
+      if (keepView && next.size && next.size === previousBundles.size &&
+          [...next].every(([key, entry]) => entry.sig && previousBundles.get(key)?.sig === entry.sig)) {
+        await loadFiles([], true);
+        updateRaceStatus();
+        return true;
+      }
+      if (!i) clearData();
+      await loadFiles(files.map(f => [f, f.path, f.modifiedTime]), keepView || i > 0);
+      if (!i) timer("first");
+      if (i + 1 < groups.length) await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    previousBundles = next;
+    pruneRows(db, new Set(next.keys()));
+    updateRaceStatus();
+    return true;
+  } finally { db?.close(); }
+}
+
 async function consumeDriveTransfer(keepView = false) {
   if (!window.indexedDB) return false;
+  const timer = loadTimer();
   const db = await openDriveTransferDb();
   const payload = await new Promise((resolve, reject) => {
     const tx = db.transaction("payload", "readwrite");
@@ -344,15 +504,17 @@ async function consumeDriveTransfer(keepView = false) {
     tx.onabort = () => reject(tx.error || new Error("この端末への保存の読み書きが中断されました。もう一度お試しください。"));
   });
   db.close();
-  if (payload?.bundles?.length) {
+  if (Array.isArray(payload?.bundles)) {
     document.getElementById("status").textContent = "データを読み込み中…";
-    payload.files = await expandBundles(payload.bundles);
+    try { return await loadBundles(payload.bundles, keepView, timer); }
+    finally { timer("total"); }
   }
   if (!payload?.files?.length) return false;
   document.getElementById("status").textContent = "データを読み込み中…";
   // 取得データは Drive の保存分すべて(変わらなかった分も入る)。表示中の更新(keepView)なら、前回読んだものと比べて
   // 新しく増えた・中身が変わった CSV だけを読む(CSV 1つが表の1か所を丸ごと持つので、読み直せば置き換わる)。
   // 前回あった CSV が消えていたら、消えた分を表から外すために全部を読み直す。
+  previousBundles.clear();
   const pathOf = item => item.path || item.name;
   const sigOf = item => (item.generation || "") + "|" + (item.modifiedTime || "") + "|" + (item.size ?? item.blob?.size ?? "");
   const now = new Map(payload.files.map(item => [pathOf(item), sigOf(item)]));
@@ -373,15 +535,17 @@ async function consumeDriveTransfer(keepView = false) {
 }
 // 1日分のまとめファイル(gzip の JSON。index.html が Drive から取る。2026-11-15 から)を、CSV 1件ずつの形に戻す。
 // 形は {date, kind, files: [{p: 日付のフォルダからのパス, t: CSV の更新時刻, c: CSV の中身}]}
-async function expandBundles(bundles) {
+async function expandBundles(bundles, unpack = (b, read) => read()) {
   if (typeof DecompressionStream === "undefined") {
     throw new Error("このブラウザは圧縮したデータを戻せません。iPhone は iOS 16.4 以降、または新しいブラウザでお試しください。");
   }
   const out = [], versions = new Map();
   for (const b of bundles) {
     if (!b.blob && !b.b64) continue;   // 中身の無い分(前の版のキャッシュ)は飛ばす
-    const text = await new Response((b.blob || new Blob([Uint8Array.from(atob(b.b64), ch => ch.charCodeAt(0))])).stream().pipeThrough(new DecompressionStream("gzip"))).text();
-    const data = JSON.parse(text);
+    const data = await unpack(b, async () => {
+      const text = await new Response((b.blob || new Blob([Uint8Array.from(atob(b.b64), ch => ch.charCodeAt(0))])).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+      return JSON.parse(text);
+    });
     const date = data.date || b.date;
     if (!date || (b.date && data.date && data.date !== b.date) || (b.kind && data.kind && b.kind !== data.kind)) throw new Error("まとめファイルの日付・種類が一致しません。");
     const entries = versions.get(date) || new Map();
@@ -389,8 +553,7 @@ async function expandBundles(bundles) {
     if (entries.has(kind)) throw new Error("まとめファイルの種類が重複しています。");
     entries.set(kind, data.generation || null); versions.set(date, entries);
     for (const f of data.files || []) {
-      out.push({ name: f.p.split("/").pop(), path: "predictions/" + date + "/" + f.p, modifiedTime: f.t, generation: data.generation || "", size: f.c.length,
-        blob: new Blob([f.c], { type: "text/csv" }) });
+      out.push({ name: f.p.split("/").pop(), path: "predictions/" + date + "/" + f.p, modifiedTime: f.t, generation: data.generation || "", size: f.size ?? f.c.length, rows: f.rows });
     }
   }
   for (const entries of versions.values()) {
@@ -402,6 +565,10 @@ async function expandBundles(bundles) {
   return out;
 }
 async function clearDriveTransferCache() {
+  previousBundles.clear();
+  const parsed = await parsedStore("viewer-drive-parsed");
+  pruneRows(parsed, new Set());
+  parsed?.close();
   if (!window.indexedDB) return;
   const db = await openDriveTransferDb();
   await new Promise((resolve, reject) => {
@@ -6740,11 +6907,11 @@ window.addEventListener("message", async event => {
   }
 });
 async function applyDriveUpdate() {
-  // 失敗したら元に戻せるように控えておく(表は消さない。変わった CSV だけを読み直すため。consumeDriveTransfer を見る)
-  const keys = ["races", "combos", "plans", "odds", "oddsKind", "info", "results", "pays", "review", "paceEst", "fileUpdated", "fileTime", "loaded"];
-  const previous = Object.fromEntries(keys.map(key => [key, new Map(state[key])]));
-  const previousBand = state.band, previousStrength = state.strength;
-  const previousCurrent = state.current;
+  // 消去対象と復元対象を共通化。旧形式の差分更新は調教の内側の Map も変更する。
+  const keys = [...tableKeys, "loaded", "band", "strength", "current", "dayPage", "renderPending"];
+  const previous = Object.fromEntries(keys.map(key => [key, state[key] instanceof Map ? new Map(state[key]) : state[key]]));
+  for (const [rid, rows] of previous.training) previous.training.set(rid, new Map(rows));
+  const bundles = new Map(previousBundles);
   try {
     const loaded = await consumeDriveTransfer(true);
     if (!loaded) throw new Error("取得データを受け取れませんでした。");
@@ -6752,8 +6919,10 @@ async function applyDriveUpdate() {
     return true;
   } catch (error) {
     for (const key of keys) state[key] = previous[key];
-    state.band = previousBand; state.strength = previousStrength;
-    state.current = previousCurrent;
+    previousBundles = bundles;
+    paintDecor();
+    document.getElementById("app").hidden = !state.races.size && !state.band;
+    document.getElementById("drop").hidden = !document.getElementById("app").hidden;
     render(false);
     updateRaceStatus();
     document.getElementById("status").textContent = "更新データを反映できませんでした: " + (error?.message || error);

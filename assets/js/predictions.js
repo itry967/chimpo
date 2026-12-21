@@ -4993,7 +4993,12 @@ function renderDayPage(date) {
       ]) +
       `<div class="note" style="margin:0">勝ちタイムと基準(同じ競馬場・芝ダ・距離・馬場状態の過去3年の平均)との差。青い小点は各レースの予想、黄色い小点は各レースの結果、白縁の青い点は予想の平均、黄色い◆は結果の平均。プラスは時計がかかる</div></div></div>`;
     const measurementRow = rs.map(rid => state.races.get(rid)?.[0]).find(r => r && ["含水率_ゴール前", "含水率_4角", "クッション値"].some(k => num(r[k]) != null)) || r0;
-    return `<div class="day-bias"><h4 style="margin:4px 0">${esc(s)}<span class="muted" style="font-weight:400">(${rs.length}レース: ${rs.map(rid => +rid.slice(14, 16) + "R").join("・")})</span></h4>` +
+    // 芝の本日のコース(仮柵 A〜E)。12/21 ユーザーの指示「日別の馬場予想の芝に本日のコース設定を表示して」
+    const railOf = rid => String(state.races.get(rid)?.[0]?.["仮柵"] ?? "").trim();
+    const rails = s === "芝" ? [...new Set(rs.map(railOf).filter(Boolean))] : [];
+    const railDays = rs.map(rid => num(state.races.get(rid)?.[0]?.["仮柵を替えて何日目"])).find(v => v != null);
+    const railChip = rails.length ? ` <span class="chip" title="芝のコース区分(仮柵の位置)。A がいちばん内で、B・C… と外へ。${railDays != null ? `今の位置になって ${railDays} 日目の開催日。` : ""}">${esc(rails.map(x => x + "コース").join("・"))}${railDays != null ? `(${railDays}日目)` : ""}</span>` : "";
+    return `<div class="day-bias"><h4 style="margin:4px 0">${esc(s)}${railChip}<span class="muted" style="font-weight:400">(${rs.length}レース: ${rs.map(rid => +rid.slice(14, 16) + "R").join("・")})</span></h4>` +
       goingRow(rs[0], s, rs.map(rid => state.races.get(rid)?.[0]?.["予想時の馬場状態"])) + babaCompare(rs[0]) + res + clockItem + clockCompare(rs[0]) + (items ? items + biasEvidence(state.races.get(rs[0])?.[0], state.info.get(rs[0]), blockTrail(date, bj, s)) : `<span class="muted">馬場傾向の列がありません</span>`) + `</div>`;
   }).join("");
   h += (bias ? `<div class="day-bias-list">${bias}</div>`   /* 芝 → ダートの順に縦に並べる(11/23 ユーザーの指示) */ : `<div class="muted">この場のレースがありません。</div>`) +

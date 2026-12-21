@@ -3694,6 +3694,8 @@ function preTops(r, ms) {
   const one = name => {
     const cur = num(r[`平均_${name}`]), pre = num(r[`${PRE}平均_${name}`]);
     if ((cur == null) !== (pre == null)) return "";   // 片方だけあるときは出し方がそろわないので出さない(Codex Rv)
+    // 昔の CSV: 両方の時点で値のあるモデルがそろっているときだけ比べる(片方だけ欠けると別の組み合わせの平均を比べてしまう。Codex Rv)
+    if (cur == null && ms.some(m => (num(r[`${m}_${name}`]) == null) !== (num(r[`${PRE}${m}_${name}`]) == null))) return "";
     const a = cur != null ? pre : wMean(r, ms, PRE, name), b = cur != null ? cur : wMean(r, ms, "", name);
     if (a == null || b == null || Math.abs(b - a) < 0.0005) return "";
     return `<span class="chg ${b > a ? "up" : "down"}">${name} ${b > a ? "+" : ""}${((b - a) * 100).toFixed(1)}%</span>`;

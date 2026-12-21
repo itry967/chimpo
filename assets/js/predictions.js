@@ -735,15 +735,22 @@ function canFavorite(rows, fav) {
 }
 // 12/19 ユーザーの指示: 得意モデルのみの表示でも「馬体重確定前からの変化」を出す。枠順時_ のモデル別の勝率から、今と同じ重み・温度で平均し直す
 // (どれかのモデルの枠順時_ が無ければ出さない)。作り直さない列の枠順時_ は、全モデルの平均の値なので消しておく
-function favPreApply(src, out, fav, temp) {
+function favPreApply(src, out, fav, temp, lam = [1, 1]) {
   const PRE = "枠順時_";   // テストは関数だけを取り出して動かすので、ここでも決めておく
   const pm = r => { let s = 0, w = 0; for (const m of fav) { const x = num(r[`${PRE}${m}_勝率`]); if (x == null) return null; const k = num(r[`${m}_重み`]) ?? 1; s += k * x; w += k; } return w > 0 ? s / w : null; };
   const raw = src.map(r => { const v = pm(r); return v != null && v > 0 ? Math.pow(v, temp) : null; });
   const ok = raw.length && raw.every(v => v != null), tot = ok ? raw.reduce((a, b) => a + b, 0) : 0;
   const p = raw.map(v => ok && tot > 0 ? v / tot : null);
   const rank = new Array(p.length); p.map((v, i) => i).sort((a, b) => (p[b] ?? -1) - (p[a] ?? -1)).forEach((i, k) => { rank[i] = p[i] == null ? null : k + 1; });
+  // 12/21 Codex Rv: 2着内・3着内の変化を今の値と同じ出し方で比べるため、枠順時も同じ重みの勝率から λ(枠順時の列があればそれ)で出し直す
+  const pl = k => num(src[0]?.[`${PRE}着順の補正_${k}着`]) ?? lam[k - 2];
+  const fin = ok && tot > 0 && typeof finishDist === "function" ? finishDist(p, 4000, [pl(2), pl(3)]) : null;
   const drop = ["妥当オッズ_単勝", "妥当オッズ_複勝", "平均_2着内", "平均_3着内", "予想着順", "順位の幅", "1着の確率", "2着の確率", "3着の確率", "4着の確率", "5着の確率"];
-  out.forEach((o, i) => { for (const c of drop) if (PRE + c in o) o[PRE + c] = null; o["枠順時_勝率"] = p[i]; o["枠順時_順位"] = rank[i]; });
+  out.forEach((o, i) => {
+    for (const c of drop) if (PRE + c in o) o[PRE + c] = null;
+    o["枠順時_勝率"] = p[i]; o["枠順時_順位"] = rank[i];
+    if (fin) { o[PRE + "平均_2着内"] = fin.pos[0][i] + fin.pos[1][i]; o[PRE + "平均_3着内"] = o[PRE + "平均_2着内"] + fin.pos[2][i]; }
+  });
   return out;
 }
 function favRows(rows, fav) {
@@ -768,7 +775,7 @@ function favRows(rows, fav) {
     for (let k = 1; k <= 5; k++) out[`${k}着の確率`] = fin.pos[k - 1][i];
     return out;
   });
-  favPreApply(active, converted, fav, factors.temp);
+  favPreApply(active, converted, fav, factors.temp, [factors.l2, factors.l3]);
   const mapped = new Map(active.map((r, i) => [r, converted[i]]));
   return rows.map(r => {
     if (mapped.has(r)) return mapped.get(r);
@@ -3646,9 +3653,14 @@ function evMove(odds, r, col) {
 // 2着内・3着内(モデルの平均)の変化
 function preTops(r, ms) {
   if (!changeView() || state.noBias) return "";   // 馬場傾向を外した表示には、枠順確定の時点の馬場抜きが無いので出さない(Codex Rv)
-  const mean = cols => { const v = cols.map(c => num(r[c])).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  if (num(r["オッズで取消"]) === 1) return "";      // 取消の馬は 2着内・3着内を出さないので変化も出さない(12/21 Codex Rv)
+  // 12/21 Codex Rv: 表に出している 平均_2着内・3着内 と、枠順時の同じ列の差で出す(得意モデル表示は favPreApply が同じ出し方で枠順時を作る)。
+  // 今の列はあるのに枠順時が無い(調教抜きの表示など)ときは出し方がそろわないので出さない。どちらも無い昔の CSV だけモデルの平均(重み付き)の差
+  const mean = (pre, name) => { let s = 0, w = 0; for (const m of ms) { const x = num(r[`${pre}${m}_${name}`]); if (x == null) continue; const k = num(r[`${m}_重み`]) ?? 1; s += k * x; w += k; } return w > 0 ? s / w : null; };
   const one = name => {
-    const a = mean(ms.map(m => `${PRE}${m}_${name}`)), b = mean(ms.map(m => `${m}_${name}`));
+    const cur = num(r[`平均_${name}`]), pre = num(r[`${PRE}平均_${name}`]);
+    if (cur != null && pre == null) return "";
+    const a = cur != null ? pre : mean(PRE, name), b = cur != null ? cur : mean("", name);
     if (a == null || b == null || Math.abs(b - a) < 0.0005) return "";
     return `<span class="chg ${b > a ? "up" : "down"}">${name} ${b > a ? "+" : ""}${((b - a) * 100).toFixed(1)}%</span>`;
   };

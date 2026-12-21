@@ -24,6 +24,8 @@
     stallWidth: 1.15,     // ゲートの1枠の幅(m)
     railGap: 1.0,         // 一番内を走る馬の、内ラチからの距離(m)
     railSpare: 0,         // 道中も内ラチから railGap を確保し、空いた内側へ寄れる
+    homeRail: null,       // 最後の直線で一番内を走る馬の内ラチからの距離(m)。null なら railGap。芝の開催が進んで内が傷むと外へ寄る(U77 の表、画面側がサーバーから渡す)。
+                          //   計算した進路を 4 角(直線の turnStart 手前)から全馬同じ量だけ外へずらすだけで、時刻・着順は変えない
     laneGap: 1.3,         // 横に並ぶときに空けたい間隔(m)
     hardGap: 1.0,         // 前後に重なる馬との横の最低の間隔(m。馬体の幅 約0.7m に余裕を足したもの。ゲートの1枠 1.15m より狭い)
     escapeSpeed: 3.0,     // 挟まれたときに横に逃げられる速さ(m/秒)
@@ -470,6 +472,10 @@
       const k = h.s.findIndex(v => v >= D);
       if (k > 0) h.finishTime = times[k - 1] + (D - h.s[k - 1]) / Math.max(h.s[k] - h.s[k - 1], 1e-9) * p.dt;
     });
+    // 芝の傷んだ内を避ける(homeRail): 4角(直線の turnStart 手前)から直線の入口までに、全馬を同じ量だけ外へずらす。
+    //   近くの馬どうしのずれの差は小さい(2.6m 前後で数 cm)ので、ぶつかりも待ちも増えず、時刻・着順は変わらない(U77、12/21 Codex Rv)
+    const wear = Math.max(0, (p.homeRail ?? p.railGap) - p.railGap);
+    if (wear > 0) horses.forEach((h, i) => { for (let k = 0; k < steps; k++) lat[i][k] += wear * Math.min(1, Math.max(0, (h.s[k] - (sHome - p.turnStart)) / p.turnStart)); });
     horses.forEach((h, i) => { h.lat = lat[i]; });
     return { distance: D, winTime: input.winTime, pace: input.pace, approx: !!input.approx, times, dt: p.dt, horses, params: p, stats, sAt, lanes: Object.fromEntries(horses.map((h, i) => [h.umaban, lane[i]])),
              order: horses.slice().sort((a, b) => a.order - b.order).map(h => h.umaban) };

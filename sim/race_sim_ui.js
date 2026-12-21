@@ -276,6 +276,9 @@
         let input=mode==='result' ? RaceSim.fromResult(info,preds,result,review,opts) : RaceSim.fromCsv(info,preds,times,opts);
         if(!input.horses.length) throw Error('再生できる出走馬がいません');
         if(mine) input=MyPredSim.apply(input,mine);
+        // U77: 芝の開催が進んで傷んだ内を避ける幅(m、レース情報.csv の列)。無ければ今までどおり
+        const shift=Number(info['芝の傷んだ内を避ける幅']);
+        if(input.surface==='芝' && shift>0) input={...input,params:{...(input.params||{}),homeRail:RaceSim.DEFAULTS.railGap+shift}};
         const plan=RaceSim.buildPlan(input);
         const surface=input.surface==='ダート'?'dirt':'turf';
         const path=extendRacePath(makeCoursePath(data,$('setting').value,input.distance,surface),150);

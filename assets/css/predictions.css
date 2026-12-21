@@ -377,7 +377,9 @@ td.rvmark[data-m="消"] { color: var(--muted); text-decoration: line-through; }
   background: var(--bg); color: var(--text); }
 .calc select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px; }
 .card.folded > :not(:first-child):not(.overview) { display: none !important; }   /* レースの概要はたたんでも出す */
-.pop-btn { margin-left: 6px; padding: 1px 6px; font-size: 13px; vertical-align: middle; }
+[data-pop] { position: relative; }
+.pop-btn { position: absolute; top: 6px; right: 6px; z-index: 2; margin: 0; padding: 1px 6px; font-size: 13px; line-height: 1.3; }   /* ホップアウトのボタンは各エリアの右上(12/21) */
+:is(h3,h4,summary,.ql):has(> .pop-btn) { padding-right: 34px; }   /* 右に寄せた ？ などとボタンが重ならないように */
 @media (max-width: 760px), (pointer: coarse) { .pop-btn { display: none !important; } }
 .card.folded > :first-child > :not(h2):not(h3):not(.fold-mark):not(.muted):not(.pop-btn) { display: none; }   /* 開閉の印と日付などは残す */   /* 見出しの横のボタンなども隠す */
 .fold-card { cursor: pointer; user-select: none; }

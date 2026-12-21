@@ -501,6 +501,19 @@
 
   // 乱数のモード(フェーズ2): 着順を勝率から順に引き(Plackett–Luce)、差を秒差の幅の中で引く
   function mulberry32(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  // U77(12/21): 芝の傷んだ内(馬が直線で避ける帯)を模型に描くための形。4角(直線の turnStart 手前)から幅 0 で始まり、
+  //   直線の入口で homeRail(m)になって、ゴールの 40m 先まで続く。[{s, width}] を返す(homeRail が無ければ空)。
+  //   色は映像で測った芝の色の比: 新潟 2022 の開催の初日(7/30 1R)と最終日(9/4 5R)の直線の正面の画の芝の中央値
+  //   RGB 128,177,88 → 117,160,95(緑が落ちて少しくすむ)。模型の芝の色 [.30,.70,.34] に同じ比を掛けたもの
+  const WORN_COLOR = [0.30 * 117 / 128, 0.70 * 160 / 177, 0.34 * 95 / 88];
+  function wornBand(plan, step = 4) {
+    const p = plan.params, D = plan.distance, hr = p.homeRail;
+    if (!(hr > p.railGap)) return [];
+    const sHome = plan.sAt.c4, t0 = Math.max(0, sHome - p.turnStart), out = [];
+    for (let s = t0; s <= D + 40 + 1e-9; s += step) out.push({ s, width: hr * Math.min(1, Math.max(0, (s - (sHome - p.turnStart)) / p.turnStart)) });
+    return out;
+  }
+
   function sampleFinish(horses, rand, minGap = DEFAULTS.minGap) {
     const left = horses.slice(), order = [];
     while (left.length) {
@@ -544,5 +557,5 @@
     return difference < -0.2 ? 'ハイ' : difference > 0.2 ? 'スロー' : '平均';
   }
 
-  return { DEFAULTS, supportsRace, savedPrediction, homeStraight, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
+  return { DEFAULTS, WORN_COLOR, wornBand, supportsRace, savedPrediction, homeStraight, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
 });

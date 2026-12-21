@@ -493,19 +493,25 @@
         latHome: h.status !== '中止' && h.reached && Number.isFinite(h.finishTime) ? latHome(i) : null })).filter(c => c.latHome != null);
       const keep = new Set(pickInsideWorn(cands, { ...p, distance: D }).map(c => c.i));
       const moved = (i, k) => lat[i][k] + (keep.has(i) ? 0 : wear * ramp(horses[i].s[k]));
-      // 刻み(dt)の間も、前後の位置と内外を線形に補間して SUB 点ずつ見る(刻みの上だけだと間の接近を見逃す。12/21 Codex Rv 2 回目)
-      const SUB = 8;
+      // 刻み(dt)の間は、前後の差・元の内外の差・ずらしたあとの内外の差がどれも線形に動く。前後に重なる区間(|前後の差| < bodyLength)の
+      // 両端と、その中で内外の差が 0・±hardGap になる点(判定の式が折れる点)とその間の中点を見れば、間の接近も見逃さない(12/21 Codex Rv 3 回目)
+      const roots = (a0, a1, v) => (a1 === a0 ? [] : [(v - a0) / (a1 - a0)]);
       const unsafe = i => {
         for (let k = 0; k < steps - 1; k++) {
           for (let j = 0; j < horses.length; j++) {
             if (j === i) continue;
-            for (let q = 0; q <= SUB; q++) {
-              const u = q / SUB, at = (a, b) => a + (b - a) * u;
-              const ds = at(horses[i].s[k], horses[i].s[k + 1]) - at(horses[j].s[k], horses[j].s[k + 1]);
-              if (Math.abs(ds) >= p.bodyLength) continue;
-              const before = at(lat[i][k], lat[i][k + 1]) - at(lat[j][k], lat[j][k + 1]);
-              const after = at(moved(i, k), moved(i, k + 1)) - at(moved(j, k), moved(j, k + 1));
-              if (before * after < 0 || Math.abs(after) < Math.min(p.hardGap, Math.abs(before)) - 1e-9) return true;
+            const d0 = horses[i].s[k] - horses[j].s[k], d1 = horses[i].s[k + 1] - horses[j].s[k + 1];
+            const b0 = lat[i][k] - lat[j][k], b1 = lat[i][k + 1] - lat[j][k + 1];
+            const m0 = moved(i, k) - moved(j, k), m1 = moved(i, k + 1) - moved(j, k + 1);
+            const inside = u => Math.abs(d0 + (d1 - d0) * u) < p.bodyLength;
+            let us = [0, 1, ...roots(d0, d1, p.bodyLength), ...roots(d0, d1, -p.bodyLength)];
+            for (const v of [0, p.hardGap, -p.hardGap]) us.push(...roots(b0, b1, v), ...roots(m0, m1, v));
+            us = us.filter(u => u >= 0 && u <= 1).sort((x, y) => x - y);
+            const pts = us.flatMap((u, n) => n ? [(us[n - 1] + u) / 2, u] : [u]);
+            for (const u of pts) {
+              if (!inside(u) && !inside(Math.min(1, u + 1e-9)) && !inside(Math.max(0, u - 1e-9))) continue;
+              const before = b0 + (b1 - b0) * u, after = m0 + (m1 - m0) * u;
+              if (before * after < -1e-12 || Math.abs(after) < Math.min(p.hardGap, Math.abs(before)) - 1e-9) return true;
             }
           }
         }
@@ -547,8 +553,8 @@
   function pickInsideWorn(cands, p) {
     const fin = cands.slice().sort((a, b) => a.finishTime - b.finishTime), out = [];
     fin.forEach((c, r) => {
-      if (!(c.order <= p.wornInsideTop) || !(c.latHome < p.railGap + 0.5)) return;
-      const next = fin.slice(r + 1).find(q => q.latHome >= p.homeRail);
+      if (!(c.order <= p.wornInsideTop) || !(c.latHome < p.railGap + 0.5 - 1e-6)) return;   // 境目の位置は計算の誤差を見込む(12/21 Codex Rv 3 回目)
+      const next = fin.slice(r + 1).find(q => q.latHome >= p.homeRail - 1e-6);
       if (next == null) return;
       if ((p.homeRail - c.latHome) * p.wearTurnAngle > (next.finishTime - c.finishTime) * p.distance / c.finishTime + 1e-6) out.push(c);   // 同じ値は通さない(計算の誤差を見込む)
     });

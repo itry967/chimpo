@@ -402,12 +402,7 @@ async function loadFiles(list, keepView = false) {
   }
 }
 window.loadFiles = loadFiles;
-document.addEventListener("focusout", () => {
-  if (!state.renderPending) return;
-  setTimeout(() => {
-    if (state.renderPending && !document.activeElement?.matches(EDITING_SEL)) loadFiles([], true);
-  }, 0);
-});
+
 
 // ---------- Drive取得ページから受け取ったCSV ----------
 // index.html がGoogle認証・Drive取得を行い、IndexedDB経由でCSVを引き渡す。
@@ -3012,6 +3007,12 @@ function nobiasCard(rid, rows) {
   return h + `</table></div><div class="note">馬場傾向の特徴量(当日・前の開催日・この開催・過去の同じ週の内外と前後)を、そのコースのふだん(同じ競馬場・芝ダの前日までの3年の平均)に置き換えて、同じモデルで予想し直したもの。` +
     `「今回の馬場がいつもと同じだったら」の予想。差 = 今の勝率 − 馬場抜きの勝率(ポイント)で、+ は今の馬場傾向で上がっている馬。時計・雨などは置き換えていない。表示用で、推奨馬券には使わない。</div></div>`;
 }
+onRaceDocument("focusout", () => {
+  if (!state.renderPending) return;
+  setTimeout(() => {
+    if (state.renderPending && !raceInputActive()) loadFiles([], true);
+  }, 0);
+});
 onRaceDocument("change", e => {
   if (e.target?.id !== "nobiasView") return;
   state.nobiasOn = e.target.checked;

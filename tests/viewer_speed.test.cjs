@@ -94,6 +94,18 @@ const { chromium } = require("playwright");
       return [expansions, state.races.size, state.races.get(state.current)?.[0].horse_name];
     }, items);
     assert.deepEqual(await update(bundles), [0,2,"合成甲"]);
+    await page.evaluate(() => {
+      const card = document.querySelector("#main [data-pop]");
+      openRacePopout(card,state.current);
+      const p = [...racePopouts.values()][0];
+      const input = p.doc.body.appendChild(p.doc.createElement("input"));
+      input.focus();
+      showRacePopout(p,card,state.current,true);
+      if (!state.renderPending) throw Error("別画面の描画保留なし");
+      input.blur();
+    });
+    await page.waitForFunction(() => !state.renderPending);
+    await page.evaluate(() => closeRacePopouts());
     bundles[0] = pack(dates[0], "合成乙");
     assert.deepEqual(await update(bundles), [1,2,"合成乙"]);
     assert.deepEqual(await update(bundles.slice(1)), [1,1,"合成甲"]);

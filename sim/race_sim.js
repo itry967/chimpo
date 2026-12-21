@@ -24,6 +24,8 @@
     stallWidth: 1.15,     // ゲートの1枠の幅(m)
     railGap: 1.0,         // 一番内を走る馬の、内ラチからの距離(m)
     railSpare: 0,         // 道中も内ラチから railGap を確保し、空いた内側へ寄れる
+    wearTurnAngle: Math.PI / 2,   // 4角の傷んだ内を避けて外を回るときに曲がる角度(rad)。外を回って増える道のり ≒ 寄る幅 × この角度
+    wornInsideTop: 3,     // 傷んだ内を通してよいのは、この着順以内の馬だけ
     homeRail: null,       // 最後の直線で一番内を走る馬の内ラチからの距離(m)。null なら railGap。芝の開催が進んで内が傷むと外へ寄る(U77 の表、画面側がサーバーから渡す)。
                           //   計算した進路を 4 角(直線の turnStart 手前)から全馬同じ量だけ外へずらすだけで、時刻・着順は変えない
     laneGap: 1.3,         // 横に並ぶときに空けたい間隔(m)
@@ -474,10 +476,27 @@
     });
     // 芝の傷んだ内を避ける(homeRail): 4角(直線の turnStart 手前)から直線の入口までに、全馬を同じ量だけ外へずらす。
     //   近くの馬どうしのずれの差は小さい(2.6m 前後で数 cm)ので、ぶつかりも待ちも増えず、時刻・着順は変わらない(U77、12/21 Codex Rv)
-    const wear = Math.max(0, (p.homeRail ?? p.railGap) - p.railGap);
-    if (wear > 0) horses.forEach((h, i) => { for (let k = 0; k < steps; k++) lat[i][k] += wear * Math.min(1, Math.max(0, (h.s[k] - (sHome - p.turnStart)) / p.turnStart)); });
+    //   ただし傷んだ内を通る馬もいる(ユーザー 12/21): 直線の入口で内ラチ沿い(railGap + 0.5m 未満)にいる馬が外を回ると、
+    //   道のりが (homeRail - その馬の内外) × wearTurnAngle 増える。もともと帯より外(homeRail 以上)を通っていて外へ回る必要のない馬のうち、
+    //   すぐ後ろでゴールする馬との差(ゴールの時刻の差 × 平均の速さ)がそれより小さければ、外を回ると時刻・着順と辻褄が合わない。
+    //   その馬はずらさずに内を通す(「内を駆け抜けて勝つ」形なので、wornInsideTop 着以内の馬だけ)。ほかの馬は外へ寄るだけなので、その馬とはぶつからない
+    const wear = Math.max(0, (p.homeRail ?? p.railGap) - p.railGap), insideWorn = [];
+    if (wear > 0) {
+      const kAt = h => h.s.findIndex(v => v >= sHome);
+      const fin = horses.map((h, i) => i).filter(i => Number.isFinite(horses[i].finishTime) && kAt(horses[i]) >= 0).sort((a, b) => horses[a].finishTime - horses[b].finishTime);
+      const keep = new Set();
+      fin.forEach((i, r) => {
+        const h = horses[i], li = lat[i][kAt(h)];
+        if (r >= p.wornInsideTop || li >= p.railGap + 0.5) return;
+        const next = fin.slice(r + 1).find(j => lat[j][kAt(horses[j])] >= p.homeRail);
+        if (next == null) return;
+        const margin = (horses[next].finishTime - h.finishTime) * D / h.finishTime;
+        if ((p.homeRail - li) * p.wearTurnAngle > margin) { keep.add(i); insideWorn.push(h.umaban); }
+      });
+      horses.forEach((h, i) => { if (!keep.has(i)) for (let k = 0; k < steps; k++) lat[i][k] += wear * Math.min(1, Math.max(0, (h.s[k] - (sHome - p.turnStart)) / p.turnStart)); });
+    }
     horses.forEach((h, i) => { h.lat = lat[i]; });
-    return { distance: D, winTime: input.winTime, pace: input.pace, approx: !!input.approx, times, dt: p.dt, horses, params: p, stats, sAt, lanes: Object.fromEntries(horses.map((h, i) => [h.umaban, lane[i]])),
+    return { distance: D, winTime: input.winTime, pace: input.pace, approx: !!input.approx, times, dt: p.dt, horses, params: p, stats, sAt, insideWorn, lanes: Object.fromEntries(horses.map((h, i) => [h.umaban, lane[i]])),
              order: horses.slice().sort((a, b) => a.order - b.order).map(h => h.umaban) };
   }
 

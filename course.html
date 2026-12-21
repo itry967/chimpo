@@ -66,10 +66,22 @@ function smoothNakayamaMerge(outer,inner,poles){
   let start=0;for(let i=1;i<n;i++)if(Math.hypot(outer[i][0]-marker[0],outer[i][1]-marker[1])<Math.hypot(outer[start][0]-marker[0],outer[start][1]-marker[1]))start=i;
   let end=-1;for(let k=0;k<n;k++){const i=(start+k)%n;if(near(outer[i])<1.5){end=i;break}}
   if(end<0)return outer;
-  let count=0,length=0;while(count<n-4&&length<60){const a=outer[(end-count+n)%n],b=outer[(end-count-1+n)%n];length+=Math.hypot(a[0]-b[0],a[1]-b[1]);count++}
-  if(count<4||count>=n-4)return outer;
-  start=(end-count+n)%n;const a=outer[start],b=outer[end],before=outer[(start-3+n)%n],after=outer[(end+3)%n],unit=(x,y)=>{const l=Math.hypot(x,y)||1;return [x/l,y/l]},u=unit(a[0]-before[0],a[1]-before[1]),v=unit(after[0]-b[0],after[1]-b[1]),out=outer.map(p=>p.slice()),span=Math.hypot(b[0]-a[0],b[1]-a[1]);
-  for(let j=1;j<count;j++){const t=j/count,t2=t*t,t3=t2*t,h00=2*t3-3*t2+1,h10=t3-2*t2+t,h01=-2*t3+3*t2,h11=t3-t2,i=(start+j)%n,candidate=[h00*a[0]+h10*span*u[0]+h01*b[0]+h11*span*v[0],h00*a[1]+h10*span*u[1]+h01*b[1]+h11*span*v[1],outer[i][2]];if(near(candidate)>=Math.min(.5,near(outer[i]))-.01)out[i]=candidate}
+  // Project onto the approach chord. Ease only at the two ends.
+  const out=outer.map(p=>p.slice()),b=outer[end],back=[0];
+  const at=j=>outer[(end-j+n)%n];
+  while(back.length<n&&back.at(-1)<196){
+    const j=back.length,p=at(j),q=at(j-1);
+    back.push(back[j-1]+Math.hypot(p[0]-q[0],p[1]-q[1]));
+  }
+  const anchor=back.findIndex(s=>s>=155);
+  if(anchor<0)return outer;
+  const a=at(anchor),dx=a[0]-b[0],dy=a[1]-b[1],den=dx*dx+dy*dy;
+  if(!den)return outer;
+  for(let j=1;j<back.length;j++){
+    const p=at(j),s=back[j],t=((p[0]-b[0])*dx+(p[1]-b[1])*dy)/den;
+    const u=Math.max(0,Math.min(1,s/18,(196-s)/41)),w=u*u*(3-2*u);
+    out[(end-j+n)%n]=[p[0]+w*(b[0]+t*dx-p[0]),p[1]+w*(b[1]+t*dy-p[1]),p[2]];
+  }
   return out;
 }
 function turfCourse(d,distance){return d?.turf_course_by_distance?.[Number(distance)]}
@@ -319,12 +331,58 @@ function showJumpRoute(d,mark){
   mark(d.jump_obstacles[6].xyz,'大いけ垣','#174d27');
  }
 }
-function scenery(d,selected){
+function courseTerrain(points,base,scale){
+ // Diffuse the measured heights into the infield and apron on a 5 m grid.
+ const step=5;
+ let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+ for(const [x,y] of points){
+  x0=Math.min(x0,x-120);y0=Math.min(y0,y-120);
+  x1=Math.max(x1,x+120);y1=Math.max(y1,y+120);
+ }
+ const w=Math.ceil((x1-x0)/step)+1,h=Math.ceil((y1-y0)/step)+1;
+ const z=new Float32Array(w*h).fill(Infinity),queue=[];
+ for(const [x,y,e] of points){
+  const i=Math.floor((x-x0)/step)+w*Math.floor((y-y0)/step);
+  for(const k of [i,i+1,i+w,i+w+1]){
+   if(!Number.isFinite(z[k]))queue.push(k);
+   z[k]=Math.min(z[k],(e-base)*scale-.06);
+  }
+ }
+ const fixed=queue.length;
+ for(let n=0;n<queue.length;n++){
+  const i=queue[n];
+  for(const j of [i-w,i+w,i-1,i+1])if(z[j]===Infinity&&Math.abs(i%w-j%w)<=1){z[j]=z[i];queue.push(j)}
+ }
+ for(let pass=0;pass<32;pass++)for(let n=fixed;n<queue.length;n++){
+  const i=queue[n],x=i%w;
+  if(x&&x<w-1&&i>=w&&i<w*(h-1))z[i]=(z[i-1]+z[i+1]+z[i-w]+z[i+w])/4;
+ }
+ function at(x,y){
+  const u=Math.min(w-1.001,Math.max(0,(x-x0)/step)),v=Math.min(h-1.001,Math.max(0,(y-y0)/step));
+  const a=Math.floor(u),b=Math.floor(v),i=a+b*w,s=u-a,t=v-b;
+  return s+t<=1?z[i]*(1-s-t)+z[i+1]*s+z[i+w]*t:z[i+w+1]*(s+t-1)+z[i+1]*(1-t)+z[i+w]*(1-s);
+ }
+ function draw(emit){
+  const vertex=i=>[x0+i%w*step,z[i],y0+Math.floor(i/w)*step];
+  for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){
+   const i=x+y*w;
+   for(const j of [i,i+1,i+w,i+1,i+w+1,i+w])emit(vertex(j));
+  }
+ }
+ return {at,draw};
+}
+function jumpRailGap(d,route,rail,mask){
+ if(!d.jump_routes?.[route])return mask;
+ return rail.map(([x,y],i)=>mask?.[i]||d.jumps.some(j=>j.center?.some(p=>(x-p[0])**2+(y-p[1])**2<121)));
+}
+function scenery(d,selected,terrain=null){
+ const floor=(x,y)=>terrain?terrain.at(x,y):ground;
  const points=[];const collect=x=>{if(!Array.isArray(x))return;if(x.length>=3&&x.slice(0,3).every(Number.isFinite)){points.push(x);return}for(const v of x)collect(v)};
  for(const a of [selected.rail,selected.inner_rail,selected.outer_rail,d.turf.outer,d.turf.inner_band,d.turf.outer_band,d.dirt?.rail,d.dirt?.outer])collect(a);
  for(const ch of [...Object.values(d.chutes||{}).flat(),...(selected.chutes||[]),...(d.dirt?.chutes||[])])for(const k of ['quad','inner','outer','dirt_inner','dirt_outer'])collect(ch?.[k]);
  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),zs=points.map(p=>p[2]),xmin=Math.min(...xs)-55,xmax=Math.max(...xs)+55,ymin=Math.min(...ys)-55,ymax=Math.max(...ys)+55,ground=(Math.min(...zs,...(d.jumps||[]).flatMap(j=>j.center?.map(p=>p[2])||[]))-base-1)*zScale,extent=2200,c=[.58,.72,.46];
  for(const p of [[-extent,ground,-extent],[extent,ground,-extent],[-extent,ground,extent],[extent,ground,-extent],[extent,ground,extent],[-extent,ground,extent]])push(p,c);
+ terrain?.draw(p=>push(p,c));
  const site=courseSites[d.name];
  if(!site)return ground;
  const [ox,oy,sx,sy]=site.map;
@@ -333,7 +391,8 @@ function scenery(d,selected){
   for(const [u,v,w,l,h,angle=0] of site.roofs){
    const [x,y]=point([u,v]),a=angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>[x+(i*w*c-j*l*s)/2,ground,y+(i*w*s+j*l*c)/2]);
-   const roof=corners.map(([x,g,y])=>[x,g+h,y]);
+   for(const p of corners)p[1]=floor(p[0],p[2]);
+   const roof=corners.map(([u,g,v])=>[u,floor(x,y)+h,v]);
    for(let i=0;i<4;i++){
     const j=(i+1)%4;
     for(const p of [corners[i],corners[j],roof[j],corners[i],roof[j],roof[i]])push(p,i%2?[.52,.56,.56]:[.73,.72,.65]);
@@ -341,8 +400,18 @@ function scenery(d,selected){
    for(const i of [0,1,2,0,2,3])push(roof[i],[.82,.84,.81]);
   }
   if(site.pond){
-   const edge=site.pond.map(point).map(([x,y])=>[x,ground+.12,y]);
-   for(let i=2;i<edge.length;i++)for(const p of [edge[0],edge[i-1],edge[i]])push(p,[.25,.57,.61]);
+   const edge=site.pond.map(point).map(([x,y])=>[x,floor(x,y)+.12,y]);
+   // Subdivide long pond triangles so the fitted ground cannot hide the water.
+   function water(a,b,c){
+    if(Math.max(Math.hypot(a[0]-b[0],a[2]-b[2]),Math.hypot(a[0]-c[0],a[2]-c[2]),Math.hypot(b[0]-c[0],b[2]-c[2]))<8){
+     for(const p of [a,b,c])push(p,[.25,.57,.61]);
+     return;
+    }
+    const mid=(p,q)=>{const x=(p[0]+q[0])/2,y=(p[2]+q[2])/2;return [x,floor(x,y)+.12,y]};
+    const u=mid(a,b),v=mid(b,c),w=mid(c,a);
+    water(a,u,w);water(b,v,u);water(c,w,v);water(u,v,w);
+   }
+   for(let i=2;i<edge.length;i++)water(edge[0],edge[i-1],edge[i]);
   }
  }
  const stand=typeof standSpec==='function'?standSpec(d):d.stand;
@@ -350,8 +419,8 @@ function scenery(d,selected){
   for(const [x,y,w,h,a] of visions(d.name)){
    const c=Math.cos(a),s=Math.sin(a),steel=[.42,.46,.48];
    const side=(stand.cx-x)*(-s)+(stand.cy-y)*c>0?1:-1;
-   const bottom=Math.max(0,ground)+5;
-   for(const t of [-.36,0,.36])sceneryBox(x+t*w*c,y+t*w*s,ground,1.6,bottom-ground+1,2,a,steel);
+   const bottom=floor(x,y)+5;
+   for(const t of [-.36,0,.36]){const u=x+t*w*c,v=y+t*w*s,g=floor(u,v);sceneryBox(u,v,g,1.6,bottom-g+1,2,a,steel)}
    sceneryBox(x,y,bottom,w+1,h+1,3,a,steel);
    sceneryBox(x-side*s*1.6,y+side*c*1.6,bottom+.5,w,h,.3,a,[.06,.15,.2]);
   }
@@ -365,6 +434,7 @@ function scenery(d,selected){
    const x=x0+(x1-x0)*i/n+rand()*4-2,y=y0+(y1-y0)*i/n+rand()*4-2;
    const height=7+rand()*7,radius=3+rand()*3,trunk=[.32,.25,.14],green=.27+rand()*.13;
    if(blocked(x,y))continue;
+   const ground=floor(x,y);
   for(const q of [[[x-.45,ground,y],[x+.45,ground,y],[x+.45,ground+height*.5,y],[x-.45,ground+height*.5,y]],[[x,ground,y-.45],[x,ground,y+.45],[x,ground+height*.5,y+.45],[x,ground+height*.5,y-.45]]])for(const j of [0,1,2,0,2,3])push(q[j],trunk);
   for(let layer=0;layer<2;layer++){const bottom=ground+height*(.28+layer*.27),top=ground+height*(.78+layer*.22),r=radius*(1-layer*.23);for(let j=0;j<7;j++){const a=j*Math.PI*2/7,b=(j+1)*Math.PI*2/7,col=[green*.48,green*(.9+j*.025),green*.45];for(const p of [[x+r*Math.cos(a),bottom,y+r*Math.sin(a)],[x+r*Math.cos(b),bottom,y+r*Math.sin(b)],[x,top,y]])push(p,col)}}
  }
@@ -404,33 +474,75 @@ function tokyoTurfChute(d,key,ch){if(d.name==='東京競馬場'&&key!=='A'&&ch?.
 function nakayamaDirt1200Masks(d,active,inner,outer,poles){if(d.name!=='中山競馬場'||active?.surface!=='dirt'||active.distance!==1200||!active.path?.points||!inner?.length||!outer?.length)return null;const inside=crossingMask(inner,active.path.points),outside=Array(outer.length).fill(false),extend=(rail,mask,i,metres)=>{let dist=0;for(let count=0;count<rail.length&&dist<metres;count++){mask[i]=true;const j=(i+1)%rail.length;dist+=Math.hypot(rail[j][0]-rail[i][0],rail[j][1]-rail[i][1]);i=j}};const hit=inside.findIndex(Boolean);if(hit>=0)extend(inner,inside,hit,65);const pole=poles?.find(p=>p.remain_m===1400);if(pole?.xyz){let i=outer.reduce((best,p,j)=>Math.hypot(p[0]-pole.xyz[0],p[1]-pole.xyz[1])<Math.hypot(outer[best][0]-pole.xyz[0],outer[best][1]-pole.xyz[1])?j:best,0);extend(outer,outside,i,25)}return {inside,outside}}
 function chuteRail(d,key,active,tokyo1600=null){if(!active||active.hideHanshinDirtChute)return;const turf=d.turf[key],baseChute=chuteFor(d,turf,active.surface,active.distance),ch=active.surface==='turf'?tokyoTurfChute(d,key,baseChute):baseChute;if(!ch)return;const line=tokyo1600?.line||ch.inner||(ch.quad?[ch.quad[1],ch.quad[0]]:null);if(!line||line.length<2)return;const main=turf.rail||turf.outer_rail||turf.inner_rail;const edge=smoothEntry(line);railGeometry(edge,Array(edge.length-1).fill(true),false,[.96,.98,.90],main?railWinding(main):1)}
 
-function build(d){verts=[];lines=[];markers=[];const key=document.querySelector('#setting').value||'A',turf=d.turf||{},selected=turf[key],rail=selected.rail||selected.inner_rail;base=d.goal?.[2]??rail[0][2];if(walk?.active){walk.rails=[];walk.quads=walkBuildSurfaces(d,key,document.querySelector('#walkSurface').value)}const groundY=scenery(d,selected);const norm=a=>a.map(p=>[p[0],p[1],p[2]-base]);const band=(a,b,c,closed=true)=>{if(a&&b){const x=closed?smoothLoop(a):a,y=closed?smoothLoop(b):b;strip(closed?loop(norm(x)):norm(x),closed?loop(norm(y)):norm(y),c)}};const turfGround=turf.A||selected,groundRail=turfGround.rail||turfGround.inner_rail;if(turf.outer)band(groundRail,fitTurfEdge(groundRail,turf.outer,31,41),[.30,.70,.34]);else {band(turfGround.inner_rail,fitTurfEdge(turfGround.inner_rail,turf.inner_band,20,32),[.30,.70,.34]);if(turfGround.outer_rail&&turf.outer_band)band(turfGround.outer_rail,fitTurfEdge(turfGround.outer_rail,turf.outer_band,24,32),[.30,.70,.34])}if(document.querySelector("#showJumps").checked){
-
- const sand=document.querySelector('#showDirt').checked&&d.dirt;
- for(const j of d.jumps||[]){
-  const grass=[.53,.73,.38];
-  if(!j.center||!sand){band(j.rail,j.outer,grass,!j.center);continue}
-  // Split the crossing into narrow ribbons so the sand edge follows the track.
-  const inside=(p,ring)=>{
-   let hit=false;
-   for(let i=0,k=ring.length-1;i<ring.length;k=i++){
-    const a=ring[i],b=ring[k];
-    if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<a[0]+(p[1]-a[1])*(b[0]-a[0])/(b[1]-a[1]))hit=!hit;
-   }
-   return hit;
-  };
-  const edge=t=>j.rail.map((p,i)=>p.map((v,k)=>v+t*(j.outer[i][k]-v)));
-  let a=j.rail;
-  for(let n=1;n<=10;n++){
-   const b=edge(n/10);
-   for(let i=1;i<a.length;i++){
-    const p=a[i].map((v,k)=>(v+b[i][k]+a[i-1][k]+b[i-1][k])/4);
-    if(inside(p,sand.outer)!==inside(p,sand.rail))continue;
-    band([a[i-1],a[i]],[b[i-1],b[i]],grass,false);
-   }
-   a=b;
+function jumpMesh(jumps,bands,emit){
+ // Use the same diagonal as strip, with a spatial index over the flat courses.
+ const grid=new Map();
+ function cells(t,visit){
+  const x=t.map(p=>Math.floor(p[0]/24)),y=t.map(p=>Math.floor(p[1]/24));
+  for(let i=Math.min(...x);i<=Math.max(...x);i++)
+   for(let j=Math.min(...y);j<=Math.max(...y);j++)visit(i+','+j);
+ }
+ function triangles(a,b,visit){
+  for(let i=1;i<Math.min(a.length,b.length);i++){
+   visit([a[i-1],a[i],b[i-1]]);
+   visit([a[i],b[i],b[i-1]]);
   }
  }
+ const side=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+ for(const [a,b] of bands)triangles(a,b,t=>{
+  const area=side(...t);
+  if(Math.abs(area)<1e-9)return;
+  if(area<0)t.reverse();
+  cells(t,k=>{
+   if(!grid.has(k))grid.set(k,[]);
+   grid.get(k).push(t);
+  });
+ });
+ function subtract(poly,t){
+  // Keep the exterior of each half-plane and pass its interior to the next edge.
+  for(let i=0;i<3;i++)if(poly.every(p=>side(t[i],t[(i+1)%3],p)<=1e-9))return [poly];
+  const pieces=[];
+  for(let i=0;i<3&&poly.length>=3;i++){
+   const a=t[i],b=t[(i+1)%3],inside=[],outside=[];
+   let q=poly.at(-1),u=side(a,b,q);
+   for(const p of poly){
+    const v=side(a,b,p);
+    if((u<0)!==(v<0)){
+     const cross=q.map((x,k)=>x+(p[k]-x)*u/(u-v));
+     inside.push(cross);outside.push(cross);
+    }
+    (v<0?outside:inside).push(p);
+    q=p;u=v;
+   }
+   if(outside.length>=3)pieces.push(outside);
+   poly=inside;
+  }
+  return pieces;
+ }
+ for(const j of jumps){
+  if(!j.center)continue;
+  // Ease the final half-width into the rail instead of leaving a square cap.
+  const edge=a=>!j.id.startsWith('to')?a:a.map((p,i)=>{
+   const t=Math.min(1,(j.meters.at(-1)-j.meters[i])/24);
+   return p.map((x,k)=>j.center[i][k]+(x-j.center[i][k])*t*t*(3-2*t));
+  });
+  triangles(edge(j.rail),edge(j.outer),tri=>{
+   const candidates=new Set();
+   cells(tri,k=>grid.get(k)?.forEach(t=>candidates.add(t)));
+   let parts=[tri];
+   for(const t of candidates){
+    parts=parts.flatMap(p=>subtract(p,t));
+    if(!parts.length)break;
+   }
+   for(const p of parts)for(let i=2;i<p.length;i++)
+    if(Math.abs(side(p[0],p[i-1],p[i]))>1e-8)emit([p[0],p[i-1],p[i]]);
+  });
+ }
+}
+function build(d){verts=[];lines=[];markers=[];const key=document.querySelector('#setting').value||'A',turf=d.turf||{},selected=turf[key],rail=selected.rail||selected.inner_rail;base=d.goal?.[2]??rail[0][2];if(walk?.active){walk.rails=[];walk.quads=walkBuildSurfaces(d,key,document.querySelector('#walkSurface').value)}const surfaces=[];const norm=a=>a.map(p=>[p[0],p[1],p[2]-base]);const flatBands=d.jump_routes&&document.querySelector('#showJumps').checked?[]:null;const band=(a,b,c,closed=true)=>{if(a&&b){const x=closed&&d.name==='中山競馬場'&&a===turfGround.outer_rail?smoothNakayamaMerge(smoothLoop(a),smoothLoop(turfGround.inner_rail),turfGround.outer_poles):closed?smoothLoop(a):a,y=closed?smoothLoop(b):b;const sides=[closed?loop(x):x,closed?loop(y):y];
+ surfaces.push(sides);flatBands?.push(sides);strip(closed?loop(norm(x)):norm(x),closed?loop(norm(y)):norm(y),c)}};const turfGround=turf.A||selected,groundRail=turfGround.rail||turfGround.inner_rail;if(turf.outer)band(groundRail,fitTurfEdge(groundRail,turf.outer,31,41),[.30,.70,.34]);else {band(turfGround.inner_rail,fitTurfEdge(turfGround.inner_rail,turf.inner_band,20,32),[.30,.70,.34]);if(turfGround.outer_rail&&turf.outer_band)band(turfGround.outer_rail,fitTurfEdge(turfGround.outer_rail,turf.outer_band,24,32),[.30,.70,.34])}if(document.querySelector("#showJumps").checked){
+
+ for(const j of d.jumps||[])if(!j.center)band(j.rail,j.outer,[.53,.73,.38]);
  for(const {number,xyz:[x,y,z],angle,h,depth} of d.jump_obstacles||[]){
   if(number>=8&&d.jump_routes?.[document.querySelector('#jumpRoute').value]?.finish!=='outer')continue;
   const bottom=(z-base)*zScale;
@@ -451,9 +563,12 @@ function build(d){verts=[];lines=[];markers=[];const key=document.querySelector(
   if(number!==1)box(0,(depth-.1)/2,h*.65,18,.1,.1,white);
  }
 }const dirt=d.dirt||{};if(document.querySelector('#showDirt').checked)band(dirt.rail,dirt.outer,[.86,.68,.43]);const innerRail=selected.inner_rail?smoothLoop(selected.inner_rail):null,outerRail=selected.outer_rail?(d.name==='中山競馬場'?smoothNakayamaMerge(smoothLoop(selected.outer_rail),innerRail,selected.outer_poles):smoothLoop(selected.outer_rail)):null;const surface=run?.surface||document.querySelector('#runSurface').value,distance=run?.distance||Number(document.querySelector('#runDistance').value),tokyoTurf=selected.rail?smoothLoop(selected.rail):null,dirtRail=dirt.rail?smoothLoop(dirt.rail):null,tokyo1600=tokyoDirt1600Rails(d,tokyoTurf,dirtRail,surface,distance);let active=run; if(!active){try{active={surface,distance,path:makeCoursePath(d,key,distance,surface)}}catch(e){active={surface,distance,path:null}}}if(typeof window!=='undefined'&&window.setGatePath)window.setGatePath(active.path,d);const dirt1200=nakayamaDirt1200Masks(d,active,innerRail,outerRail,selected.outer_poles);if(document.querySelector('#showGoalLine').checked){const stripe=(r,e,w)=>{const g=goalStripe(r,e,d.goal,w);if(g)strip(g.inner.map(p=>[p[0],p[1],p[2]-base+.15/zScale]),g.outer.map(p=>[p[0],p[1],p[2]-base+.15/zScale]),[1,.04,.04])};const turfEdge=turf.outer?fitTurfEdge(groundRail,turf.outer,31,41):fitTurfEdge(groundRail,turf.inner_band,20,32);stripe(tokyoTurf||innerRail,smoothLoop(turfEdge),32);if(dirtRail&&document.querySelector('#showDirt').checked)stripe(dirtRail,dirt.outer?smoothLoop(dirt.outer):null,25)}if(tokyoTurf)railRibbon(tokyoTurf,[.96,.98,.90],null,tokyo1600?.hidden,!!tokyo1600,active.path);const hanshinDirt2000=d.name==='阪神競馬場'&&surface==='dirt'&&distance===2000,wideCross=hanshinDirt2000&&active.path?hanshinDirt2000Mask(innerRail,active.path):null,insideHidden=wideCross?wideCross.map((v,i)=>v||!!dirt1200?.inside?.[i]):dirt1200?.inside;
- const jumpGap=(rail,mask)=>!d.jump_routes||!document.querySelector('#showJumps').checked?mask:
-  rail.map(([x,y],i)=>mask?.[i]||d.jumps.some(j=>j.center.some(p=>(x-p[0])**2+(y-p[1])**2<121)));
- if(innerRail)railRibbon(innerRail,[.96,.98,.90],null,jumpGap(innerRail,insideHidden),false,active.path);if(outerRail){const surface=run?.surface||document.querySelector('#runSurface').value,distance=run?.distance||Number(document.querySelector('#runDistance').value),outer=useOuterEntry(d,surface,distance)&&!run?.innerRailPhase,merge=outer||(d.name==='中山競馬場'&&surface==='turf'&&distance===2500&&!run?.innerRailPhase),hidden=outerEntryMask(outerRail,innerRail,selected.outer_poles,outer,merge);if(dirt1200)for(let i=0;i<hidden.length;i++)hidden[i]||=dirt1200.outside[i];if(hanshinDirt2000&&active.path){const cross=hanshinDirt2000Mask(outerRail,active.path);for(let i=0;i<hidden.length;i++)hidden[i]||=cross[i]}railRibbon(outerRail,[.96,.98,.90],innerRail,hidden,false,active.path)}if(dirtRail&&document.querySelector('#showDirt').checked)railRibbon(dirtRail,[.9,.9,.85],null,jumpGap(dirtRail,null),!!tokyo1600,active.path);chuteRail(d,key,active,tokyo1600);const mark=(xyz,text,color,type='label',runOption=null)=>{if(Array.isArray(xyz)&&xyz.length>=3)markers.push({xyz,text,color,type,runOption})};showJumpRoute(d,mark);const pole=(p,rail,color,rgb)=>{if(!Number.isInteger(p.remain_m/200))return;const xyz=insideRail(p.xyz,rail);furlongPole(xyz,rgb,rail,p.remain_m/200);mark(xyz,String(p.remain_m/200),color,'pole')};if(document.querySelector('#showChutes').checked){const chutes=[...(d.chutes?.A||[]).map(ch=>({ch,kind:'turf'})),...((d.turf_course_by_distance?selected:turfGround).chutes||[]).map(ch=>({ch,kind:'turf'})),...(document.querySelector('#showDirt').checked?(d.chutes?.dirt||dirt.chutes||[]).map(ch=>({ch,kind:'dirt'})):[])];for(const {ch,kind} of chutes){drawChute(ch,kind,band,dirt.outer);const startChute=kind==='turf'?tokyoTurfChute(d,key,ch):ch;if(document.querySelector('#showStarts').checked)mark(ch.dist&&d.courseLoops&&(!ch.course||!turfCourse(d,ch.dist)||ch.course===turfCourse(d,ch.dist))?makeCoursePath(d,key,ch.dist,kind).points[0]:startChute.start,`${ch.course||(kind==='dirt'?'ダ':'芝')}${ch.dist||''}m`,kind==='dirt'?'#8b4d1a':'#1854bd','label',ch.dist?{distance:ch.dist,surface:kind==='dirt'?'dirt':'turf'}:null)}}if(document.querySelector('#showStarts').checked){for(const s of selected.starts||[])mark(d.courseLoops&&(!turfCourse(d,s.dist)||s.course===turfCourse(d,s.dist))?makeCoursePath(d,key,s.dist,'turf').points[0]:s.xyz,`${s.course||'芝'}${s.dist}m`,'#1854bd','label',{distance:s.dist,surface:'turf'});if(document.querySelector('#showDirt').checked)for(const s of dirt.starts||[])mark(d.courseLoops?makeCoursePath(d,key,s.dist,'dirt').points[0]:s.xyz,`ダ${s.dist}m`,'#8b4d1a','label',{distance:s.dist,surface:'dirt'});}if(document.querySelector('#showPoles').checked){const turfRail=innerRail||smoothLoop(selected.rail),dirtRail=dirt.rail?smoothLoop(dirt.rail):null;for(const p of selected.poles||[])pole(p,turfRail,'#b72d35',[.72,.18,.2]);for(const p of selected.outer_poles||[])pole(p,outerRail,'#b72d35',[.72,.18,.2]);if(document.querySelector('#showDirt').checked&&dirtRail)for(const p of dirt.poles||[])pole(p,dirtRail,'#285fc2',[.16,.37,.76])}if(document.querySelector('#showTowers').checked)for(const t of d.towers||[])tower({...t,xyz:[t.xyz[0],t.xyz[1],t.xyz[2]-base]});if(d.goal){
+ const jumpGap=(rail,mask)=>jumpRailGap(d,flatBands&&!run?document.querySelector('#jumpRoute').value:'',rail,mask);
+ if(innerRail)railRibbon(innerRail,[.96,.98,.90],null,jumpGap(innerRail,insideHidden),false,active.path);if(outerRail){const surface=run?.surface||document.querySelector('#runSurface').value,distance=run?.distance||Number(document.querySelector('#runDistance').value),outer=useOuterEntry(d,surface,distance)&&!run?.innerRailPhase,merge=outer||(d.name==='中山競馬場'&&surface==='turf'&&distance===2500&&!run?.innerRailPhase),hidden=outerEntryMask(outerRail,innerRail,selected.outer_poles,outer,merge);if(dirt1200)for(let i=0;i<hidden.length;i++)hidden[i]||=dirt1200.outside[i];if(hanshinDirt2000&&active.path){const cross=hanshinDirt2000Mask(outerRail,active.path);for(let i=0;i<hidden.length;i++)hidden[i]||=cross[i]}railRibbon(outerRail,[.96,.98,.90],innerRail,jumpGap(outerRail,hidden),false,active.path)}if(dirtRail&&document.querySelector('#showDirt').checked)railRibbon(dirtRail,[.9,.9,.85],null,jumpGap(dirtRail,null),!!tokyo1600,active.path);chuteRail(d,key,active,tokyo1600);const mark=(xyz,text,color,type='label',runOption=null)=>{if(Array.isArray(xyz)&&xyz.length>=3)markers.push({xyz,text,color,type,runOption})};showJumpRoute(d,mark);const pole=(p,rail,color,rgb)=>{if(!Number.isInteger(p.remain_m/200))return;const xyz=insideRail(p.xyz,rail);furlongPole(xyz,rgb,rail,p.remain_m/200);mark(xyz,String(p.remain_m/200),color,'pole')};if(document.querySelector('#showChutes').checked){const chutes=[...(d.chutes?.A||[]).map(ch=>({ch,kind:'turf'})),...((d.turf_course_by_distance?selected:turfGround).chutes||[]).map(ch=>({ch,kind:'turf'})),...(document.querySelector('#showDirt').checked?(d.chutes?.dirt||dirt.chutes||[]).map(ch=>({ch,kind:'dirt'})):[])];for(const {ch,kind} of chutes){drawChute(ch,kind,band,dirt.outer);const startChute=kind==='turf'?tokyoTurfChute(d,key,ch):ch;if(document.querySelector('#showStarts').checked)mark(ch.dist&&d.courseLoops&&(!ch.course||!turfCourse(d,ch.dist)||ch.course===turfCourse(d,ch.dist))?makeCoursePath(d,key,ch.dist,kind).points[0]:startChute.start,`${ch.course||(kind==='dirt'?'ダ':'芝')}${ch.dist||''}m`,kind==='dirt'?'#8b4d1a':'#1854bd','label',ch.dist?{distance:ch.dist,surface:kind==='dirt'?'dirt':'turf'}:null)}}
+ if(flatBands)jumpMesh(d.jumps,flatBands,tri=>{
+  for(const [x,y,z] of tri)push([x,(z-base+.02)*zScale,y],[.53,.73,.38]);
+ });
+ if(document.querySelector('#showStarts').checked){for(const s of selected.starts||[])mark(d.courseLoops&&(!turfCourse(d,s.dist)||s.course===turfCourse(d,s.dist))?makeCoursePath(d,key,s.dist,'turf').points[0]:s.xyz,`${s.course||'芝'}${s.dist}m`,'#1854bd','label',{distance:s.dist,surface:'turf'});if(document.querySelector('#showDirt').checked)for(const s of dirt.starts||[])mark(d.courseLoops?makeCoursePath(d,key,s.dist,'dirt').points[0]:s.xyz,`ダ${s.dist}m`,'#8b4d1a','label',{distance:s.dist,surface:'dirt'});}if(document.querySelector('#showPoles').checked){const turfRail=innerRail||smoothLoop(selected.rail),dirtRail=dirt.rail?smoothLoop(dirt.rail):null;for(const p of selected.poles||[])pole(p,turfRail,'#b72d35',[.72,.18,.2]);for(const p of selected.outer_poles||[])pole(p,outerRail,'#b72d35',[.72,.18,.2]);if(document.querySelector('#showDirt').checked&&dirtRail)for(const p of dirt.poles||[])pole(p,dirtRail,'#285fc2',[.16,.37,.76])}if(document.querySelector('#showTowers').checked)for(const t of d.towers||[])tower({...t,xyz:[t.xyz[0],t.xyz[1],t.xyz[2]-base]});if(d.goal){
   const place=(r,surface,label,color)=>{
     const p=goalPosition(d.goal,r,d.name);
     if(document.querySelector('#showGoals').checked)goalModel(p,r,d.name,surface);
@@ -461,7 +576,26 @@ function build(d){verts=[];lines=[];markers=[];const key=document.querySelector(
   };
   place(innerRail||tokyoTurf,'turf','ゴール','#bd2828');
   if(dirtRail&&document.querySelector('#showDirt').checked)place(dirtRail,'dirt','ゴール（ダート）','#285fc2');
-}standVerts=[];if(document.querySelector('#showStand').value!=='off'){const start=verts.length;grandstand(d,rail,groundY);standVerts=verts.splice(start)}memorialVerts=[];if(document.querySelector('#showStand').value!=='off'){const start=verts.length;memorialStand(d,groundY);memorialVerts=verts.splice(start)}if(memorialBuffer)gl.deleteBuffer(memorialBuffer);memorialBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,memorialBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(memorialVerts),gl.STATIC_DRAW);if(standBuffer)gl.deleteBuffer(standBuffer);standBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,standBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(standVerts),gl.STATIC_DRAW);if(buf)gl.deleteBuffer(buf);buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([...verts,...lines]),gl.STATIC_DRAW);drawProfile(d)}
+}
+ // Sample across each ribbon too, so the terrain stays below its interior.
+ const samples=[];
+ for(const [a,b] of [...surfaces,...(flatBands?d.jumps.filter(j=>j.center).map(j=>[j.rail,j.outer]):[])]){
+  for(let i=0;i<Math.min(a.length,b.length);i++){
+   const n=Math.ceil(Math.hypot(a[i][0]-b[i][0],a[i][1]-b[i][1])/4)||1;
+   for(let k=0;k<=n;k++)samples.push(a[i].map((v,j)=>v+(b[i][j]-v)*k/n));
+  }
+ }
+ const terrain=courseTerrain(samples,base,zScale),groundY=scenery(d,selected,terrain);
+ // Close the last centimetres at both edges without changing the track elevation.
+ for(const pair of surfaces)for(const edge of pair){
+  strip(norm(edge),edge.map(([x,y])=>[x,y,terrain.at(x,y)/zScale]),[.58,.72,.46]);
+ }
+ function foundation(start){
+  for(let i=start;i<verts.length;i+=6)if(verts[i+1]<=groundY+.001)
+   verts[i+1]=terrain.at(verts[i],verts[i+2]);
+  return verts.splice(start);
+ }
+ standVerts=[];if(document.querySelector('#showStand').value!=='off'){const start=verts.length;grandstand(d,rail,groundY);standVerts=foundation(start)}memorialVerts=[];if(document.querySelector('#showStand').value!=='off'){const start=verts.length;memorialStand(d,groundY);memorialVerts=foundation(start)}if(memorialBuffer)gl.deleteBuffer(memorialBuffer);memorialBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,memorialBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(memorialVerts),gl.STATIC_DRAW);if(standBuffer)gl.deleteBuffer(standBuffer);standBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,standBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(standVerts),gl.STATIC_DRAW);if(buf)gl.deleteBuffer(buf);buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([...verts,...lines]),gl.STATIC_DRAW);drawProfile(d)}
 // 現在位置から次のゴール前通過までの模型距離を求める。
 let profileScale=null;function profileGoalDistances(path,goal){const result=[];if(!path?.points?.length||!goal)return result;let best=null;for(let i=0;i<path.points.length;i++){const p=path.points[i],dist=Math.hypot(p[0]-goal[0],p[1]-goal[1]);if(dist<55){if(!best||dist<best.dist)best={dist,at:path.lengths[i]}}else if(best){if(best.at>5)result.push(best.at);best=null}}if(best&&best.at>5)result.push(best.at);if(!result.length||path.total-result.at(-1)>5)result.push(path.total);return result}
 function updateProfilePosition(){const dot=document.querySelector('#profilePosition');if(!dot||!profileScale||!run?.path)return;const path=run.path,at=Math.max(0,Math.min(1,run.fraction||0))*path.total,goals=run.profileGoals||(run.profileGoals=profileGoalDistances(path,data.goal)),next=goals.find(v=>v>=at-1e-6)??path.total,remaining=Math.max(0,next-at),p=sampleRun(path,run.fraction||0).xyz,{maxX,lo,hi}=profileScale,x=30+(1-Math.min(maxX,remaining)/maxX)*195,y=95-(p[2]-base-lo)/(hi-lo)*82;dot.setAttribute('cx',x.toFixed(2));dot.setAttribute('cy',Math.max(8,Math.min(95,y)).toFixed(2));dot.setAttribute('visibility','visible');const height=document.querySelector('#profileHeight');if(height){const metres=p[2]-base;height.textContent=(Math.abs(metres)<.005?0:metres).toFixed(2)+'m';height.hidden=false}}
@@ -599,7 +733,20 @@ function measuredCourse(d,key,distance,surface){
   if(from<0||from>=path.total)throw Error('発走位置が走路外です');
   const points=courseSlice(path,from,path.total);
   for(let i=0;i<laps;i++)points.push(...finalLoop.points.slice(1));
-  const result=measuredPath(points);
+  let result=measuredPath(points);
+  if(grass&&d.name==='中山競馬場'&&distance===2500){
+    // Move the inside stall out 4 m. Fade the offset over the first 65 m.
+    const side=railWinding(rail),shifted=points.map((p,i)=>{
+      const t=result.lengths[i]/65;
+      if(t>=1)return p;
+      const a=sampleRun(result,Math.max(0,result.lengths[i]-8)/result.total).xyz;
+      const b=sampleRun(result,(result.lengths[i]+8)/result.total).xyz;
+      const k=4*side*(1-t)**2/Math.hypot(b[0]-a[0],b[1]-a[1]);
+      return [p[0]+k*(b[1]-a[1]),p[1]-k*(b[0]-a[0]),p[2]];
+    });
+    const entry=measuredPath(shifted);
+    result=measuredPath(courseSlice(entry,entry.total-distance,entry.total));
+  }
   result.runOut=finalLoop.points;
   result.firstGoalFraction=change?(result.total-finalLoop.total)/result.total:null;
   return result;
@@ -610,7 +757,7 @@ function makeCoursePath(d,key,distance,surface){
   if(!d.coursePaths.has(id))d.coursePaths.set(id,measuredCourse(d,key,Number(distance),surface));
   return d.coursePaths.get(id);
 }
-function startRun(distance=Number(document.querySelector('#runDistance').value),surface=document.querySelector('#runSurface').value){if(!data)return;try{document.querySelector('#runSurface').value=surface;updateRunDistances(distance);document.querySelector('#runDistance').value=String(distance);run={path:makeCoursePath(data,document.querySelector('#setting').value,distance,surface),distance,surface,started:performance.now(),last:null,elapsed:0,fraction:0,finished:false};lookYaw=0;lookPitch=0;resetSimulationCamera();build(data);document.querySelector('#pauseRun').disabled=false;document.querySelector('#pauseRun').textContent='一時停止';document.querySelector('#runStatus').textContent='発走まで 3 秒'}catch(e){document.querySelector('#runStatus').textContent=e.message}}
+function startRun(distance=Number(document.querySelector('#runDistance').value),surface=document.querySelector('#runSurface').value){if(!data)return;try{document.querySelector('#jumpRoute').value='';document.querySelector('#runSurface').value=surface;updateRunDistances(distance);document.querySelector('#runDistance').value=String(distance);run={path:makeCoursePath(data,document.querySelector('#setting').value,distance,surface),distance,surface,started:performance.now(),last:null,elapsed:0,fraction:0,finished:false};lookYaw=0;lookPitch=0;resetSimulationCamera();build(data);document.querySelector('#pauseRun').disabled=false;document.querySelector('#pauseRun').textContent='一時停止';document.querySelector('#runStatus').textContent='発走まで 3 秒'}catch(e){document.querySelector('#runStatus').textContent=e.message}}
 function stopRun(){const hadRun=!!run;run=null;if(hadRun&&data)build(data);document.querySelector('#countdown').style.display='none';document.querySelector('#pauseRun').disabled=true;document.querySelector('#pauseRun').textContent='一時停止';document.querySelector('#runView').value='normal';document.querySelector('#runStatus').textContent='待機中'}
 function lookDirection(before,after,yaw,pitch){const dx=after[0]-before[0],dy=after[1]-before[1],dz=after[2]-before[2],heading=Math.atan2(dx,dy)+yaw,tilt=Math.max(-Math.PI*.48,Math.min(Math.PI*.48,Math.atan2(dz,Math.hypot(dx,dy))+pitch)),c=Math.cos(tilt);return [Math.sin(heading)*c,Math.sin(tilt),Math.cos(heading)*c]}
 function tpsCamera(point,heading,yaw,pitch,distance){const a=heading+yaw,c=Math.cos(pitch),d=Math.max(3,Math.min(80,distance)),target=[point[0],point[1]+1.25,point[2]],eye=[target[0]-Math.sin(a)*c*d,Math.max(point[1]+.4,target[1]+Math.sin(pitch)*d),target[2]-Math.cos(a)*c*d],delta=target.map((v,i)=>v-eye[i]),n=Math.hypot(...delta)||1;return {eye,forward:delta.map(v=>v/n)}}
@@ -663,7 +810,7 @@ canvas.addEventListener('contextmenu',e=>{if(!run||document.querySelector('#runV
 // １本指で移動、２本指で回転・ピンチ拡縮する。
 const touchPoints=new Map();let touchGesture=null,touchMulti=false;function touchMetrics(){const p=[...touchPoints.values()].slice(0,2);return p.length<2?null:{x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2,span:Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)}}
 bindScenery(document.querySelector('#showScenery'),['showGoals','showTowers','showJumps','showBuildings','showVision','showTrees'].map(id=>document.getElementById(id)),()=>{if(data)build(data)});
-canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});canvas.setPointerCapture(e.pointerId);if(touchPoints.size>=2){touchMulti=true;touchGesture=touchMetrics();drag=false;pointerStart=null;return}}if(e.button===2&&(!run||document.querySelector('#runView').value==='normal')){drag=true;dragButton=2;last=e;pointerStart=null;canvas.setPointerCapture(e.pointerId);e.preventDefault();return}if(e.button!==0)return;drag=true;dragButton=0;last=e;pointerStart=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)});canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&touchPoints.has(e.pointerId)){touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});if(touchMulti){const next=touchMetrics();if(next&&touchGesture&&(!run||document.querySelector('#runView').value==='normal')){az+=(next.x-touchGesture.x)*.008;el=Math.max(0,Math.min(Math.PI/2,el+(next.y-touchGesture.y)*.008));if(touchGesture.span>1&&next.span>1)zoom=Math.max(.45,Math.min(120,zoom*next.span/touchGesture.span))}else if(next&&touchGesture&&run&&document.querySelector('#runView').value==='tps'&&touchGesture.span>1&&next.span>1){tpsDistance=Math.max(3,Math.min(80,tpsDistance*touchGesture.span/next.span))}touchGesture=next;return}}if(!drag)return;const dx=e.clientX-last.clientX,dy=e.clientY-last.clientY;if((dragButton===2||e.pointerType==='touch')&&(!run||document.querySelector('#runView').value==='normal')){const rect=canvas.getBoundingClientRect();viewCenter=panCenter(viewCenter,mat(),dx,dy,rect.width,rect.height)}else if(run&&document.querySelector('#runView').value==='tps'){tpsYaw-=dx*.006;tpsPitch=Math.max(-.15,Math.min(1.2,tpsPitch+dy*.006))}else if(run&&document.querySelector('#runView').value!=='normal'){lookYaw+=dx*.006;lookPitch=Math.max(-Math.PI*.45,Math.min(Math.PI*.45,lookPitch-dy*.006))}else{az+=dx*.008;el=Math.max(0,Math.min(Math.PI/2,el+dy*.008))}last=e});canvas.addEventListener('pointerup',e=>{if(e.pointerType==='touch'){touchPoints.delete(e.pointerId);if(touchMulti){touchGesture=touchMetrics();if(!touchPoints.size)touchMulti=false;drag=false;pointerStart=null;return}}if(e.button!==dragButton)return;drag=false;if(pointerStart&&Math.hypot(e.clientX-pointerStart[0],e.clientY-pointerStart[1])<4){const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;const hit=hitRegions.find(h=>x>=h.x&&x<=h.x+h.w&&y>=h.y&&y<=h.y+h.h);if(hit)startRun(hit.distance,hit.surface)}pointerStart=null});canvas.addEventListener('pointercancel',e=>{if(e.pointerType==='touch'){touchPoints.delete(e.pointerId);touchGesture=touchMetrics();if(!touchPoints.size)touchMulti=false}drag=false;pointerStart=null});canvas.addEventListener('wheel',e=>{e.preventDefault();if(run&&document.querySelector('#runView').value==='tps')tpsDistance=Math.max(3,Math.min(80,tpsDistance*Math.exp(e.deltaY*.001)));else if(run&&document.querySelector('#runView').value==='jockey')jockeyFov=Math.max(20,Math.min(120,jockeyFov+e.deltaY*.05));else if(!run||document.querySelector('#runView').value==='normal')zoom=Math.max(.45,Math.min(120,zoom*Math.exp(-e.deltaY*.001)));},{passive:false});document.querySelector('#venue').onchange=e=>load(e.target.value);document.querySelector('#reset').onclick=()=>{if(run&&document.querySelector('#runView').value==='tps'){tpsYaw=0;tpsPitch=.28;tpsDistance=7}else if(run&&document.querySelector('#runView').value!=='normal'){jockeyFov=60;lookYaw=0;lookPitch=0}else{az=-.8;el=.85;zoom=1;viewCenter=[0,0,0]}};document.querySelector('#topView').onclick=()=>{document.querySelector('#runView').value='normal';el=Math.PI/2};document.querySelector('#setting').onchange=()=>{if(!walk?.active)stopRun();build(data);if(walk?.active){walkChoices();canvas.focus()}};document.querySelector('#runPace').oninput=e=>{const seconds=Number(e.target.value);document.querySelector('#runPaceValue').value=seconds.toFixed(1);document.querySelector('#runPaceKmh').value=(720/seconds).toFixed(1)};document.querySelector('#runSurface').onchange=()=>{stopRun();updateRunDistances();if(data)build(data)};document.querySelector('#runDistance').onchange=()=>{stopRun();if(data)build(data)};document.querySelector('#startRun').onclick=()=>startRun();document.querySelector('#stopRun').onclick=stopRun;for(const [id,f] of [['#runSeek',e=>e.target.value],['#runBack',()=>(run?.elapsed||0)-5],['#runForward',()=>(run?.elapsed||0)+5]])document.querySelector(id)[id==='#runSeek'?'oninput':'onclick']=e=>seekRun(run,f(e),performance.now(),Number(document.querySelector('#runPace').value));document.querySelector('#pauseRun').onclick=()=>{if(!run||run.finished)return;const paused=togglePause(run,performance.now(),Number(document.querySelector('#runPace').value));document.querySelector('#pauseRun').textContent=paused?'再開':'一時停止'};document.querySelector('#height').oninput=e=>{zScale=Number(e.target.value);document.querySelector('#heightValue').textContent=zScale+'倍';if(data)build(data)};for(const id of ['showStand'])document.querySelector('#'+id).onchange=()=>{if(data)build(data)};for(const id of ['showChutes','showStarts','showPoles','showDirt','showGoalLine'])document.querySelector('#'+id).onchange=()=>{if(data)build(data)};// 表示している走路の帯を小さな四角形に分け、芝・ダートと発走引き込み線の範囲を保持する。
+canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});canvas.setPointerCapture(e.pointerId);if(touchPoints.size>=2){touchMulti=true;touchGesture=touchMetrics();drag=false;pointerStart=null;return}}if(e.button===2&&(!run||document.querySelector('#runView').value==='normal')){drag=true;dragButton=2;last=e;pointerStart=null;canvas.setPointerCapture(e.pointerId);e.preventDefault();return}if(e.button!==0)return;drag=true;dragButton=0;last=e;pointerStart=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)});canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&touchPoints.has(e.pointerId)){touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});if(touchMulti){const next=touchMetrics();if(next&&touchGesture&&(!run||document.querySelector('#runView').value==='normal')){az+=(next.x-touchGesture.x)*.008;el=Math.max(0,Math.min(Math.PI/2,el+(next.y-touchGesture.y)*.008));if(touchGesture.span>1&&next.span>1)zoom=Math.max(.45,Math.min(120,zoom*next.span/touchGesture.span))}else if(next&&touchGesture&&run&&document.querySelector('#runView').value==='tps'&&touchGesture.span>1&&next.span>1){tpsDistance=Math.max(3,Math.min(80,tpsDistance*touchGesture.span/next.span))}touchGesture=next;return}}if(!drag)return;const dx=e.clientX-last.clientX,dy=e.clientY-last.clientY;if((dragButton===2||e.pointerType==='touch')&&(!run||document.querySelector('#runView').value==='normal')){const rect=canvas.getBoundingClientRect();viewCenter=panCenter(viewCenter,mat(),dx,dy,rect.width,rect.height)}else if(run&&document.querySelector('#runView').value==='tps'){tpsYaw-=dx*.006;tpsPitch=Math.max(-.15,Math.min(1.2,tpsPitch+dy*.006))}else if(run&&document.querySelector('#runView').value!=='normal'){lookYaw+=dx*.006;lookPitch=Math.max(-Math.PI*.45,Math.min(Math.PI*.45,lookPitch-dy*.006))}else{az+=dx*.008;el=Math.max(0,Math.min(Math.PI/2,el+dy*.008))}last=e});canvas.addEventListener('pointerup',e=>{if(e.pointerType==='touch'){touchPoints.delete(e.pointerId);if(touchMulti){touchGesture=touchMetrics();if(!touchPoints.size)touchMulti=false;drag=false;pointerStart=null;return}}if(e.button!==dragButton)return;drag=false;if(pointerStart&&Math.hypot(e.clientX-pointerStart[0],e.clientY-pointerStart[1])<4){const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;const hit=hitRegions.find(h=>x>=h.x&&x<=h.x+h.w&&y>=h.y&&y<=h.y+h.h);if(hit)startRun(hit.distance,hit.surface)}pointerStart=null});canvas.addEventListener('pointercancel',e=>{if(e.pointerType==='touch'){touchPoints.delete(e.pointerId);touchGesture=touchMetrics();if(!touchPoints.size)touchMulti=false}drag=false;pointerStart=null});canvas.addEventListener('wheel',e=>{e.preventDefault();if(run&&document.querySelector('#runView').value==='tps')tpsDistance=Math.max(3,Math.min(80,tpsDistance*Math.exp(e.deltaY*.001)));else if(run&&document.querySelector('#runView').value==='jockey')jockeyFov=Math.max(20,Math.min(120,jockeyFov+e.deltaY*.05));else if(!run||document.querySelector('#runView').value==='normal')zoom=Math.max(.45,Math.min(120,zoom*Math.exp(-e.deltaY*.001)));},{passive:false});document.querySelector('#venue').onchange=e=>load(e.target.value);document.querySelector('#reset').onclick=()=>{if(run&&document.querySelector('#runView').value==='tps'){tpsYaw=0;tpsPitch=.28;tpsDistance=7}else if(run&&document.querySelector('#runView').value!=='normal'){jockeyFov=60;lookYaw=0;lookPitch=0}else{az=-.8;el=.85;zoom=1;viewCenter=[0,0,0]}};document.querySelector('#topView').onclick=()=>{document.querySelector('#runView').value='normal';el=Math.PI/2};document.querySelector('#setting').onchange=()=>{if(!walk?.active)stopRun();build(data);if(walk?.active){walkChoices();canvas.focus()}};document.querySelector('#runPace').oninput=e=>{const seconds=Number(e.target.value);document.querySelector('#runPaceValue').value=seconds.toFixed(1);document.querySelector('#runPaceKmh').value=(720/seconds).toFixed(1)};document.querySelector('#runSurface').onchange=()=>{stopRun();document.querySelector("#jumpRoute").value="";updateRunDistances();if(data)build(data)};document.querySelector('#runDistance').onchange=()=>{stopRun();document.querySelector('#jumpRoute').value='';if(data)build(data)};document.querySelector('#startRun').onclick=()=>startRun();document.querySelector('#stopRun').onclick=stopRun;for(const [id,f] of [['#runSeek',e=>e.target.value],['#runBack',()=>(run?.elapsed||0)-5],['#runForward',()=>(run?.elapsed||0)+5]])document.querySelector(id)[id==='#runSeek'?'oninput':'onclick']=e=>seekRun(run,f(e),performance.now(),Number(document.querySelector('#runPace').value));document.querySelector('#pauseRun').onclick=()=>{if(!run||run.finished)return;const paused=togglePause(run,performance.now(),Number(document.querySelector('#runPace').value));document.querySelector('#pauseRun').textContent=paused?'再開':'一時停止'};document.querySelector('#height').oninput=e=>{zScale=Number(e.target.value);document.querySelector('#heightValue').textContent=zScale+'倍';if(data)build(data)};for(const id of ['showStand'])document.querySelector('#'+id).onchange=()=>{if(data)build(data)};for(const id of ['showChutes','showStarts','showPoles','showDirt','showGoalLine'])document.querySelector('#'+id).onchange=()=>{if(data)build(data)};// 表示している走路の帯を小さな四角形に分け、芝・ダートと発走引き込み線の範囲を保持する。
 function walkBuildSurfaces(d,key,surface){const quads=[],add=(inner,outer,closed=false)=>{if(!inner?.length||!outer?.length)return;const a=closed?smoothLoop(inner):inner,b=closed?smoothLoop(outer):outer,n=Math.min(a.length,b.length),count=closed?n:n-1;for(let i=0;i<count;i++){const j=(i+1)%n,q=[a[i],a[j],b[j],b[i]],xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);quads.push({q,minX:Math.min(...xs)-.01,maxX:Math.max(...xs)+.01,minY:Math.min(...ys)-.01,maxY:Math.max(...ys)+.01})}},turf=d.turf,ground=turf.A,baseRail=ground.rail||ground.inner_rail;if(surface==='dirt')add(d.dirt?.rail,d.dirt?.outer,true);else if(turf.outer)add(baseRail,fitTurfEdge(baseRail,turf.outer,31,41),true);else{add(ground.inner_rail,fitTurfEdge(ground.inner_rail,turf.inner_band,20,32),true);if(ground.outer_rail&&turf.outer_band)add(ground.outer_rail,fitTurfEdge(ground.outer_rail,turf.outer_band,24,32),true)}const selected=turf[key]||ground,chutes=surface==='dirt'?[...(d.dirt?.chutes||[]),...(d.chutes?.dirt||[])]:[...(selected.chutes||[]),...(d.chutes?.A||[])];for(const ch of chutes){if(ch.inner&&ch.outer)add(ch.inner,ch.outer);else if(ch.quad)add([ch.quad[0],ch.quad[1]],[ch.quad[3],ch.quad[2]])}return quads}
 function walkInside(quads,p){const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),tri=(a,b,c)=>{const x=cross(a,b,p),y=cross(b,c,p),z=cross(c,a,p);return (x>=-1e-6&&y>=-1e-6&&z>=-1e-6)||(x<=1e-6&&y<=1e-6&&z<=1e-6)};return quads.some(({q,minX,maxX,minY,maxY})=>p[0]>=minX&&p[0]<=maxX&&p[1]>=minY&&p[1]<=maxY&&(tri(q[0],q[1],q[2])||tri(q[0],q[2],q[3])))}
 function walkCanMove(w,from,to){const distPoint=(p,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],den=dx*dx+dy*dy,t=den?Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/den)):0;return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy)},cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]),length=Math.hypot(to[0]-from[0],to[1]-from[1]),steps=Math.max(1,Math.ceil(length/.3));for(let j=1;j<=steps;j++){const t=j/steps,p=[from[0]+(to[0]-from[0])*t,from[1]+(to[1]-from[1])*t];if(!walkInside(w.quads,p))return false}for(const [a,b] of w.rails||[]){if(Math.max(from[0],to[0])+.65<Math.min(a[0],b[0])||Math.min(from[0],to[0])-.65>Math.max(a[0],b[0])||Math.max(from[1],to[1])+.65<Math.min(a[1],b[1])||Math.min(from[1],to[1])-.65>Math.max(a[1],b[1]))continue;const c1=cross(from,to,a),c2=cross(from,to,b),c3=cross(a,b,from),c4=cross(a,b,to);if(c1*c2<0&&c3*c4<0)return false;const before=distPoint(from,a,b),after=distPoint(to,a,b);if(after<.65&&after<before-.001)return false}return true}

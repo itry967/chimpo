@@ -1,4 +1,4 @@
-﻿const test=require('node:test');
+const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -161,7 +161,112 @@ test('Nakayama flights and remaining metres',{skip:!nakayama},()=>{
    prev=remain_m;
   }
   if(m>=4100)assert.deepEqual(r.flights.map(o=>Math.round(o.remain_m)),m===4100?
-   [4044,3675,3558,3377,2742,2319,1699,1496,1314,895,509]:
-   [4194,3824,3708,3526,2891,2469,1848,1645,1464,1021,723,165]);
+   [4045,3676,3559,3378,2742,2320,1700,1496,1314,895,509]:
+   [4194,3825,3708,3527,2892,2469,1849,1645,1464,1021,723,165]);
+ }
+});
+function jumpSurfaces(d){
+ const source=['smoothLoop','fitTurfEdge','drawChute','clipChukyoGrass','hanshinDirtChuteBands','sampleOpenLine'].map(name=>html.split('\n').find(l=>l.startsWith('function '+name+'('))).join('\n');
+ const {smoothLoop,fitTurfEdge,drawChute,jumpMesh}=new Function('data','document',
+  source+'\n'+html.slice(html.indexOf('function jumpMesh('),html.indexOf('function build(d)'))+
+  'return {smoothLoop,fitTurfEdge,drawChute,jumpMesh}')(d,{querySelector:()=>({checked:true})});
+ const bands=[],grass=[],t=d.turf.A;
+ function close(a){const p=smoothLoop(a);return [...p,p[0]]}
+ function band(a,b,c,closed=true){bands.push([closed?close(a):a,closed?close(b):b,c])}
+ band(t.inner_rail,fitTurfEdge(t.inner_rail,d.turf.inner_band,20,32),'turf');
+ band(t.outer_rail,fitTurfEdge(t.outer_rail,d.turf.outer_band,24,32),'turf');
+ band(d.dirt.rail,d.dirt.outer,'dirt');
+ for(const ch of t.chutes)drawChute(ch,'turf',band,d.dirt.outer);
+ for(const ch of d.dirt.chutes)drawChute(ch,'dirt',band,d.dirt.outer);
+ jumpMesh(d.jumps,bands,t=>grass.push(t));
+ return {bands,grass};
+}
+test('Nakayama jump triangles have no positive-area overlap with flat tracks',{skip:!nakayama},()=>{
+ const {bands,grass}=jumpSurfaces(nakayama);
+ const box=t=>({t,x:Math.min(...t.map(p=>p[0])),X:Math.max(...t.map(p=>p[0])),y:Math.min(...t.map(p=>p[1])),Y:Math.max(...t.map(p=>p[1]))});
+ const flat=[];
+ for(const [a,b] of bands)for(let i=1;i<Math.min(a.length,b.length);i++)
+  flat.push(box([a[i-1],a[i],b[i-1]]),box([a[i],b[i],b[i-1]]));
+ // Independent separating-axis test. Touching at an edge is allowed.
+ function separated(t,u){
+  return t.some(([x,y],i)=>{
+   const [a,b]=t[(i+1)%3],project=p=>(a-x)*(p[1]-y)-(b-y)*(p[0]-x);
+   const v=t.map(project),w=u.map(project);
+   return Math.max(...v)<=Math.min(...w)+1e-7||Math.max(...w)<=Math.min(...v)+1e-7;
+  });
+ }
+ assert.ok(grass.length>1000);
+ for(const t of grass){
+  const a=box(t);
+  for(const b of flat)if(a.x<b.X&&b.x<a.X&&a.y<b.Y&&b.y<a.Y)
+   assert.ok(separated(t,b.t)||separated(b.t,t));
+ }
+});
+test('4100m six valleys and smooth return from the hedge',{skip:!nakayama},()=>{
+ const r=nakayama.jump_routes[4100],hits=[];
+ for(const [i,p] of r.center.entries()){
+  for(const j of nakayama.jumps)if(j.bank&&distance(p,j.center[j.bank.bottom])<.001)
+   hits.push([j.bank.number,Math.round(4100-r.meters[i])]);
+  if(i<2)continue;
+  const a=r.center[i-2],b=r.center[i-1];
+  assert.ok(((b[0]-a[0])*(p[0]-b[0])+(b[1]-a[1])*(p[1]-b[1]))>.93*distance(a,b)*distance(b,p));
+  assert.ok(Math.abs(p[2]-b[2])<.13*distance(b,p));
+ }
+ assert.deepEqual(hits,[[1,3214],[2,2958],[3,2117],[2,1907],[1,1151],[3,711]]);
+});
+const {courseTerrain,jumpRailGap}=new Function(html.slice(html.indexOf('function courseTerrain('),html.indexOf('function scenery('))+
+ 'return {courseTerrain,jumpRailGap}')();
+test('flat course keeps the dirt rail until a jump route is selected',{skip:!nakayama},()=>{
+ const r=nakayama.dirt.rail,mask=r.map((_,i)=>i===0);
+ assert.equal(jumpRailGap(nakayama,'',r,mask),mask);
+ const open=jumpRailGap(nakayama,'4100',r,mask);
+ assert.ok(open[0]&&open.filter(Boolean).length>5&&open.some(x=>!x));
+});
+test('terrain follows both edges and supports roof walls',()=>{
+ const rows=Array.from({length:41},(_,i)=>[i*2,0,10+i*.02]);
+ const terrain=courseTerrain([...rows,...rows.map(([x,y,h])=>[x,25,h])],10,1);
+ for(const [x,y,h] of rows)for(const v of [0,25]){
+  const gap=h-10-terrain.at(x,v);
+  assert.ok(gap>0&&gap<.13);
+ }
+ const d={name:'中山競馬場',turf:{},stand:{cx:0,cy:0}},previous={...settings};
+ try{
+  Object.assign(settings,{showBuildings:true,showVision:false,showTrees:false});
+  vertices.length=0;
+  scenery(d,{rail:rows},terrain);
+  assert.ok(vertices.length>6);
+  for(const [x,y,z] of vertices.slice(6,8))assert.equal(y,terrain.at(x,z));
+ }finally{Object.assign(settings,previous)}
+});
+test('Nakayama 2500 follows the outer rail from an offset gate through the merge',{skip:!nakayama},()=>{
+ const source=['sampleRun','smoothLoop','railWinding','turfCourse','useOuterEntry','chuteFor','tokyoTurfChute','sampleOpenLine','smoothCourseTransitions','refineCoursePath','extendRacePath'].map(name=>html.split('\n').find(l=>l.startsWith('function '+name+'('))).join('\n');
+ const api=new Function(source+'\n'+html.match(/function smoothNakayamaMerge\([\s\S]*?\n}/)[0]+
+ html.slice(html.indexOf('function measuredPath('),html.indexOf('function startRun('))+
+ 'return {calibrateCourses,makeCoursePath,sampleRun,smoothLoop,smoothNakayamaMerge}')();
+ const d=api.calibrateCourses(structuredClone(nakayama)),t=d.turf.A;
+ const r=api.makeCoursePath(d,'A',2500,'turf');
+ assert.ok(Math.abs(r.total-2500)<.001);
+ const outer=api.smoothNakayamaMerge(api.smoothLoop(t.outer_rail),api.smoothLoop(t.inner_rail),t.outer_poles);
+ const start=r.points[0],gate=api.sampleRun(r,8/2500).xyz;
+ const heading=(a,b)=>Math.atan2(a[1]-b[1],a[0]-b[0])*180/Math.PI;
+ assert.ok(Math.abs(heading(start,gate)-21)<2);
+ const nearest=p=>outer.reduce((i,q,j)=>distance(q,p)<distance(outer[i],p)?j:i,0);
+ const first=nearest(start),a=outer[first],b=outer[first+100];
+ const long=api.makeCoursePath(d,'A',2600,'turf');
+ assert.ok(Math.abs(long.total-2600)<.001);
+ const j=nearest(long.points[0]);
+ assert.ok(j>first&&j<first+100&&distance(outer[j],long.points[0])<1.5);
+ for(let i=first+5;i<first+100;i++){
+  const p=outer[i];
+  const deviation=Math.abs((p[0]-a[0])*(b[1]-a[1])-(p[1]-a[1])*(b[0]-a[0]))/distance(a,b);
+  assert.ok(deviation<.35&&Math.abs(heading(p,outer[i+1])-heading(a,b))<1);
+ }
+ let prev;
+ for(let m=0;m<=250;m++){
+  const p=api.sampleRun(r,m/2500).xyz;
+  const gap=Math.min(...outer.map(q=>distance(p,q)));
+  assert.ok(gap>.85&&gap<5.5&&(!m?gap>4.5:true),m+'m '+gap);
+  if(prev)assert.ok(distance(prev,p)>.99);
+  prev=p;
  }
 });

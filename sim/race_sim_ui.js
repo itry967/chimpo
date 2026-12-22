@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   const query = new URLSearchParams(location.search), raceId = query.get('race'), day = query.get('day') || raceId?.slice(0, 8);
-  const inferredVenue = ({'05':'tokyo','06':'nakayama','07':'chukyo','08':'kyoto','09':'hanshin','10':'kokura','03':'fukushima','04':'niigata'})[raceId?.slice(8,10)], requestedVenue = query.get('venue');
-  const venue = ['tokyo','nakayama','chukyo','kyoto','hanshin','kokura','fukushima','niigata'].includes(requestedVenue) ? requestedVenue : inferredVenue;
+  const inferredVenue = ({'05':'tokyo','06':'nakayama','07':'chukyo','08':'kyoto','09':'hanshin','10':'kokura','03':'fukushima','04':'niigata','02':'hakodate','01':'sapporo'})[raceId?.slice(8,10)], requestedVenue = query.get('venue');
+  const venue = ['tokyo','nakayama','chukyo','kyoto','hanshin','kokura','fukushima','niigata','hakodate','sapporo'].includes(requestedVenue) ? requestedVenue : inferredVenue;
   if (!raceId || !day || !window.RaceSim) return;
   const $ = id => document.getElementById(id), capColors = ['#fff','#111','#d22','#2684d8','#e7c62c','#49a64b','#ef8e31','#ef8ec0'];
   if (!venue) { $('status').textContent='この競馬場には模型がありません'; return; }
@@ -14,7 +14,7 @@
   const state = { plan:null, path:null, input:null, time:0, endTime:0, last:0, paused:true, selected:null, rows:new Map(), mode:'prediction' };
   const regularAdvance = advanceRun;
   function simulationFiles(list, date, rid) {
-    const jyo = {'05':'東京','06':'中山','07':'中京','08':'京都','09':'阪神','10':'小倉','03':'福島','04':'新潟'}[rid.slice(8,10)], raceNo=String(Number(rid.slice(-2))).padStart(2,'0');
+    const jyo = {'05':'東京','06':'中山','07':'中京','08':'京都','09':'阪神','10':'小倉','03':'福島','04':'新潟','02':'函館','01':'札幌'}[rid.slice(8,10)], raceNo=String(Number(rid.slice(-2))).padStart(2,'0');
     const dayPrefix=`${date}/`, racePrefix=`${date}/${jyo}_${raceNo}R/`;
     const inDay = f => f.path.replace(/\\/g,'/').startsWith(dayPrefix);
     const inRace = f => f.path.replace(/\\/g,'/').startsWith(racePrefix);

@@ -110,7 +110,9 @@
     chukyo:   { turf:[1200,1300,1400,1600,2000,2200,3000], dirt:[1200,1400,1800,1900,2500], straight:[412.5,410.7] },
     kokura:   { turf:[1000,1200,1700,1800,2000,2600], dirt:[1000,1700,2400], straight:[293,291.3] },
     fukushima:{ turf:[1000,1200,1700,1800,2000,2600], dirt:[1000,1150,1700,2400], straight:[292,295.7] },
-    niigata:  { turf:[1000,1200,1400,1600,1800,2000,2200,2400], dirt:[1200,1800,2500], straight:[358.7,353.9], outer:[1600,1800,2000], outerStraight:658.7 }
+    niigata:  { turf:[1000,1200,1400,1600,1800,2000,2200,2400], dirt:[1200,1800,2500], straight:[358.7,353.9], outer:[1600,1800,2000], outerStraight:658.7 },
+    hakodate: { turf:[1000,1200,1800,2000,2600], dirt:[1000,1700,2400], straight:[262.1,260.3] },
+    sapporo:  { turf:[1000,1200,1500,1800,2000,2600], dirt:[1000,1700,2400], straight:[266.1,264.3] }
   };
   function supportsRace(venue, info) {
     const surface=info?.['芝ダ'], key=surface==='芝'?'turf':surface==='ダート'?'dirt':null;
@@ -140,8 +142,10 @@
     return keys.includes(want) ? want : first;
   }
   // setting: 芝のコース設定。京都は B〜D で直線が 5m 短い(公式 A 403.7m・B〜D 398.7m)
+  // 模型のデータに仮柵ごとの直線(home_straight.turf_by_setting、札幌 B・C・函館 C)があればそれを使う(12/22 Codex Rv)
   function homeStraight(data, venue, surface, distance, setting = 'A') {
-    const len = straightOf(data, venue, surface, distance);
+    const len = straightOf(data, venue, surface, distance), by = data?.home_straight?.turf_by_setting?.[setting];
+    if (surface === '芝' && by && len === data.home_straight.turf_inner) return by;
     return venue === 'kyoto' && surface === '芝' && setting && setting !== 'A' ? len - 5 : len;
   }
   function straightOf(data, venue, surface, distance) {

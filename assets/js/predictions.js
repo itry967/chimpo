@@ -4545,6 +4545,9 @@ function renderPlan(rid) {
     `<label title="期待値(確率 × オッズ)が1を超える分に比例して置く。オッズの無い買い目は買わない"><input type="radio" name="alloc" value="期待値追求型" ${mode === "期待値追求型" ? "checked" : ""}> 期待値追求型</label>` +
     `<span class="note" style="margin:0">${budget ? "" : "配分は予算を手入力したときに使う(区分のときは区分の1点の金額で均等)。"}</span></div>`;
   if (!tickets.length) {
+    // U98(12/22): 600円以上の予算で予想1位の予想の確度が低いレースは「見送り」の行(買い方・券種が 見送り)
+    if (parts.length && parts.every(x => x["券種"] === "見送り"))
+      return h + `<div class="muted">見送り: ${esc(parts[0]["根拠"] || "予想1位の予想の確度が低いレース")}</div></div>`;
     return h + `<div class="muted">${esc(parts.map(x => x["買い方"]).join(" + "))} はこのレースでは買えません(頭数が足りない、複勝の発売なし など)。</div></div>`;
   }
   const tri = harville(raceRows);

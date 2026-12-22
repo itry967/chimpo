@@ -314,7 +314,7 @@ function setupJumpRoute(d){
  select.replaceChildren(new Option('障害経路を選択',''));
  for(const [distance,r] of Object.entries(d.jump_routes||{})){
   const finish={inner:'芝内',outer:'芝外',dirt:'ダート'}[r.finish];
-  select.add(new Option(distance+'m '+finish,distance));
+  select.add(new Option(r.label||distance+'m '+finish,distance));
  }
  select.onchange=()=>build(d);
 }
@@ -329,7 +329,7 @@ function showJumpRoute(d,mark){
  mark(jumpPosition(d,distance,0),'障害 '+distance+'m 発走','#98233f');
  mark(center.at(-1),'ゴール','#98233f');
  for(const p of route.poles)if(p.remain_m%500===0)mark(p.xyz,'残り'+p.remain_m+'m','#98233f');
- if(+distance>=4100){
+ if(d.name==='中山競馬場'&&+distance>=4100){
   mark(d.jump_obstacles[5].xyz,'大竹柵','#593809');
   mark(d.jump_obstacles[6].xyz,'大いけ垣','#174d27');
  }
@@ -376,7 +376,7 @@ function courseTerrain(points,base,scale){
 }
 function jumpRailGap(d,route,rail,mask){
  if(!d.jump_routes?.[route])return mask;
- return rail.map(([x,y],i)=>mask?.[i]||d.jumps.some(j=>j.center?.some(p=>(x-p[0])**2+(y-p[1])**2<121)));
+ return rail.map(([x,y],i)=>mask?.[i]||d.jumps.some(j=>j.rail_gap!==false&&j.center?.some(p=>(x-p[0])**2+(y-p[1])**2<121)));
 }
 function scenery(d,selected,terrain=null){
  const floor=(x,y)=>terrain?terrain.at(x,y):ground;
@@ -577,15 +577,19 @@ function build(d){verts=[];lines=[];markers=[];const key=document.querySelector(
  surfaces.push(sides);flatBands?.push(sides);strip(closed?loop(norm(x)):norm(x),closed?loop(norm(y)):norm(y),c)}};const turfGround=turf.A||selected,groundRail=turfGround.rail||turfGround.inner_rail;if(turf.outer)band(groundRail,fitTurfEdge(groundRail,turf.outer,31,41),[.30,.70,.34]);else {band(turfGround.inner_rail,fitTurfEdge(turfGround.inner_rail,turf.inner_band,20,32),[.30,.70,.34]);if(turfGround.outer_rail&&turf.outer_band)band(turfGround.outer_rail,fitTurfEdge(turfGround.outer_rail,turf.outer_band,24,32),[.30,.70,.34])}if(document.querySelector("#showJumps").checked){
 
  for(const j of d.jumps||[])if(!j.center)band(j.rail,j.outer,[.53,.73,.38]);
- for(const {number,xyz:[x,y,z],angle,h,depth} of d.jump_obstacles||[]){
-  if(number>=8&&d.jump_routes?.[document.querySelector('#jumpRoute').value]?.finish!=='outer')continue;
+ for(const o of d.jump_obstacles||[]){
+  const {number,xyz:[x,y,z],angle,h,depth}=o;
+  if(d.name==='中山競馬場'&&number>=8&&d.jump_routes?.[document.querySelector('#jumpRoute').value]?.finish!=='outer')continue;
+  // kind が無いのは中山(1 号は水ごう、4・6・8 号以上は竹)。バンケットは走路の高さで表す(12/23 小倉・福島・新潟)。
+  const kind=o.kind||(number===1?'water':number===4||number===6||number>=8?'bamboo':'hedge');
+  if(kind==='bank')continue;
   const bottom=(z-base)*zScale;
-  const bamboo=number===4||number===6||number>=8;
-  const core=[0,.7,1.4,1.3,.95,1.4,1.4,1.4,.4,.4,.5][number];
+  const bamboo=kind==='bamboo'||kind==='hurdle'||kind==='wall';
+  const core=o.core??[0,.7,1.4,1.3,.95,1.4,1.4,1.4,.4,.4,.5][number];
   const box=(t,n,z,w,height,d,color)=>sceneryBox(x+t*Math.cos(angle)-n*Math.sin(angle),y+t*Math.sin(angle)+n*Math.cos(angle),bottom+z,w,height,d,angle,color);
-  const offset=number===1?1.5:0;
+  const offset=kind==='water'?1.5:0;
   const white=[.95,.94,.82];
-  if(number===1)box(0,-.5,.02,18,.06,2.7,[.16,.42,.55]);
+  if(kind==='water')box(0,-.5,.02,18,.06,2.7,[.16,.42,.55]);
   else box(0,0,0,18,.23,depth,[.46,.34,.21]);
   box(0,offset,0,18,h,core,bamboo?[.58,.39,.17]:[.1,.28,.12]);
   const count=bamboo?90:30;
@@ -594,7 +598,7 @@ function build(d){verts=[];lines=[];markers=[];const key=document.querySelector(
     bamboo?[.78,.59,.3]:[.18,.4+.03*(i%3),.16]);
   }
   for(const t of [-9,9])box(t,offset,0,.16,h+.38,.16,white);
-  if(number!==1)box(0,(depth-.1)/2,h*.65,18,.1,.1,white);
+  if(kind!=='water')box(0,(depth-.1)/2,h*.65,18,.1,.1,white);
  }
 }if(window.raceSimWornBand){const w=window.raceSimWornBand,up=q=>norm(q).map(p=>[p[0],p[1],p[2]+.04/zScale]);strip(up(w.inner),up(w.outer),w.color)}const dirt=d.dirt||{};if(document.querySelector('#showDirt').checked)band(dirt.rail,dirt.outer,[.86,.68,.43]);const innerRail=selected.inner_rail?smoothLoop(selected.inner_rail):null,outerRail=selected.outer_rail?(d.name==='中山競馬場'?smoothNakayamaMerge(smoothLoop(selected.outer_rail),innerRail,selected.outer_poles):smoothLoop(selected.outer_rail)):null;const surface=run?.surface||document.querySelector('#runSurface').value,distance=run?.distance||Number(document.querySelector('#runDistance').value),tokyoTurf=selected.rail?smoothLoop(selected.rail):null,dirtRail=dirt.rail?smoothLoop(dirt.rail):null,tokyo1600=tokyoDirt1600Rails(d,tokyoTurf,dirtRail,surface,distance);let active=run; if(!active){try{active={surface,distance,path:makeCoursePath(d,key,distance,surface)}}catch(e){active={surface,distance,path:null}}}if(typeof window!=='undefined'&&window.setGatePath)window.setGatePath(active.path,d);const entryRail=d.name==='中山競馬場'&&surface==='dirt'&&distance===1200&&active.path&&dirtRail?nakayamaEntryRail(active,dirtRail):null;const dirt1200=nakayamaDirt1200Masks(d,active,innerRail,outerRail,selected.outer_poles);if(document.querySelector('#showGoalLine').checked){const stripe=(r,e,w)=>{const g=goalStripe(r,e,d.goal,w);if(g)strip(g.inner.map(p=>[p[0],p[1],p[2]-base+.15/zScale]),g.outer.map(p=>[p[0],p[1],p[2]-base+.15/zScale]),[1,.04,.04])};const turfEdge=turf.outer?fitTurfEdge(groundRail,turf.outer,31,41):fitTurfEdge(groundRail,turf.inner_band,20,32);stripe(tokyoTurf||innerRail,smoothLoop(turfEdge),32);if(dirtRail&&document.querySelector('#showDirt').checked)stripe(dirtRail,dirt.outer?smoothLoop(dirt.outer):null,25)}if(tokyoTurf)railRibbon(tokyoTurf,[.96,.98,.90],null,tokyo1600?.hidden,!!tokyo1600,active.path);const hanshinDirt2000=d.name==='阪神競馬場'&&surface==='dirt'&&distance===2000,wideCross=hanshinDirt2000&&active.path?hanshinDirt2000Mask(innerRail,active.path):null,insideHidden=wideCross?wideCross.map((v,i)=>v||!!dirt1200?.inside?.[i]):dirt1200?.inside;
  const jumpGap=(rail,mask)=>jumpRailGap(d,flatBands&&!run?document.querySelector('#jumpRoute').value:'',rail,mask);

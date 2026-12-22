@@ -128,8 +128,11 @@
     const course = data?.home_straight;
     if (course) {
       if (surface === 'ダート') return course.dirt;
+      // 直線コース(新潟芝 1000m)はコーナーが無く、全部が直線(12/22 Codex Rv)
+      const label = String(data.turf_course_by_distance?.[Number(distance)] || '');
+      if (label === '直線') return Number(distance);
       // 途中で内外が切り替わる距離があるので、ゴール前(末尾)が外かで決める
-      return String(data.turf_course_by_distance?.[Number(distance)] || '').endsWith('外') ? course.turf_outer : course.turf_inner;
+      return label.endsWith('外') ? course.turf_outer : course.turf_inner;
     }
     const spec=courses[venue] || courses.nakayama;
     if(surface==='芝' && spec.outer?.includes(Number(distance)))return spec.outerStraight;
@@ -254,7 +257,11 @@
     // 前に行く順位を 1..n の並びに直す(同順位・欠損は予想着順で並べる)
     const byFront = input.horses.slice().sort((a, b) => (a.frontRank ?? 99) - (b.frontRank ?? 99) || (a.expectedRank ?? 99) - (b.expectedRank ?? 99));
     const frontPos = {}; byFront.forEach((h, i) => { frontPos[h.umaban] = i; });
-    const sEarly = Math.min(p.earlyDist, D * 0.2), sTurn = Math.max(sEarly + 50, D - homeStraight - p.turnStart), sHome = D - homeStraight;
+    // 直線コース(直線の長さ ≧ 距離)にはコーナーが無い。c1〜c4 は隊列の変わり目の目安として、序盤のあと〜中ほどに置く。
+    const straightRace = homeStraight >= D;
+    const sEarly = Math.min(p.earlyDist, D * 0.2),
+      sTurn = straightRace ? Math.max(sEarly + 50, D * 0.45) : Math.max(sEarly + 50, D - homeStraight - p.turnStart),
+      sHome = straightRace ? Math.max(sTurn + 50, D * 0.6) : D - homeStraight;
     const sAt = { start: sEarly, c1: sEarly + (sTurn - sEarly) / 3, c2: sEarly + (sTurn - sEarly) * 2 / 3, c3: sTurn, c4: sHome, home: D - Math.min(200, homeStraight / 2) };
 
     const horses = input.horses.map(h => {

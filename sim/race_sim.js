@@ -116,6 +116,12 @@
     const surface=info?.['芝ダ'], key=surface==='芝'?'turf':surface==='ダート'?'dirt':null;
     return !!key && !!courses[venue]?.[key]?.includes(Number(info['距離']));
   }
+  // 芝の内回り・外回り(レース情報.csv の「内外」。トラックコードから、12/22)。模型で内外を選べる距離だけ返し、ほかは ''(距離の既定のまま)
+  const SIDE_CHOICES = { kyoto: [1400, 1600, 2000], niigata: [2000] };
+  function courseSide(venue, info) {
+    const side = String(info?.['内外'] || '');
+    return info?.['芝ダ'] === '芝' && (side === '内' || side === '外') && SIDE_CHOICES[venue]?.includes(Number(info['距離'])) ? side : '';
+  }
   function savedPrediction(rid) {
     let pred;
     try { pred=JSON.parse(localStorage.getItem('keiba-viewer:mypred:'+rid)); }
@@ -633,5 +639,5 @@
     return difference < -0.2 ? 'ハイ' : difference > 0.2 ? 'スロー' : '平均';
   }
 
-  return { DEFAULTS, WORN_COLOR, wornBand, pickInsideWorn, supportsRace, savedPrediction, homeStraight, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
+  return { DEFAULTS, WORN_COLOR, wornBand, pickInsideWorn, supportsRace, courseSide, savedPrediction, homeStraight, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
 });

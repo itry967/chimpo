@@ -271,6 +271,9 @@
           msg.hidden=false;
           return;
         }
+        // 京都の芝1400・1600・2000m、新潟の芝2000m はレースの内外で走路を選ぶ(画面で京都の内外を選んだときはそちら、12/22)
+        const side=RaceSim.courseSide(venue,info);
+        if(side&&data.turf_course_by_distance&&!(venue==='kyoto'&&$('kyotoSide')?.value)){data.turf_course_by_distance[Number(info['距離'])]=side;data.coursePaths?.clear();}
         const opts={homeStraight:RaceSim.homeStraight(data,venue,info['芝ダ'],info['距離'])};
         if(venue==='kyoto' && info['芝ダ']==='芝' && $('setting').value!=='A')opts.homeStraight-=5;
         let input=mode==='result' ? RaceSim.fromResult(info,preds,result,review,opts) : RaceSim.fromCsv(info,preds,times,opts);

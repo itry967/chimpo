@@ -258,6 +258,9 @@
       for(let tries=0;tries<80&&!data;tries++) await new Promise(r=>setTimeout(r,50));
       if(!data) throw Error('コース模型を読み込めません');
       if(venue!==inferredVenue || !RaceSim.supportsRace(venue,info)) throw Error('この競馬場・馬場・距離は3D再生の対象外です');
+      // その日の仮柵(A〜D)で走らせる(12/22 セルフRv)。画面のコース設定を合わせ、あとで選び直せばそちらで描き直す
+      const raceSetting=RaceSim.raceSetting(data,info,preds);
+      if([...$('setting').options].some(o=>o.value===raceSetting))$('setting').value=raceSetting;
       const hasResult=!!result?.some(r=>Number(r['着順'])>0);
       $('simModeResult').disabled=!hasResult;
       state.capByNumber=raceCapColors(preds,result);
@@ -274,8 +277,7 @@
         // 京都の芝1400・1600・2000m、新潟の芝2000m はレースの内外で走路を選ぶ(画面で京都の内外を選んだときはそちら、12/22)
         const side=RaceSim.courseSide(venue,info);
         if(side&&data.turf_course_by_distance&&!(venue==='kyoto'&&$('kyotoSide')?.value)){data.turf_course_by_distance[Number(info['距離'])]=side;data.coursePaths?.clear();}
-        const opts={homeStraight:RaceSim.homeStraight(data,venue,info['芝ダ'],info['距離'])};
-        if(venue==='kyoto' && info['芝ダ']==='芝' && $('setting').value!=='A')opts.homeStraight-=5;
+        const opts={homeStraight:RaceSim.homeStraight(data,venue,info['芝ダ'],info['距離'],$('setting').value)};
         let input=mode==='result' ? RaceSim.fromResult(info,preds,result,review,opts) : RaceSim.fromCsv(info,preds,times,opts);
         if(!input.horses.length) throw Error('再生できる出走馬がいません');
         if(mine) input=MyPredSim.apply(input,mine);
@@ -303,7 +305,7 @@
           const at=(q,lat)=>{const p=lateralPosition(path,q.s,plan.distance,lat,data.direction).xyz;return p};
           return {inner:band.map(q=>at(q,0)),outer:band.map(q=>at(q,q.width)),color:RaceSim.WORN_COLOR};})();
         build(data);
-        $('simRaceTitle').textContent=`${mine?'【My予想】':''}${info['競馬場名']||data.name} ${Number(raceId.slice(-2))}R・${state.input.surface}${state.input.distance}m　${state.plan.horses.length}頭`; $('simApprox').hidden=!state.plan.approx;
+        $('simRaceTitle').textContent=`${mine?'【My予想】':''}${info['競馬場名']||data.name} ${Number(raceId.slice(-2))}R・${state.input.surface}${state.input.distance}m${surface==='turf'?`（${$('setting').value}コース）`:''}　${state.plan.horses.length}頭`; $('simApprox').hidden=!state.plan.approx;
         $('simHorse').innerHTML=state.plan.horses.map(h=>{const r=state.rows.get(String(h.umaban))||{};return `<option value="${h.umaban}">${h.umaban}番 ${r.horse_name||r['馬名']||''}</option>`}).join('');
         $('simRoster').innerHTML=state.plan.horses.slice().sort((a,b)=>a.order-b.order).map(h=>`<li data-umaban="${h.umaban}"></li>`).join(''); $('simStart').disabled=false; $('simPause').disabled=true; changeView(); updateUi(); updateSimulationSeek();
       };

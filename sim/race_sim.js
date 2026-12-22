@@ -130,7 +130,21 @@
     if (pred.top3!=null && !Array.isArray(pred.top3)) return null;
     return pred.horses || pred.pace || pred.top3 ? pred : null;
   }
-  function homeStraight(data, venue, surface, distance) {
+  // その日の芝の仮柵(予想 CSV の「仮柵」A〜D)を、模型にあるコース設定に合わせて返す(12/22 セルフRv: 再現・走行距離がいつも A だった)。
+  // ダート・列の無い日・模型に無い設定は模型の最初の設定(A)
+  function raceSetting(data, info, preds = []) {
+    const keys = Object.keys(data?.turf || {}).filter(k => /^[A-D]$/.test(k));
+    const first = keys[0] || 'A';
+    if (info?.['芝ダ'] !== '芝') return first;
+    const want = String(info?.['仮柵'] || preds.find(r => r?.['仮柵'])?.['仮柵'] || '').trim();
+    return keys.includes(want) ? want : first;
+  }
+  // setting: 芝のコース設定。京都は B〜D で直線が 5m 短い(公式 A 403.7m・B〜D 398.7m)
+  function homeStraight(data, venue, surface, distance, setting = 'A') {
+    const len = straightOf(data, venue, surface, distance);
+    return venue === 'kyoto' && surface === '芝' && setting && setting !== 'A' ? len - 5 : len;
+  }
+  function straightOf(data, venue, surface, distance) {
     const course = data?.home_straight;
     if (course) {
       if (surface === 'ダート') return course.dirt;
@@ -183,7 +197,9 @@
     (preds || []).forEach(r => { predByNo[String(num(r.umaban ?? r['馬番']))] = r; });
     const rows = Object.keys(byNo).map(k => byNo[k]);
     const starters = rows.filter(r => num(r['着順']) != null || resultTime(r['走破タイム']) != null);
-    const winner = starters.slice().sort((a, b) => num(a['着順']) - num(b['着順']))[0];
+    // 着順が空でタイムだけある馬(失格など)は、着順のある馬のあとにタイム順で並べる(12/22 セルフRv: NaN で並びが不安定だった)
+    const rankKey = r => num(r['着順']) ?? 1000 + (resultTime(r['走破タイム']) ?? 0);
+    const winner = starters.slice().sort((a, b) => rankKey(a) - rankKey(b) || num(a['馬番']) - num(b['馬番']))[0];
     const winnerTime = winner && resultTime(winner['走破タイム']);
     const reviewRow = Array.isArray(review) ? review.find(r => !r.race_id || r.race_id === info.race_id) || review[0] : review;
     let laps = String(reviewRow && reviewRow['ラップ'] || '').split(',').map(num).filter(v => v != null);
@@ -191,7 +207,7 @@
     let approx = false;
     if (!winTime) { winTime = distance / avgSpeed(surface, distance); approx = true; }
     if (laps.length !== Math.ceil(distance / 200)) { laps = null; approx = true; }
-    const minGap = opts.minGap ?? DEFAULTS.minGap, ordered = starters.slice().sort((a, b) => num(a['着順']) - num(b['着順']) || num(a['馬番']) - num(b['馬番']));
+    const minGap = opts.minGap ?? DEFAULTS.minGap, ordered = starters.slice().sort((a, b) => rankKey(a) - rankKey(b) || num(a['馬番']) - num(b['馬番']));
     let previous = -Infinity;
     const finish = {};
     ordered.forEach((r, i) => {
@@ -639,5 +655,5 @@
     return difference < -0.2 ? 'ハイ' : difference > 0.2 ? 'スロー' : '平均';
   }
 
-  return { DEFAULTS, WORN_COLOR, wornBand, pickInsideWorn, supportsRace, courseSide, savedPrediction, homeStraight, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
+  return { DEFAULTS, WORN_COLOR, wornBand, pickInsideWorn, supportsRace, courseSide, savedPrediction, raceSetting, homeStraight, fromCsv, fromResult, buildPlan, state, standings, sampleFinish, sampleRun, leaderCurve, finishGaps, pchip, mulberry32, leaderSplit, replayPace };
 });

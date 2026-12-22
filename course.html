@@ -217,6 +217,8 @@ const courseSites={
   pond:[[284,419],[292,410],[403,326],[419,319],[432,322],[439,333],[436,346],[427,357],[324,439],[305,446],[293,444],[285,434]],
   rows:[[216,439,248,494],[256,504,303,532],[314,531,375,469],[388,455,481,350],[315,261,354,252],[176,379,188,392],[265,281,277,271],[287,453,296,461]]}
 };
+// 写真から作った競馬場(小倉・福島・新潟)は、景観をコースデータ(scenery、模型の m)に持つ。courseSites と同じ形に直す(12/22)。
+function siteFromData(d){if(!d?.scenery)return null;return {map:[0,0,1,-1],roofs:d.scenery.roofs||[],rows:d.scenery.rows||[],pond:d.scenery.ponds?.[0]}}
 function bindScenery(parent,children,rebuild){
  parent.onchange=()=>{
   parent.indeterminate=false;
@@ -238,6 +240,7 @@ const visionSites={
  中京競馬場:[285.27,248.78,1.95509,[[220,271,32,10,37]]]
 };
 function visions(name){
+ if(!visionSites[name])return (data?.scenery?.visions||[]).map(([x,y,w,h,a])=>[x,y,w,h,a*Math.PI/180]);
  const [u,v,s,panels]=visionSites[name];
  return panels.map(([i,j,w,h,a])=>[(i-u)*s,(v-j)*s,w,h,a*Math.PI/180]);
 }
@@ -383,7 +386,7 @@ function scenery(d,selected,terrain=null){
  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),zs=points.map(p=>p[2]),xmin=Math.min(...xs)-55,xmax=Math.max(...xs)+55,ymin=Math.min(...ys)-55,ymax=Math.max(...ys)+55,ground=(Math.min(...zs,...(d.jumps||[]).flatMap(j=>j.center?.map(p=>p[2])||[]))-base-1)*zScale,extent=2200,c=[.58,.72,.46];
  for(const p of [[-extent,ground,-extent],[extent,ground,-extent],[-extent,ground,extent],[extent,ground,-extent],[extent,ground,extent],[-extent,ground,extent]])push(p,c);
  terrain?.draw(p=>push(p,c));
- const site=courseSites[d.name];
+ const site=courseSites[d.name]||siteFromData(d);
  if(!site)return ground;
  const [ox,oy,sx,sy]=site.map;
  const point=([u,v])=>[(u-ox)*sx,(oy-v)*sy];

@@ -460,7 +460,7 @@ function scenery(d,selected,terrain=null){
   for(let i=0;i<grid.w;i++){// 起伏の網の箱にかかるマスは、箱の外の部分だけを敷く(12/23 Rv: 中心で飛ばすと縁に最大半マスのすき間ができた)
    const X0=Math.min(grid.x0+i*grid.dx,grid.x0+(i+1)*grid.dx),X1=X0+Math.abs(grid.dx),Y0=Math.min(grid.y0+j*grid.dy,grid.y0+(j+1)*grid.dy),Y1=Y0+Math.abs(grid.dy);
    if(box&&X1>box[0]&&X0<box[2]&&Y1>box[1]&&Y0<box[3]){flush();const k=(j*grid.w+i)*3,cc=[grid.bytes[k],grid.bytes[k+1],grid.bytes[k+2]].map(v=>q(v)*4/255),rect=(a,b,c2,e)=>{if(b-a<1e-6||e-c2<1e-6)return;for(const p of [[a,ground,c2],[b,ground,c2],[b,ground,e],[a,ground,c2],[b,ground,e],[a,ground,e]])push(p,cc)};
-    rect(X0,Math.min(X1,box[0]),Y0,Y1);rect(Math.max(X0,box[2]),X1,Y0,Y1);const xa=Math.max(X0,box[0]),xb=Math.min(X1,box[2]);rect(xa,xb,Y0,Math.min(Y1,box[1]));rect(xa,xb,Math.max(Y0,box[3]),Y1);continue}const k=(j*grid.w+i)*3,c=[grid.bytes[k],grid.bytes[k+1],grid.bytes[k+2]],key=c.map(q).join();if(run&&run.key===key){run.i1=i;continue}flush();run={i0:i,i1:i,key,c:c.map(v=>q(v)*4/255)}}flush()}}
+    rect(X0,Math.min(X1,box[0]),Y0,Y1);rect(Math.max(X0,box[2]),X1,Y0,Y1);const xa=Math.max(X0,box[0]),xb=Math.min(X1,box[2]);rect(xa,xb,Y0,Math.min(Y1,box[1]));rect(xa,xb,Math.max(Y0,box[3]),Y1);continue}const k=(j*grid.w+i)*3,c=[grid.bytes[k],grid.bytes[k+1],grid.bytes[k+2]],key=c;if(run&&c.every((v,n)=>Math.abs(v-run.key[n])<=6)){run.i1=i;continue}flush();run={i0:i,i1:i,key,c:c.map(v=>q(v)*4/255)}}flush()}}
  const site=siteFromData(d)||courseSites[d.name];
  if(!site)return ground;
  const [ox,oy,sx,sy]=site.map;
@@ -490,7 +490,7 @@ function scenery(d,selected,terrain=null){
    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>[x+(i*w*c-j*l*s)/2,ground,y+(i*w*s+j*l*c)/2]);
    for(const p of corners)p[1]=floor(p[0],p[2]);
    const top=floor(x,y)+h,roof=corners.map(([u,g,v])=>[u,top,v]);
-   const shape=site.roofShapes?.[n];if(shape){shaped(shape,x,y,w,l,h,a,floor(x,y),photo);continue}
+   const shape=site.roofShapes?.[n];if(shape){shaped(shape,x,y,w,l,h,a,Math.min(...corners.map(p=>p[1])),photo);continue}
    if(style>0){
     const rc=roofColors[(style-1)%6],wc=wallColors[Math.floor((style-1)/6)%4];
     for(let i=0;i<4;i++){const j=(i+1)%4;for(const p of [corners[i],corners[j],roof[j],corners[i],roof[j],roof[i]])push(p,shade(wc,i%2?.86:1))}
@@ -602,7 +602,7 @@ function grandstand(d,rail,groundY){if(!d.goal||!rail?.length)return;if(d.name==
  const H=height,front=-D*.38,seat0=H*.12,seat1=H*.4;box(-L,L,0,seat0,-D,D,[.71,.72,.69]);
  for(let i=0;i<8;i++){const z0=-D+(front+D)*i/8,z1=-D+(front+D)*(i+1)/8,y=seat0+(seat1-seat0)*(i+1)/8;box(-L,L,seat0,y-.35,z0,z1,[.70,.71,.69]);box(-L+1.5,L-1.5,y-.35,y,z0,z1-.4,i%2?[.36,.47,.44]:[.47,.53,.45])}
  box(-L,L,seat0,H*.88,front,D,[.70,.73,.74]);for(let k=0;k<4;k++){const y=seat1+.6+k*(H*.88-seat1-.6)/4,t=y+(H*.88-seat1-.6)/4-1;box(-L+1,L-1,y,t,front-.25,front,[.33,.44,.50]);box(-L,L,t,t+.8,front-1.2,front,[.86,.88,.87])}
- for(let x=-L+10;x<L-4;x+=20){box(x,x+.7,seat1,H*.88,front-.3,front-.25,[.72,.76,.77]);box(x,x+.9,seat1-1,H*.92,-D*.9,-D*.9+.9,[.66,.69,.70])}
+ const pz=-D*.9,pStep=Math.min(7,Math.floor((pz+D)/(front+D)*8)),pBase=seat0+(seat1-seat0)*(pStep+1)/8;for(let x=-L+10;x<L-4;x+=20){box(x,x+.7,seat1,H*.88,front-.3,front-.25,[.72,.76,.77]);box(x,x+.9,pBase,H*.92,pz,pz+.9,[.66,.69,.70])}
  box(-L,L,H*.88,H*.92,front,D*.9,[.74,.77,.76]);box(-L-1,L+1,H*.92,H,-D*.97,D,courseColor('stand_roof',[.88,.89,.86]));box(-L-1,L+1,H*.9,H*.92,-D*.97,-D*.94,[.80,.82,.81]);}
 
 // 東京のメモリアル60は航空写真上でフジビュー東側に隣接。寸法と高さは外形の概算。

@@ -4490,7 +4490,7 @@ function renderPlan(rid) {
   if (own) {
     // 資金配分案から送った額: 日別ページと同じく、点数 × 100円 が額を超えるなら収まる下の区分にする
     const pts = t => rowsG.filter(x => x["予算"] === t).reduce((a, x) => a + (num(x["点数"]) || 0), 0);
-    const skipT = t => { const xs = rowsG.filter(x => x["予算"] === t); return xs.length > 0 && xs.every(x => x["券種"] === "見送り"); };   // U98
+    const skipT = t => all.some(x => x["予算"] === t && x["券種"] === "見送り");   // U98(券種別には見送りの行が無いので、レースの全部の行で見る)
     for (let k = skipT(tierName) ? -1 : BUDGET_TIERS.findIndex(([, n]) => n === tierName); k >= 0; k--) {
       const t = BUDGET_TIERS[k][1];
       if (tiers.includes(t) && pts(t) > 0 && pts(t) * 100 <= own) { tierName = t; break; }
@@ -4511,6 +4511,9 @@ function renderPlan(rid) {
     FUND_MODE_OVERRIDE = null;
     if (autoOpt) parts = autoOpt.parts;
   }
+  // U98: 予算の区分が見送りなら、券種別のタブでも見送り(下の区分の券種別に代えない。12/23)
+  if (!autoOpt && budget && tierName && all.some(x => x["予算"] === tierName && x["券種"] === "見送り"))
+    parts = all.filter(x => x["予算"] === tierName && x["券種"] === "見送り").slice(0, 1);
   const r = parts[0];
   const raceRows = state.races.get(rid) || [];
   const tosu = activeRows(raceRows).length, places = placeCount(raceRows);

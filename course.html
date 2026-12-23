@@ -247,6 +247,24 @@ function visions(name){
  const [u,v,s,panels]=visionSites[name];
  return panels.map(([i,j,w,h,a])=>[(i-u)*s,(v-j)*s,w,h,a*Math.PI/180]);
 }
+// 多角形(点は [x,高さ,z])を耳切りで三角形に分ける。向きはどちらでもよい。分けきれない形は残りを扇で埋める。
+function earClip(edge){
+ const area2=(a,b,c)=>(b[0]-a[0])*(c[2]-a[2])-(c[0]-a[0])*(b[2]-a[2]);
+ const sign=Math.sign(edge.reduce((t,p,i)=>{const q=edge[(i+1)%edge.length];return t+p[0]*q[2]-q[0]*p[2]},0))||1;
+ const idx=edge.map((_,i)=>i),out=[];
+ while(idx.length>3){
+  let cut=false;
+  for(let i=0;i<idx.length;i++){
+   const a=edge[idx[(i+idx.length-1)%idx.length]],b=edge[idx[i]],c=edge[idx[(i+1)%idx.length]];
+   if(area2(a,b,c)*sign<=0)continue;
+   if(idx.some(j=>{const p=edge[j];return p!==a&&p!==b&&p!==c&&area2(a,b,p)*sign>=0&&area2(b,c,p)*sign>=0&&area2(c,a,p)*sign>=0}))continue;
+   out.push([a,b,c]);idx.splice(i,1);cut=true;break;
+  }
+  if(!cut)break;
+ }
+ for(let i=2;i<idx.length;i++)out.push([edge[idx[0]],edge[idx[i-1]],edge[idx[i]]]);
+ return out;
+}
 function sceneryBox(x,y,z,w,h,depth,a,color){
  const c=Math.cos(a),s=Math.sin(a);
  const corners=Array.from({length:8},(_,i)=>{
@@ -419,7 +437,8 @@ function scenery(d,selected,terrain=null){
     const u=mid(a,b),v=mid(b,c),w=mid(c,a);
     water(a,u,w);water(b,v,u);water(c,w,v);water(u,v,w);
    }
-   for(let i=2;i<edge.length;i++)water(edge[0],edge[i-1],edge[i]);
+   // 凹んだ池も岸の外に水が出ないように、耳切りで三角形に分けてから細かくする(12/23)。
+   for(const [a,b,c] of earClip(edge))water(a,b,c);
   }
  }
  const stand=typeof standSpec==='function'?standSpec(d):d.stand;

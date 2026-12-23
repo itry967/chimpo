@@ -148,6 +148,15 @@ body.has-result #resOpen { display: inline-block; }
   body.has-result.result-drawer #resOpen { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 }
 .res-top { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+/* O2(12/24): 個別レースの「欄へ飛ぶ」帯。PC は上に留める(ヘッダの下)。携帯は横に流す */
+.jump-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 0 0 12px; }
+.jump-bar button { font-size: 12px; padding: 3px 12px; border-radius: 999px; }
+@media (min-width: 761px) { .jump-bar { position: sticky; top: var(--resTop, 50px); z-index: 4; background: var(--bg); padding: 6px 0; margin-top: -6px; } }
+@media (max-width: 760px) { .jump-bar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; } .jump-bar button { flex: 0 0 auto; } }
+/* O3(12/24): 推奨買い目の「設定」(選び方・種類・配分) */
+details.plan-set { margin-bottom: 6px; }
+details.plan-set > summary { cursor: pointer; padding: 2px 0 6px; }
+details.plan-set[open] > summary { margin-bottom: 2px; }
 .res-top button { margin-left: auto; }
 table.res { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
 table.res th, table.res td { padding: 3px 3px; border-bottom: 1px solid var(--line); white-space: nowrap; }

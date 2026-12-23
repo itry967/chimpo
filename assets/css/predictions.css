@@ -683,3 +683,29 @@ a.jkLink { color: inherit; text-decoration: underline dotted; text-underline-off
 .viz.vizt.nores .viz-row:not(.viz-sec) { grid-template-columns: 44px minmax(110px, 200px) 64px 34px 46px 56px 52px 1fr 52px; }
 @media (max-width: 760px) { .viz.vizt .viz-row:not(.viz-sec) { min-width: 880px; grid-template-columns: 46px 150px 60px 40px 52px 56px 60px 60px 1fr 56px; } .viz.vizt.nores .viz-row:not(.viz-sec) { grid-template-columns: 46px 150px 60px 40px 52px 56px 60px 1fr 56px; } }
 #hdrMenus { display: inline-flex; gap: 6px; margin-left: auto; order: 99; } .hdr-m { position: relative; } #helpMenuBtn, #setMenuBtn { font-size: 16px; line-height: 1; padding: 4px 9px; } .hdr-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.25); padding: 6px; display: flex; flex-direction: column; gap: 4px; min-width: 200px; } .hdr-pop[hidden] { display: none; } .hdr-pop button, .hdr-pop label { text-align: left; white-space: nowrap; font-size: 13px; } .hdr-pop button[hidden] { display: none; }
+
+/* WIN5 の買い目の提案(12/23) */
+.win5-table td { vertical-align: top; }
+.win5-table .w5-name { font-size: 12px; color: var(--muted); }
+.win5-table td.w5-picks { line-height: 1.7; }
+.w5-h { display: inline-block; margin-right: 10px; white-space: nowrap; }
+.w5-h.win { background: var(--up-soft); border-radius: 4px; padding: 0 3px; }
+.win5-line { word-break: break-all; }
+.win5-table td.w5-race, .win5-table td.w5-res { white-space: nowrap; }
+@media (max-width: 760px) {
+  .win5-card .calc label { flex: 1 1 100%; }
+  /* スマホ: 1レースを1つの塊に(レース → 頭数・勝率の和 → 選んだ馬 → 結果) */
+  main .win5-card .scroll table.win5-table { width: 100%; min-width: 0; display: block; }
+  .win5-table tbody { display: block; }
+  .win5-table tr.w5-head { display: none; }
+  .win5-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  main .win5-table td { padding: 0; border: 0; text-align: left; }
+  .win5-table td.w5-race { flex-basis: 100%; font-size: 15px; }
+  .win5-table td.w5-race { white-space: normal; }
+  .win5-table td.w5-k::before, .win5-table td.w5-sum::before { content: attr(data-l) " "; color: var(--muted); font-size: 12px; }
+  .win5-table td.w5-k:empty, .win5-table td.w5-sum:empty { display: none; }
+  .win5-table td.w5-picks { order: 5; flex-basis: 100%; }
+  .win5-table td.w5-picks:empty { display: none; }
+  .win5-table td.w5-res { order: 6; flex-basis: 100%; }
+  .win5-table td.w5-res:empty { display: none; }
+}

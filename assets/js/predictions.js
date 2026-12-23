@@ -113,6 +113,12 @@ async function readFile(file, path, modifiedTime) {
     paintDecor();
     return 1;
   }
+  if (cols.includes("race_id") && cols.includes("順") && cols.includes("中止") && cols.includes("キャリーオーバー")) {   // WIN5.csv(WIN5 の対象レース。12/23)
+    const day = String(rows[0].race_id).slice(0, 8);
+    state.win5 = state.win5 || new Map();
+    state.win5.set(day, rows.slice().sort((a, b) => num(a["順"]) - num(b["順"])));
+    return 1;
+  }
   if (cols.includes("race_id") && cols.includes("想定_良") && cols.includes("予報どおりなら")) {   // レースごとの馬場の想定.csv(U106。12/20)
     state.goingRace = state.goingRace || new Map();
     for (const r of rows) state.goingRace.set(r.race_id, r);
@@ -5311,6 +5317,7 @@ function renderDayPage(date) {
 
   // 3. 資金配分案（仮）(発走前のレースに予算を配る)
   h += renderFund(date, raceLink);
+  h += renderWin5(date);   // WIN5 の買い目の提案(12/23)
 
   // 4. 購入した馬券(個別レースページの買い目候補から「購入した馬券に送る」で送ったもの)
   const bought = boughtOf(date), tc = new Map();
@@ -5411,6 +5418,7 @@ function renderDayPage(date) {
     keepScroll(() => renderDayPage(date));
   });
   bindFund(date);
+  bindWin5(date);
   main.querySelectorAll("th.simSortTh").forEach(th => th.onclick = () => { state.simSort = th.dataset.v; keepScroll(() => renderDayPage(date)); });
   main.querySelectorAll(".simBtn").forEach(b => b.onclick = () => {
     if (b.dataset.k === "simMode") setSimMode(b.dataset.v);
@@ -6299,6 +6307,147 @@ function renderDaySim(date, raceLink) {
 }
 
 function raceName(rid) { return rid ? `${JYO[rid.slice(8, 10)] || rid.slice(8, 10)} ${+rid.slice(14, 16)}R` : ""; }
+// ---------- WIN5 の買い目の提案(2026-12-23 ユーザーの指示「日別ページに WIN5 の買い目の提案の欄を入れる」) ----------
+// 対象の5レースは 日付フォルダの WIN5.csv(raceday が JRA-VAN の速報重勝式 0B51 から書く)。対象は決まっているので選ばせない(12/23 ユーザーの指示)。
+// 1点100円。各レースで選ぶ馬の数の積が点数。予算の点数の中で、5レースとも当たる確率(各レースの選んだ馬の勝率の和の積)が
+// 一番高い選び方を出す。同じ頭数なら勝率の上位から選ぶのが一番なので、レースごとの頭数の組を全部調べる(同じ確率なら点数の少ない方)。
+// 勝率は予想 CSV の 平均_勝率(取消の馬を外して和を1に直す)。オッズ・人気は使わない。払戻の見込みは出さない。
+// プリセットの金額の決め方は docs/win5-plan.md(2023 年の WIN5 56日を cv の勝率で選んだときの当たる確率)。
+const WIN5_PRESETS = [
+  [1000, "少なめ", "10点。2023年の WIN5(56日)で、この選び方の当たる確率の平均 1.6%。試しに買う額"],
+  [5000, "ふつう", "50点。平均 4.5%(1,000円の約3倍)。日別ページの「もし推奨馬券を買ったら」の既定の予算と同じ額"],
+  [20000, "多め", "200点。平均 9.8%(ほぼ10回に1回)。100円あたりの確率は1,000円のときの約3割まで下がる"]];
+const WIN5_KEY = "keiba-viewer:win5";            // {budget, preset}(すべての日で共通)
+const WIN5_MAX_POINTS = 100000;                   // 手入力の上限(1,000万円)
+function win5Saved() { try { return JSON.parse(localStorage.getItem(WIN5_KEY) || "{}") || {}; } catch { return {}; } }
+function win5Budget() {
+  const s = win5Saved(), b = num(s.budget);
+  return b != null && b >= 100 ? Math.min(Math.floor(b / 100) * 100, WIN5_MAX_POINTS * 100) : WIN5_PRESETS[1][0];
+}
+function setWin5Budget(budget) {
+  const b = Math.min(Math.max(100, Math.floor((+budget || 0) / 100) * 100), WIN5_MAX_POINTS * 100);
+  try { localStorage.setItem(WIN5_KEY, JSON.stringify({ budget: b })); } catch {}
+  return b;
+}
+// レースの馬: 取消(オッズで取消・作り直しで勝率が空)を外し、勝率の和を1に直して、勝率の高い順
+function win5Horses(rid) {
+  const rows = state.races.get(rid);
+  if (!rows?.length) return null;
+  const hs = activeRows(rows).map(r => ({ umaban: num(r.umaban), name: r.horse_name || r["馬名"] || "", p: num(r["平均_勝率"]) }))
+    .filter(x => x.umaban != null && x.p != null && x.p >= 0);
+  const tot = hs.reduce((s, x) => s + x.p, 0);
+  if (!hs.length || !(tot > 0)) return null;
+  return hs.map(x => ({ ...x, p: x.p / tot })).sort((a, b) => b.p - a.p || a.umaban - b.umaban);
+}
+// legs: レースごとの馬(勝率の高い順)。points: 点数の上限。{prob, points, ks(各レースの頭数), picks, legProb} か null
+function win5Plan(legs, points) {
+  if (!legs.length || legs.some(h => !h?.length) || !(points >= 1)) return null;
+  const S = legs.map(h => { let s = 0; return h.map(x => (s += x.p)); });
+  const EPS = 1e-12, ks = [];
+  let best = null;
+  const rec = (i, prod, pts) => {
+    if (best && prod < best.prob - EPS) return;            // 勝率の和は1以下なので、これより先で上回れない
+    if (i === S.length) {
+      if (!best || prod > best.prob + EPS || (prod >= best.prob - EPS && pts < best.points)) best = { prob: prod, points: pts, ks: ks.slice() };
+      return;
+    }
+    for (let k = S[i].length; k >= 1; k--) {              // 頭数の多い方から(よい組を早く見つけて、残りを打ち切る)
+      if (pts * k > points) continue;
+      ks.push(k); rec(i + 1, prod * Math.min(1, S[i][k - 1]), pts * k); ks.pop();
+    }
+  };
+  rec(0, 1, 1);
+  if (!best) return null;
+  return { ...best, picks: legs.map((h, i) => h.slice(0, best.ks[i])), legProb: best.ks.map((k, i) => Math.min(1, S[i][k - 1])) };
+}
+// その日の対象の5レース(WIN5.csv の順)。届いていなければ races は空
+function win5Info(date) {
+  const csv = state.win5?.get(date) || null, r0 = csv?.[0] || {};
+  return { races: csv ? csv.map(r => String(r.race_id)) : [], cancel: num(r0["中止"]) === 1,
+    carry: num(r0["キャリーオーバー"]), kubun: r0["データ区分"] || "" };
+}
+function win5Winners(rid) {
+  const res = state.results.get(rid);
+  if (!res?.length || !res.some(r => num(r["着順"]) != null)) return null;
+  return res.filter(r => num(r["着順"]) === 1).map(r => num(r["馬番"]));
+}
+function renderWin5(date) {
+  const info = win5Info(date), budget = win5Budget();
+  const label = rid => `${JYO[rid.slice(8, 10)] || rid.slice(8, 10)} ${+rid.slice(14, 16)}R`;
+  let h = `<div class="card day-fold win5-card" data-sec="win5"><h3>WIN5 の買い目の提案（仮）<button class="help" id="win5Help" title="WIN5 の買い目の決め方と確率の出し方">？</button>${updTag("予想", info.races)}</h3>`;
+  if (!info.races.length) return h + `<div class="muted">この日の WIN5 の対象レースはまだ届いていません(WIN5 の発売が始まると JRA-VAN から届き、ここに出ます。WIN5 の無い日は出ません)。</div></div>`;
+  h += `<div class="calc win5-src" style="margin-bottom:6px"><span class="chip up" title="JRA-VAN の速報重勝式(WIN5)から(${esc(info.kubun)})">WIN5 の対象レース(JRA-VAN)</span>` +
+    (info.cancel ? ` <span class="chip down">この日の WIN5 は中止</span>` : "") +
+    (info.carry > 0 ? ` <span class="chip" title="開催日の始めのキャリーオーバー(JRA-VAN)">キャリーオーバー ${info.carry.toLocaleString()}円</span>` : "") + `</div>`;
+  // 予算: プリセット3つか手入力
+  h += `<div class="calc win5-budget" style="margin-bottom:8px"><span class="tabs" style="margin:0">` +
+    WIN5_PRESETS.map(([v, n, tip]) => `<button class="win5Preset${v === budget ? " on" : ""}" data-v="${v}" title="${esc(tip)}">${n} ${v.toLocaleString()}円</button>`).join("") + `</span>` +
+    `<label>手入力 <input id="win5Budget" class="odds" inputmode="numeric" style="width:100px" value="${WIN5_PRESETS.some(p => p[0] === budget) ? "" : budget}" placeholder="例 3000"> 円</label></div>`;
+  const legs = info.races.map(win5Horses);
+  const plan = legs.every(Boolean) ? win5Plan(legs, Math.floor(budget / 100)) : null;
+  // 5レースの表
+  const wins = info.races.map(win5Winners);
+  const allDone = plan && wins.every(Boolean);
+  const hit = allDone ? plan.picks.every((ps, i) => ps.some(x => wins[i].includes(x.umaban))) : null;
+  if (plan) h += `<div class="kpis" style="margin:0 0 8px">` +
+    kpi(`${(plan.prob * 100).toFixed(plan.prob < 0.01 ? 2 : 1)}%`, "5レースとも当たる確率(モデル)") +
+    kpi(`${plan.points.toLocaleString()}点`, `${(plan.points * 100).toLocaleString()}円(予算 ${budget.toLocaleString()}円${budget - plan.points * 100 >= 100 ? `・残り ${(budget - plan.points * 100).toLocaleString()}円` : ""})`) +
+    (allDone ? kpi(hit ? "的中" : "外れ", "結果(5レースとも結果が出た)") : "") + `</div>`;
+  else h += `<div class="muted" style="margin-bottom:6px">${info.races.filter((r, i) => !legs[i]).map(label).join("・")} の予想がまだ無いので、買い目を出せません。</div>`;
+  h += `<div class="scroll"><table class="win5-table"><tr class="w5-head"><th>レース</th><th class="n">頭数</th><th>選んだ馬(馬番 馬名 勝率)</th><th class="n">勝率の和</th>${wins.some(Boolean) ? "<th>結果</th>" : ""}</tr>`;
+  info.races.forEach((rid, i) => {
+    const ps = plan?.picks[i] || [], w = wins[i], r0 = state.races.get(rid)?.[0], name = state.info.get(rid)?.["レース名"] || "";
+    const ok = w && plan ? ps.some(x => w.includes(x.umaban)) : null;
+    h += `<tr><td class="w5-race"><b>${i + 1}</b> <a href="#" class="dayRace" data-rid="${rid}" title="個別ページを開く">${esc(label(rid))}</a>` +
+      `${r0?.hasso_time ? ` <span class="muted">${hhmm(r0.hasso_time)}</span>` : ""}${name ? ` <span class="w5-name">${esc(name)}</span>` : ""}</td>` +
+      `<td class="n w5-k" data-l="頭数">${plan ? `${ps.length}<small>/${legs[i].length}</small>` : ""}</td>` +
+      `<td class="w5-picks">${ps.map(x => `<span class="w5-h${w?.includes(x.umaban) ? " win" : ""}"><b>${x.umaban}</b> ${esc(x.name)} <span class="muted">${pct(x.p)}</span></span>`).join("")}</td>` +
+      `<td class="n w5-sum" data-l="勝率の和">${plan ? pct(plan.legProb[i]) : ""}</td>` +
+      (wins.some(Boolean) ? `<td class="w5-res">${w ? `${ok ? `<span class="chip up">○</span>` : `<span class="chip down">×</span>`} 1着 ${w.join("・")}` : ""}</td>` : "") + `</tr>`;
+  });
+  h += `</table></div>`;
+  if (plan) h += `<div class="calc" style="margin-top:6px"><button id="win5Copy" title="買い目を文字で写す">買い目を写す</button> <span class="muted win5-line">${esc(plan.picks.map((ps, i) => `${i + 1}レース目 ${ps.map(x => x.umaban).sort((a, b) => a - b).join(",")}`).join(" / "))}</span></div>`;
+  h += `<div class="note">モデルの勝率から出した確率で、払戻の見込みは出していない(オッズ・人気は使っていない)。決め方は ？ を押す。</div></div>`;
+  return h;
+}
+function win5HelpHTML() {
+  return `<p>WIN5 は指定の5レースの1着をすべて当てる馬券で、1点100円。各レースで選ぶ馬の数を掛けたものが点数になる(例: 2頭×1頭×3頭×1頭×2頭 = 12点 = 1,200円)。</p>` +
+    `<h3>確率の出し方</h3><p>各馬の勝率は予想 CSV の「平均_勝率」(本番のモデルの単勝の確率)。取消の馬を外して、レースごとに和が1になるよう直す。` +
+    `レースで選んだ馬の勝率の和が、そのレースで当たる確率。5レースは別のレースなので、5つを掛けたものを「5レースとも当たる確率」とする。</p>` +
+    `<h3>買い目の決め方</h3><p>予算 ÷ 100円 を点数の上限として、5レースとも当たる確率が一番高くなる選び方を出す。` +
+    `同じ頭数なら勝率の高い順に選ぶのが一番なので、各レースの頭数の組み合わせを全部調べて決める(同じ確率なら点数の少ない方)。` +
+    `点数が予算より少なくなることがある(頭数を1頭増やすと点数が何倍にもなるため)。</p>` +
+    `<h3>予算のプリセット</h3><ul>` + WIN5_PRESETS.map(([v, n, tip]) => `<li><b>${n} ${v.toLocaleString()}円</b>: ${esc(tip)}</li>`).join("") + `</ul>` +
+    `<p>確かめ(2019〜2023年の交差検証の勝率だけ。2024年以降は使っていない): 上位 k 頭の勝率の和と、その中から勝ち馬が出た割合はよく合う` +
+    `(例: 上位2頭 予想 50.8% / 実際 51.4%、上位4頭 73.2% / 73.8%)。2023年の WIN5 の対象レース 280 では、実際のほうが少し多く当たった` +
+    `(上位3頭 60.1% / 66.1%。1年分なので幅は大きい)。この確率は控えめな見込みとして見る。</p>` +
+    `<h3>対象レース</h3><p>JRA-VAN の速報重勝式(WIN5)が届くと自動で入る(WIN5 の発売が始まってから。開催日の処理が1時間おきに取りに行く)。` +
+    `払戻の見込み・期待値は出していない。結果が出ると、選んだ馬が1着だったか(○×)を出す。</p>`;
+}
+function bindWin5(date) {
+  const main = document.getElementById("main");
+  const again = () => keepScroll(() => renderDayPage(date));
+  main.querySelectorAll("button.win5Preset").forEach(b => b.onclick = () => { setWin5Budget(+b.dataset.v); again(); });
+  const inp = document.getElementById("win5Budget");
+  if (inp) {
+    const apply = () => {
+      const raw = inp.value.trim(), v = Number(raw.replace(/[,，円]/g, ""));
+      if (!raw) return;
+      if (!Number.isFinite(v) || v < 100) { inp.setCustomValidity("100円以上の金額を入力してください"); inp.reportValidity(); return; }
+      inp.setCustomValidity(""); setWin5Budget(v); again();
+    };
+    inp.oninput = () => inp.setCustomValidity("");
+    inp.onchange = apply;
+    inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); apply(); } };
+  }
+  const copy = document.getElementById("win5Copy");
+  if (copy) copy.onclick = async () => {
+    const text = main.querySelector(".win5-line")?.textContent || "";
+    try { await navigator.clipboard.writeText(text); copy.textContent = "写しました"; } catch { copy.textContent = "写せませんでした"; }
+  };
+  const help = document.getElementById("win5Help");
+  if (help) help.onclick = e => { e.stopPropagation(); openHelp("keiba-viewer-win5", "WIN5 の買い目の説明", "WIN5 の買い目の提案（仮）の決め方", win5HelpHTML()); };
+}
 function renderFund(date, raceLink) {
   const P = fundPlan(date), f = P.f;
   const started = P.inJyo.length - P.open.length;

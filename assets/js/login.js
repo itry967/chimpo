@@ -110,10 +110,19 @@ async function handleTokenResponse(response) {
   }
 }
 
-// PC では日付を複数選べる(Ctrl・Shift を押しながら。2026-11-16 ユーザーの指示)。携帯は1日だけ(端末に残す量を抑えるため)
+// PC では日付を複数選べる(Ctrl・Shift を押しながら。2026-11-16 ユーザーの指示)。
+// 携帯も 12/23 から複数選べる(ユーザーの指示)。ただし端末のメモリ・保存の量を抑えるため、一度に MOBILE_MAX_DAYS 日まで
+// (前に全部残して iPhone の Safari で保存が中断された。取った日は直近7日の外でも端末に残るので、残る量は 選んだ日 + 直近7日 まで)
+const MOBILE_MAX_DAYS = 4;
+let lastSelectedDates = [];
 function setupDateSelect() {
-  if (MOBILE_DEVICE) return;
   dateSelect.multiple = true;
+  if (MOBILE_DEVICE) {
+    dateSelect.title = MOBILE_MAX_DAYS + "日まで選べます";
+    const label = document.querySelector('label[for="date"]');
+    if (label) label.textContent = "日付(" + MOBILE_MAX_DAYS + "日まで複数選べます)";
+    return;
+  }
   dateSelect.size = Math.min(6, Math.max(4, dateFolders.length));   // 多いと取得のボタンが画面の下に隠れるので6行まで(2026-11-17)
   dateSelect.title = "Ctrl(Mac は ⌘)を押しながらクリックで複数の日付、Shift で範囲を選べます";
   const label = document.querySelector('label[for="date"]');
@@ -137,10 +146,18 @@ function renderDateFolders() {
 }
 function updateDownloadButton() {
   const n = selectedDates().length;
+  lastSelectedDates = selectedDates();
   downloadButton.disabled = !accessToken || !n || busy;
   downloadButton.textContent = n > 1 ? "選んだ" + n + "日分のデータを取得・更新" : "この日のデータを取得・更新";
 }
-dateSelect.addEventListener("change", updateDownloadButton);
+dateSelect.addEventListener("change", () => {
+  // 携帯で上限を超えて選んだら、前の選び方に戻して知らせる
+  if (MOBILE_DEVICE && selectedDates().length > MOBILE_MAX_DAYS) {
+    for (const o of dateSelect.options) o.selected = lastSelectedDates.includes(o.value);
+    status("携帯では一度に" + MOBILE_MAX_DAYS + "日分まで取得できます。ほかの日を外してから選んでください。");
+  }
+  updateDownloadButton();
+});
 downloadButton.addEventListener("click", async () => {
   if (busy || !accessToken) return;
   const date = selectedDates();

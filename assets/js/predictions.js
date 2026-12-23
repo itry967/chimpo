@@ -6599,10 +6599,12 @@ function renderWin5(date) {
     // 自信・混戦(100段階。レース一覧・個別レースと同じ。12/23 ユーザーの指示)
     const c = rows?.length ? confLevel(rows) : null, mlv = num(r0?.["混戦の段階"]);
     const cm = [c ? `自信 <b>${c.score}</b><small>(${CONF_WORDS[c.lv] || ""})</small>` : "", mlv ? `混戦 <b>${mixScore(r0, mlv)}</b><small>(${MIX_WORDS[mlv] || ""})</small>` : ""].filter(Boolean).join("・");
-    // 勝った馬: 馬名・モデルの勝率(取消を外して和を1にした値)・予想の順位
+    // 勝った馬: 馬名・モデルの勝率(取消を外して和を1にした値)・予想の順位・単勝オッズと人気
     const hs = legs[i] || [], winTxt = (w || []).map(u => { const k = hs.findIndex(x => x.umaban === u), x = hs[k];
       const nm = x?.name || (rows || []).find(r => num(r.umaban) === u)?.horse_name || "";
-      return `<b>${u}</b> ${esc(nm)}${x ? ` <span class="muted">勝率 ${pct(x.p)}・${k + 1}位</span>` : ""}`; }).join("<br>");
+      // 単勝オッズ・人気も添える(12/24 ユーザーの指示。候補の馬と同じ時点の値。表示だけ)
+      return `<b>${u}</b> ${esc(nm)}${x ? ` <span class="muted">勝率 ${pct(x.p)}・${k + 1}位</span>` : ""}` +
+        `${x?.odds != null ? ` <span class="w5-o">${fix(x.odds)}倍・${x.ninki}人気</span>` : ""}`; }).join("<br>");
     const ok = w && plan ? ps.some(x => w.includes(x.umaban)) : null;
     h += `<tr><td class="w5-race"><b>${i + 1}</b> <a href="#" class="dayRace" data-rid="${rid}" title="個別ページを開く">${esc(label(rid))}</a>` +
       `${r0?.hasso_time ? ` <span class="muted">${hhmm(r0.hasso_time)}</span>` : ""}${name ? ` <span class="w5-name">${esc(name)}</span>` : ""}` +

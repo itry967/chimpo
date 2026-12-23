@@ -2279,6 +2279,9 @@ function openRaceSimulation(event, link) {
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return true;
   const url = new URL(link.href, location.href);
   if (url.origin !== location.origin) return true;
+  // 12/23 ユーザーの指摘: iPhone の Safari では、コース模型を別のタブで開いておくと、Google ログインのタブが閉じたときに
+  // そのタブへ切り替わってしまう。携帯の幅では新しいタブを作らず、同じタブで開く(戻るでビューアへ。ログインは同じタブなので引き継ぐ)
+  if (window.matchMedia("(max-width: 760px)").matches) { location.href = url.href; return false; }
   let popup;
   try { popup = window.open(url.href, '_blank', 'popup=yes,width=1200,height=850,resizable=yes,scrollbars=yes'); }
   catch (_) { return true; }
@@ -2286,6 +2289,12 @@ function openRaceSimulation(event, link) {
   try { popup.focus(); } catch (_) { /* 開いた画面があればフォーカス失敗は無視する。 */ }
   return false;
 }
+// 同じ理由で、ヘッダの「コース模型」も携帯の幅では同じタブで開く(12/23)
+document.querySelector('header a[href="./course.html"]')?.addEventListener("click", e => {
+  if (!window.matchMedia("(max-width: 760px)").matches || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  location.href = e.currentTarget.href;
+});
 
 // 調教の仕上がり(調教_<日>.csv。表示だけで予想には使わない)
 function trainingCard(rid, rows) {

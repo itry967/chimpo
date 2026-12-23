@@ -2321,7 +2321,7 @@ function trainingCard(rid, rows) {
   const bef = act.map(r => num(r[TRAIN_BEFORE])), hasAdj = bef.every(v => v != null) && act.some((r, i) => Math.abs((num(r["平均_勝率"]) ?? 0) - bef[i]) > 1e-9);
   const brank = hasAdj ? rankOf(bef) : [], arank = rankOf(act.map(r => num(r["平均_勝率"])));   // 今の順位も取消を除いて並べ直す(指摘4)
   const adj = new Map(act.map((r, i) => [num(r.umaban), { d: hasAdj ? (num(r["平均_勝率"]) - bef[i]) * 100 : null, mv: hasAdj ? brank[i] - arank[i] : null, b: bef[i], a: num(r["平均_勝率"]), br: brank[i], ar: arank[i] }]));
-  const list = [...rows].sort((a, b) => num(a.umaban) - num(b.umaban)).map(r => [r, t.get(num(r.umaban))]).filter(x => x[1] || (hasAdj && adj.has(num(r.umaban))));
+  const list = [...rows].sort((a, b) => num(a.umaban) - num(b.umaban)).map(r => [r, t.get(num(r.umaban))]).filter(x => x[1] || (hasAdj && adj.has(num(x[0].umaban))));   // filter の中は x[0](map の r は届かない。調教の表に無い馬で ReferenceError になっていた。12/23)
   if (!list.length) return "";
   const adjCells = r => {
     const x = adj.get(num(r.umaban));

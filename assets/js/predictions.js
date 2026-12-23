@@ -4490,7 +4490,8 @@ function renderPlan(rid) {
   if (own) {
     // 資金配分案から送った額: 日別ページと同じく、点数 × 100円 が額を超えるなら収まる下の区分にする
     const pts = t => rowsG.filter(x => x["予算"] === t).reduce((a, x) => a + (num(x["点数"]) || 0), 0);
-    for (let k = BUDGET_TIERS.findIndex(([, n]) => n === tierName); k >= 0; k--) {
+    const skipT = t => { const xs = rowsG.filter(x => x["予算"] === t); return xs.length > 0 && xs.every(x => x["券種"] === "見送り"); };   // U98
+    for (let k = skipT(tierName) ? -1 : BUDGET_TIERS.findIndex(([, n]) => n === tierName); k >= 0; k--) {
       const t = BUDGET_TIERS[k][1];
       if (tiers.includes(t) && pts(t) > 0 && pts(t) * 100 <= own) { tierName = t; break; }
     }
@@ -4545,6 +4546,7 @@ function renderPlan(rid) {
     `<label title="期待値(確率 × オッズ)が1を超える分に比例して置く。オッズの無い買い目は買わない"><input type="radio" name="alloc" value="期待値追求型" ${mode === "期待値追求型" ? "checked" : ""}> 期待値追求型</label>` +
     `<span class="note" style="margin:0">${budget ? "" : "配分は予算を手入力したときに使う(区分のときは区分の1点の金額で均等)。"}</span></div>`;
   if (!tickets.length) {
+    (state.planTickets = state.planTickets || {})[rid] = [];   // 回顧が前の区分の買い目を使わないように(Codex Rv 12/23)
     // U98(12/22): 600円以上の予算で予想1位の予想の確度が低いレースは「見送り」の行(買い方・券種が 見送り)
     if (parts.length && parts.every(x => x["券種"] === "見送り"))
       return h + `<div class="muted">見送り: ${esc(parts[0]["根拠"] || "予想1位の予想の確度が低いレース")}</div></div>`;
@@ -5804,6 +5806,7 @@ function skipJudge(date) {
     if ("見送り" in r0) return { skip: ["1", "true", "見送り", "○"].includes(String(r0["見送り"]).trim()), why: r0["見送りの理由"] || "", src: "csv" };
     if (raceBlocked(rid)) return null;
     const own = fundOptions(rid), opts = own.length ? own : fundCellOptions(date, rid);
+    if (u98Skip(own, first)) return { skip: true, outFav: U98_WHY, src: "plan" };
     const o = opts.length ? fundChoose(opts, first) : null;
     if (o?.honest == null) return null;
     return { skip: o.honest < SKIP_ROI, honest: o.honest, past: num(o.parts?.[0]?.["過去の回収率"]) ?? (o.borrowed ? num((state.plans.get(o.borrowed) || [])
@@ -5994,7 +5997,16 @@ function chooseByJoint(opts, candidates, amount, mode) {
   }
   return best;
 }
+// U98(12/22): 額の区分が「見送り」(予想1位の予想の確度が低いレースの600円以上)なら true。下の区分の買い目で代えない(Codex Rv 12/23)。
+// 借りた候補(推奨買い目がまだ無いレースの見込み)は parts が空なので対象にしない
+function u98Skip(opts, amount) {
+  if (!opts.length || opts[0].borrowed) return false;
+  const at = opts.filter(x => x.tier === fundTierIndex(amount));
+  return at.length > 0 && at.every(x => x.parts.length && x.parts.every(p => p["券種"] === "見送り"));
+}
+const U98_WHY = "見送り(予想1位の予想の確度が低いレース。600円以上の予算は推奨しない・U98)";
 function fundChoose(opts, amount, allocation = "均等") {
+  if (u98Skip(opts, amount)) return null;
   // 配分額の区分の買い方。点数 × 100円 が配分額を超えるなら、収まる下の区分(どれも収まらなければ一番下)。
   // 回収率重視はおすすめ。的中重視は、収まる候補のうち過去の的中率が一番高いもの(同じなら確かめの回収率が高いもの)
   const byHit = xs => [...xs].sort((a, b) => (b.hit ?? -1) - (a.hit ?? -1) || (b.honest ?? -1) - (a.honest ?? -1))[0];
@@ -6092,6 +6104,9 @@ function fundPlan(date, fOver = null) {
     if (csv && "見送り" in csv) {
       x.autoBuy = !["1", "true", "見送り", "○"].includes(String(csv["見送り"]).trim());
       x.autoWhy = csv["見送りの理由"] || "予想 CSV の「見送り」の列";
+    } else if (u98Skip(x.opts, first)) {
+      x.autoBuy = false;
+      x.autoWhy = U98_WHY;
     } else if (x.est0 == null) {
       // 推奨買い目が無く、同じ組の別のレースからも借りられない: 判定待ち(✔ を付けて配分額だけ取っておく)
       x.autoBuy = true;

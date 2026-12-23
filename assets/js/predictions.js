@@ -6431,14 +6431,20 @@ function setWin5Budget(budget) {
 }
 // レースの馬: 取消(オッズで取消・作り直しで勝率が空)を外し、勝率の和を1に直して、勝率の高い順
 // snap: 締切時の予想(WIN5_締切時の予想.csv)の行。あればこちらの勝率で(締切のあとに作り直した予想は使わない)
+// 単勝オッズ・人気(odds・ninki)は表示だけ(12/24 ユーザーの指示「買い目候補の馬にその時点の単勝オッズと人気」)。選び方には使わない。
+// 人気は取消を外した馬の単勝オッズの低い順(ninkiOf。同じオッズは同じ人気)
 function win5Horses(rid, snap = null) {
   const rows = snap || state.races.get(rid);
   if (!rows?.length) return null;
-  const hs = (snap ? rows.filter(r => num(r["オッズで取消"]) !== 1) : activeRows(rows)).map(r => ({ umaban: num(r.umaban), name: r.horse_name || r["馬名"] || "", p: num(r["平均_勝率"]) }))
+  const act = snap ? rows.filter(r => num(r["オッズで取消"]) !== 1) : activeRows(rows), nk = ninkiOf(rid, act);
+  const hs = act.map(r => ({ umaban: num(r.umaban), name: r.horse_name || r["馬名"] || "", p: num(r["平均_勝率"]),
+    odds: num(r["単勝オッズ"]), ninki: nk.get(String(r.umaban)) ?? null }))
     .filter(x => x.umaban != null && x.p != null && x.p >= 0);
   const tot = hs.reduce((s, x) => s + x.p, 0);
   if (!hs.length || !(tot > 0)) return null;
-  return hs.map(x => ({ ...x, p: x.p / tot })).sort((a, b) => b.p - a.p || a.umaban - b.umaban);
+  const out = hs.map(x => ({ ...x, p: x.p / tot })).sort((a, b) => b.p - a.p || a.umaban - b.umaban);
+  out.oddsAt = String(rows.find(r => r["オッズの時刻"])?.["オッズの時刻"] || "");   // そのオッズの時刻(発表時刻)
+  return out;
 }
 // このモデルの選び方で、最低いくらの予算なら取れたか(12/24 ユーザーの指示「win5 の結果の下に、最低いくらの予算にしたら取れたかの金額とその買い目の点数」)。
 // legs: レースごとの馬(勝率の高い順)、wins: レースごとの1着の馬番(同着は複数)。
@@ -6587,7 +6593,7 @@ function renderWin5(date) {
   else h += `<div class="muted" style="margin-bottom:6px">${info.races.filter((r, i) => !legs[i]).map(label).join("・")} の予想がまだ無いので、買い目を出せません。</div>`;
   if (plan && closed) h += `<div class="note" style="margin:0 0 6px">${snap ? `発売の締切(1レース目の発走の5分前)の時点の予想(${esc(snap.at)} に残した勝率)で選んだ買い目です。締切のあとの作り直しは使っていません。` :
     `締切の時点の予想が残っていない日なので、今の予想で選び直した買い目です(締切のあとの作り直しが入っていることがあり、当時この欄に出ていた買い目と違うことがあります)。`}</div>`;
-  h += `<div class="scroll"><table class="win5-table"><tr class="w5-head"><th>レース</th><th class="n">頭数</th><th>選んだ馬(馬番 馬名 勝率)</th><th class="n">勝率の和</th>${wins.some(Boolean) ? "<th>結果</th>" : ""}</tr>`;
+  h += `<div class="scroll"><table class="win5-table"><tr class="w5-head"><th>レース</th><th class="n">頭数</th><th>選んだ馬(馬番 馬名 勝率 単勝オッズ・人気)</th><th class="n">勝率の和</th>${wins.some(Boolean) ? "<th>結果</th>" : ""}</tr>`;
   info.races.forEach((rid, i) => {
     const ps = plan?.picks[i] || [], w = wins[i], rows = state.races.get(rid), r0 = rows?.[0], name = state.info.get(rid)?.["レース名"] || "";
     // 自信・混戦(100段階。レース一覧・個別レースと同じ。12/23 ユーザーの指示)
@@ -6602,11 +6608,18 @@ function renderWin5(date) {
       `${r0?.hasso_time ? ` <span class="muted">${hhmm(r0.hasso_time)}</span>` : ""}${name ? ` <span class="w5-name">${esc(name)}</span>` : ""}` +
       `${cm ? `<div class="w5-cm">${cm}</div>` : ""}</td>` +
       `<td class="n w5-k" data-l="頭数">${plan ? `${ps.length}<small>/${legs[i].length}</small>` : ""}</td>` +
-      `<td class="w5-picks">${ps.map(x => `<span class="w5-h${w?.includes(x.umaban) ? " win" : ""}"><b>${x.umaban}</b> ${esc(x.name)} <span class="muted">${pct(x.p)}</span></span>`).join("")}</td>` +
+      `<td class="w5-picks">${ps.map(x => `<span class="w5-h${w?.includes(x.umaban) ? " win" : ""}"><b>${x.umaban}</b> ${esc(x.name)} <span class="muted">${pct(x.p)}</span>${x.odds != null ? ` <span class="w5-o">${fix(x.odds)}倍・${x.ninki}人気</span>` : ""}</span>`).join("")}</td>` +
       `<td class="n w5-sum" data-l="勝率の和">${plan ? pct(plan.legProb[i]) : ""}</td>` +
       (wins.some(Boolean) ? `<td class="w5-res">${w ? `${ok == null ? "" : ok ? `<span class="chip up">○</span> ` : `<span class="chip down">×</span> `}1着 ${winTxt}` : ""}</td>` : "") + `</tr>`;
   });
   h += `</table></div>`;
+  // 単勝オッズ・人気の時点(締切の前は今の値、締切のあとは締切時に残した値、残っていない日は各レースの最後の値)
+  if (plan && legs.some(h => h.some(x => x.odds != null))) {
+    const at = [...new Set(legs.map(h => h.oddsAt).filter(Boolean))];
+    const when = !closed ? "今の値" : snap ? "締切の時点に残した値" : "各レースの最後に取った値";
+    h += `<div class="note" style="margin:4px 0 0">単勝オッズ・人気は${when}${at.length ? `(オッズの時刻 ${esc(at.length > 2 ? `${at[0]}〜${at[at.length - 1]}` : at.join("・"))})` : ""}。` +
+      `${closed && !snap ? "締切の時点の値は残っていない日です。" : ""}表示だけで、買い目の選び方には使っていない。</div>`;
+  }
   // WIN5 の結果(JRA-VAN の確定の払戻)
   if (info.settled) h += `<div class="pace win5-result"><div class="pl">WIN5 の結果</div><div>` +
     (info.payouts.length ? info.payouts.map(p => `<b>${p.combo.join("-")}</b> 払戻 <b>${p.yen.toLocaleString()}円</b> <span class="muted">(100円あたり・的中 ${(p.votes ?? 0).toLocaleString()}票)</span>`).join("<br>") :

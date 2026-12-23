@@ -417,8 +417,11 @@ function scenery(d,selected,terrain=null){
  for(const p of [[-extent,ground-.03,-extent],[extent,ground-.03,-extent],[-extent,ground-.03,extent],[extent,ground-.03,-extent],[extent,ground-.03,extent],[-extent,ground-.03,extent]])push(p,gc);
  terrain?.draw(p=>push(p,grid&&groundColorAt(grid,p[0],p[2])||gc));
  // 起伏の網の外は、写真の地面の色のマスを平らに敷く(同じ色が続くマスは 1 枚にまとめる)
- if(grid){const box=terrain?.box,q=v=>Math.round(v/8);for(let j=0;j<grid.h;j++){let run=null;const flush=()=>{if(!run)return;const y0=grid.y0+j*grid.dy,y1=y0+grid.dy,x0=grid.x0+run.i0*grid.dx,x1=grid.x0+(run.i1+1)*grid.dx;for(const p of [[x0,ground,y0],[x1,ground,y0],[x1,ground,y1],[x0,ground,y0],[x1,ground,y1],[x0,ground,y1]])push(p,run.c);run=null};
-  for(let i=0;i<grid.w;i++){const x=grid.x0+(i+.5)*grid.dx,y=grid.y0+(j+.5)*grid.dy;if(box&&x>box[0]&&x<box[2]&&y>box[1]&&y<box[3]){flush();continue}const k=(j*grid.w+i)*3,c=[grid.bytes[k],grid.bytes[k+1],grid.bytes[k+2]],key=c.map(q).join();if(run&&run.key===key){run.i1=i;continue}flush();run={i0:i,i1:i,key,c:c.map(v=>q(v)*8/255)}}flush()}}
+ if(grid){const box=terrain?.box,q=v=>Math.round(v/4);for(let j=0;j<grid.h;j++){let run=null;const flush=()=>{if(!run)return;const y0=grid.y0+j*grid.dy,y1=y0+grid.dy,x0=grid.x0+run.i0*grid.dx,x1=grid.x0+(run.i1+1)*grid.dx;for(const p of [[x0,ground,y0],[x1,ground,y0],[x1,ground,y1],[x0,ground,y0],[x1,ground,y1],[x0,ground,y1]])push(p,run.c);run=null};
+  for(let i=0;i<grid.w;i++){// 起伏の網の箱にかかるマスは、箱の外の部分だけを敷く(12/23 Rv: 中心で飛ばすと縁に最大半マスのすき間ができた)
+   const X0=Math.min(grid.x0+i*grid.dx,grid.x0+(i+1)*grid.dx),X1=X0+Math.abs(grid.dx),Y0=Math.min(grid.y0+j*grid.dy,grid.y0+(j+1)*grid.dy),Y1=Y0+Math.abs(grid.dy);
+   if(box&&X1>box[0]&&X0<box[2]&&Y1>box[1]&&Y0<box[3]){flush();const k=(j*grid.w+i)*3,cc=[grid.bytes[k],grid.bytes[k+1],grid.bytes[k+2]].map(v=>q(v)*4/255),rect=(a,b,c2,e)=>{if(b-a<1e-6||e-c2<1e-6)return;for(const p of [[a,ground,c2],[b,ground,c2],[b,ground,e],[a,ground,c2],[b,ground,e],[a,ground,e]])push(p,cc)};
+    rect(X0,Math.min(X1,box[0]),Y0,Y1);rect(Math.max(X0,box[2]),X1,Y0,Y1);const xa=Math.max(X0,box[0]),xb=Math.min(X1,box[2]);rect(xa,xb,Y0,Math.min(Y1,box[1]));rect(xa,xb,Math.max(Y0,box[3]),Y1);continue}const k=(j*grid.w+i)*3,c=[grid.bytes[k],grid.bytes[k+1],grid.bytes[k+2]],key=c.map(q).join();if(run&&run.key===key){run.i1=i;continue}flush();run={i0:i,i1:i,key,c:c.map(v=>q(v)*4/255)}}flush()}}
  const site=siteFromData(d)||courseSites[d.name];
  if(!site)return ground;
  const [ox,oy,sx,sy]=site.map;
@@ -508,6 +511,8 @@ function scenery(d,selected,terrain=null){
   const rings=[[.34,.45],[.46,.85],[.62,1.1],[.78,1.15],[.90,.95],[1,.45]],n=14;
   for(let k=1;k<rings.length;k++){const [h0,r0]=rings[k-1],[h1,r1]=rings[k];for(let j=0;j<n;j++){const a=j*Math.PI*2/n,b=(j+1)*Math.PI*2/n,col=[.12+.01*(j%3),.30+.025*k+.01*(j%4),.12];
    const P=(h,r,t)=>[x+radius*r*Math.cos(t),g+height*h,y+radius*r*Math.sin(t)];for(const p of [P(h0,r0,a),P(h0,r0,b),P(h1,r1,b),P(h0,r0,a),P(h1,r1,b),P(h1,r1,a)])push(p,col)}}
+  // 上のふた(少し盛り上げる。12/23 Rv: 上から見ると穴が開いていた)
+  for(let j=0;j<n;j++){const a=j*Math.PI*2/n,b=(j+1)*Math.PI*2/n,[h1,r1]=rings.at(-1);for(const p of [[x,g+height*1.04,y],[x+radius*r1*Math.cos(b),g+height*h1,y+radius*r1*Math.sin(b)],[x+radius*r1*Math.cos(a),g+height*h1,y+radius*r1*Math.sin(a)]])push(p,[.15,.40,.15])}
   for(let j=0;j<n;j++){const a=j*Math.PI*2/n,b=(j+1)*Math.PI*2/n,[h0,r0]=rings[0];for(const p of [[x,g+height*h0,y],[x+radius*r0*Math.cos(a),g+height*h0,y+radius*r0*Math.sin(a)],[x+radius*r0*Math.cos(b),g+height*h0,y+radius*r0*Math.sin(b)]])push(p,[.10,.24,.10])}
  }
  function tree(x,y,height,radius,green){

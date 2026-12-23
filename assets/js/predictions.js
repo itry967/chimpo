@@ -2330,7 +2330,7 @@ function trainingCard(rid, rows) {
   return `<div class="card training-card" data-pop="調教の仕上がり"><h3>調教の仕上がり</h3>` + summary + box +
     (t.size ? `<p class="muted" style="font-size:13px">調教の時計とコースだけから。仕上がり点は同じ開催日の同じ区分(新馬どうし・2戦目以降どうし)の中の百分位(高いほど速い追い切り)。` +
     `ふだんとの差は、1年以内の過去のレースの追い切りと比べた今回の速さ(プラスが速い)。ふだんとの差だけで上位を選んでも、無作為に選ぶのと当たりは変わりません(2020〜2023年の確認)。</p>` : "") +
-    `<div class="scroll"><table><thead><tr><th>馬番</th><th>馬名</th><th>区分</th>${tip("仕上がり点", "レース前14日で一番速い追い切り(坂路・ウッドそれぞれ)を、その調教日の全馬の時計と比べて平均し、同じ開催日の同じ区分(新馬どうし・2戦目以降どうし)の中で順位にした点。100が一番速く、50が真ん中。ほかの馬との比較で、この馬のふだんとは比べていません")}${tip("ふだんとの差", "今回の追い切りの速さ − この馬の1年以内の過去のレース前の追い切りの速さの平均。プラスはいつもより速い、マイナスは遅い(単位は、その日の時計のばらつきを1とした値)。比べる過去のレースが無ければ —")}<th>坂路4F</th><th>ウッド5F</th>${tip("14日の本数", "開催日の前14日間(当日は含まない)に記録された坂路とウッドの調教の本数の合計。軽い調教も1本に数え、1日に2本なら2本")}<th>最後の調教から(日)</th>${tip("補正の勝率", "調教の補正(U64)で勝率が何ポイント動いたか(補正前 → 今の予想)。予想に反映済み")}${tip("補正の順位", "調教の補正で予想順位がいくつ動いたか(↑ は上がった)。予想に反映済み")}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+    `<div class="scroll"><table><thead><tr><th>馬番</th><th>馬名</th><th>区分</th>${tip("仕上がり点", "レース前14日で一番速い追い切り(坂路・ウッドそれぞれ)を、その調教日の全馬の時計と比べて平均し、同じ開催日の同じ区分(新馬どうし・2戦目以降どうし)の中で順位にした点。100が一番速く、50が真ん中。ほかの馬との比較で、この馬のふだんとは比べていません")}${tip("ふだんとの差", "今回の追い切りの速さ − この馬の1年以内の過去のレース前の追い切りの速さの平均。プラスはいつもより速い、マイナスは遅い(単位は、その日の時計のばらつきを1とした値)。比べる過去のレースが無ければ —")}<th>坂路4F</th><th>ウッド5F</th>${tip("14日の本数", "開催日の前14日間(当日は含まない)に記録された坂路とウッドの調教の本数の合計。軽い調教も1本に数え、1日に2本なら2本")}<th>最後の調教から(日)</th>${tip("補正の勝率", "調教の補正で勝率が何ポイント動いたか(補正前 → 今の予想)。予想に反映済み")}${tip("補正の順位", "調教の補正で予想順位がいくつ動いたか(↑ は上がった)。予想に反映済み")}</tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
 
 // モデルの選択(12/20): state.modelPick は race_id → 選んだモデルの配列(全部なら総合)。無ければ選んでいない(得意モデルのみの✓に従う)
@@ -4073,6 +4073,8 @@ function confMeter(rows) {
 }
 function mixScore(r0, lv) { const t = num(r0["混戦の上位%"]); return t != null ? Math.min(100, Math.max(1, Math.round(100 - t))) : lv * 10; }
 // 表の混戦の欄: レース一覧・個別レースと同じ100段階で出し、10段階(推奨表の組分けに使う値)は上にのせると出す(12/23 ユーザーの指示「混戦のメモリ揃え」)
+// 画面に出す文から課題番号(「(U98)」「・U98」など)を外す。CSV の根拠などに入っていることがある(12/23 ユーザーの指示「ビューアには課題番号で書かない」)
+function noTaskNo(s) { return String(s ?? "").replace(/[(（]U\d{2,3}[a-z]?[)）]/g, "").replace(/[・、]U\d{2,3}[a-z]?(?=[)）。]|$)/g, ""); }
 function mixCell(r0, cls = "n") {
   const lv = num(r0?.["混戦の段階"]);
   return lv ? `<td class="${cls}" data-l="混戦" title="10段階で ${lv}・${MIX_WORDS[lv] || ""}">${mixScore(r0, lv)}</td>` : `<td class="${cls}" data-l="混戦">-</td>`;
@@ -4567,7 +4569,7 @@ function renderPlan(rid) {
     (state.planTickets = state.planTickets || {})[rid] = [];   // 回顧が前の区分の買い目を使わないように(Codex Rv 12/23)
     // U98(12/22): 600円以上の予算で予想1位の予想の確度が低いレースは「見送り」の行(買い方・券種が 見送り)
     if (parts.length && parts.every(x => x["券種"] === "見送り"))
-      return h + `<div class="muted">見送り: ${esc(parts[0]["根拠"] || "予想1位の予想の確度が低いレース")}</div></div>`;
+      return h + `<div class="muted">見送り: ${esc(noTaskNo(parts[0]["根拠"]) || "予想1位の予想の確度が低いレース")}</div></div>`;
     return h + `<div class="muted">${esc(parts.map(x => x["買い方"]).join(" + "))} はこのレースでは買えません(頭数が足りない、複勝の発売なし など)。</div></div>`;
   }
   const tri = harville(raceRows);
@@ -4624,10 +4626,10 @@ function renderPlan(rid) {
     (kindNote ? `<div style="margin-top:6px">${kindNote}</div>` : "") +
     (budget && spent < budget ? `<div class="note">残り ${(budget - spent).toLocaleString()}円は使わない(100円単位にそろえた余り)。</div>` : "") +
     (budget && amt.some(a => !a) ? `<div class="note">予算が点数に足りないので、確率の低い買い目は買わない。</div>` : "") +
-    `<div class="note">根拠: ${esc(r["根拠"] || "")}</div>` +
+    `<div class="note">根拠: ${esc(noTaskNo(r["根拠"]))}</div>` +
     `<div class="note">買い目の数字は馬番。確率は6モデルの平均の勝率から Harville の式で計算したもの(予想の上の値)。オッズは推奨買い目を作ったときの値(作り直すたびに取り直す)で、組み合わせ馬券も入る(取った時刻は上の「オッズ:」)。` +
     `終わったレースも、ふつうはそのときのオッズのまま(確定オッズのときは「オッズ: 確定」と出る)。期待値 = オッズ × 確率。複勝・ワイドは下限のオッズ。` +
-    `買い方の「1」「2」は予想順位(〜1000円は勝率の順位、1100円以上は2着内の確率の順位。12/22〜)。600円以上の区分は、予想1位の予想の確度が低いレースなら見送り(U98。下の区分の買い目では代えない)。` +
+    `買い方の「1」「2」は予想順位(〜1000円は勝率の順位、1100円以上は2着内の確率の順位。12/22〜)。600円以上の区分は、予想1位の予想の確度が低いレースなら見送り(下の区分の買い目では代えない)。` +
     `過去の回収率は100%を下回るものが多く、儲かることを約束するものではない。</div></div>`;
   return h;
 }
@@ -5294,7 +5296,7 @@ function renderDayPage(date) {
   h += `<div class="note">${fromCsv ? "予想 CSV の「見送り」の列で決めたもの。" :
     `<b>暫定の決め方</b>: 下の資金配分案と同じ。この日の予算 ÷ 対象のレース数 の額が入る区分(いまは ${esc(tierName)}。予算が空なら 〜500円)の推奨買い目「おすすめ」の、` +
     `4年で選んで残りの1年で確かめた回収率(確かめの回収率)が ${SKIP_ROI}% 未満のレースを見送りにしている。` +
-    `その区分が見送り(U98: 予想1位の予想の確度が低いレースの 600円以上)のレースも見送り。推奨買い目がまだ無いレースは、同じ自信・混戦の組の別のレースの値で仮に判定する(「仮」)。` +
+    `その区分が見送り(予想1位の予想の確度が低いレースの 600円以上)のレースも見送り。推奨買い目がまだ無いレースは、同じ自信・混戦の組の別のレースの値で仮に判定する(「仮」)。` +
     `予想 CSV に「見送り」の列(と「見送りの理由」)ができたら、そちらを使う。`}` +
     `「買うレース」で絞ると、残りの推奨レースに見込みの回収率と期待値の平均で順位を付け(この日の全場で)、選んだ数に入らないレースも見送りにする。</div></div>`;
 
@@ -6027,7 +6029,7 @@ function u98Skip(opts, amount) {
   const at = opts.filter(x => x.tier === fundTierIndex(amount));
   return at.length > 0 && at.every(x => x.parts.length && x.parts.every(p => p["券種"] === "見送り"));
 }
-const U98_WHY = "見送り(予想1位の予想の確度が低いレース。600円以上の予算は推奨しない・U98)";
+const U98_WHY = "見送り(予想1位の予想の確度が低いレース。600円以上の予算では買わない)";
 function fundChoose(opts, amount, allocation = "均等") {
   if (u98Skip(opts, amount)) return null;
   // 配分額の区分の買い方。点数 × 100円 が配分額を超えるなら、収まる下の区分(どれも収まらなければ一番下)。
@@ -6264,7 +6266,7 @@ function renderDaySim(date, raceLink) {
       if (r.skip || r.none) {
         const rk = rank.get(r.x.rid);
         h += `<tr class="dim"><td>${raceLink(r.x.rid)}</td><td class="n">${rk ? rk.i : "-"}</td><td class="n">${rk ? fix(rk.est) + "%" : "-"}</td><td class="n">${rk?.ev != null ? fix(rk.ev) + "%" : "-"}</td>` +
-          `<td colspan="6">${r.out ? "優先順位の外(選んだ数に入らない)" : r.skip ? "見送り(" + esc(r.x.autoWhy || "") + ")" : r.x.u98Out ? "配分額の区分が見送り(U98。予想1位の予想の確度が低いレースの 600円以上)なので買い目なし" : "推奨買い目が無い(買えない)"}</td></tr>`;
+          `<td colspan="6">${r.out ? "優先順位の外(選んだ数に入らない)" : r.skip ? "見送り(" + esc(r.x.autoWhy || "") + ")" : r.x.u98Out ? "配分額の区分が見送り(予想1位の予想の確度が低いレースの 600円以上)なので買い目なし" : "推奨買い目が無い(買えない)"}</td></tr>`;
         continue;
       }
       r.ts.forEach((t, i) => {
@@ -6343,13 +6345,13 @@ function renderFund(date, raceLink) {
       (x.oddsNote || /枠順/.test(x.stage) ? `<div class="fund-odds">${x.oddsNote ? `<span class="chip gray" title="期待値に使ったオッズの発表・取得の日時">オッズ: ${esc(x.oddsNote)}</span>` : ""}` +
         (/枠順/.test(x.stage) ? ` <span class="chip warn" title="馬体重が出る前(枠順確定の版)の予想で作った推奨買い目。馬体重が入ると作り直す">${esc(x.stage)}</span>` : "") + `</div>` : "") :
       x.pending && x.amount ? `<div class="muted">${x.opt ? `<b>${esc(x.opt.how)}</b>(${esc(x.opt.name)})の予定。` : ""}推奨買い目は発走55分前ごろに出る</div>` :
-      x.u98Out ? `<div class="muted" title="${esc(U98_WHY)}">配分額 ${x.amount.toLocaleString()}円 の区分は見送り(U98)。買い目なし(下の区分では買わない。予算を使い切るなら ✔ を外す)</div>` : "";
+      x.u98Out ? `<div class="muted" title="${esc(U98_WHY)}">配分額 ${x.amount.toLocaleString()}円 の区分は、予想1位の予想の確度が低いレースでは見送り。買い目なし(下の区分では買わない。予算を使い切るなら ✔ を外す)</div>` : "";
     h += `<tr class="${x.pick ? "" : "dim"}"><td class="f-ck"><input type="checkbox" class="fundPick" data-rid="${x.rid}" ${x.pick ? "checked" : ""}></td>` +
       `<td class="f-race">${raceLink(x.rid)}</td><td class="f-i" data-l="発走">${hhmm(r0.hasso_time)}</td><td class="n f-i" data-l="自信" title="10段階で ${c?.lv ?? "-"}">${c?.score ?? "-"}</td>${mixCell(r0, "n f-i")}` +
       `<td class="f-auto"><span class="chip ${x.wait ? "warn" : x.autoBuy ? "up" : "gray"}" title="${esc(x.autoWhy)}">${x.wait ? "判定待ち" : x.autoBuy ? "購入推奨" : "見送り推奨"}</span>${x.pending && !x.wait ? ` <span class="chip gray" title="${esc(x.autoWhy)}">仮</span>` : ""}${changed ? ` <span class="chip warn">手で${x.pick ? "✔" : "外した"}</span>` : ""}</td>` +
-      `<td class="n f-i" data-l="見込み"><span class="${est >= 100 ? "hi" : est < FUND_RULE.skip ? "down" : ""}" title="${esc(x.tier0 ? `判定に使った値(${x.tier0}のおすすめ)` : "")}">${est != null ? fix(est) + "%" : x.autoWhy === U98_WHY ? `<span class="dim" title="${esc(U98_WHY)}">U98</span>` : "-"}</span>${after}</td>` +
+      `<td class="n f-i" data-l="見込み"><span class="${est >= 100 ? "hi" : est < FUND_RULE.skip ? "down" : ""}" title="${esc(x.tier0 ? `判定に使った値(${x.tier0}のおすすめ)` : "")}">${est != null ? fix(est) + "%" : x.autoWhy === U98_WHY ? `<span class="dim" title="${esc(U98_WHY)}">1位の確度が低い</span>` : "-"}</span>${after}</td>` +
       `<td class="n f-i" data-l="期待値">${x.ev != null ? `<span class="${x.ev >= 100 ? "hi" : ""}">${fix(x.ev)}%</span>${x.evPart ? `<span class="dim" title="オッズのある買い目だけ">*</span>` : ""}` : `<span class="dim">-</span>`}</td>` +
-      `<td class="n f-amt">${x.amount ? `<b>${x.spent.toLocaleString()}円</b>${x.pending ? `<div class="dim">取っておく</div>` : ""}${x.spent < x.amount ? `<div class="dim" title="${x.u98Out ? "配分額の区分が見送り(U98)なので使わない" : "100円単位・点数に合わせた余り"}">配分 ${x.amount.toLocaleString()}円</div>` : ""}` : x.pick && P.budget ? `<span class="dim">0円</span>` : `<span class="dim">-</span>`}` +
+      `<td class="n f-amt">${x.amount ? `<b>${x.spent.toLocaleString()}円</b>${x.pending ? `<div class="dim">取っておく</div>` : ""}${x.spent < x.amount ? `<div class="dim" title="${x.u98Out ? "配分額の区分が見送り(予想1位の予想の確度が低い)なので使わない" : "100円単位・点数に合わせた余り"}">配分 ${x.amount.toLocaleString()}円</div>` : ""}` : x.pick && P.budget ? `<span class="dim">0円</span>` : `<span class="dim">-</span>`}` +
         fundCopyCell(x) + `</td>` +
       `<td class="n f-i" data-l="払戻">${fundPayCell(x, tk)}</td>` +
       `<td class="f-tk">${list}</td></tr>`;
@@ -6361,13 +6363,13 @@ function renderFund(date, raceLink) {
     `(自信の段階・混戦の段階の組ごとに検証期間 2019〜2023年で出したもの。自信・混戦はこの値を通して効く)。` +
     `表の「見込みの回収率」はこの判定に使った値。見送りを除いて配り直すと1レースの額が上がって区分が変わることがあり、そのときは配分額の区分の値を「配分後」として小さく出す(判定には使わない)。` +
     `②見込みの回収率が ${FUND_RULE.skip}% 未満なら見送り推奨(✔ なし)、それ以外は購入推奨(✔)。予想 CSV に「見送り」の列があればそれを使う。` +
-    `①の額の区分が見送り(U98: 予想1位の予想の確度が低いレースの 600円以上)なら、そのレースは見送り推奨。` +
+    `①の額の区分が見送り(予想1位の予想の確度が低いレースの 600円以上)なら、そのレースは見送り推奨。` +
     `推奨買い目は各レースの発走55分前ごろに出るので、まだのレースは同じ日・同じ自信と混戦の組の別のレースの値で仮に判定し(「仮」)、それも無ければ「判定待ち」で ✔ を付けて配分額を取っておく(推奨買い目が出たら判定し直す)。` +
     (FUND_RULE.power ? `③ ✔ のレースに、重み(見込みの回収率 − ${FUND_RULE.base * 100}%)${FUND_RULE.power === 1 ? "" : `の${FUND_RULE.power}乗`}に比例して100円単位で配る${FUND_RULE.cap ? `(1レースの上限は予算の ${FUND_RULE.cap * 100}%)` : ""}。` :
       `③ ✔ のレースに均等に100円単位で配る(割り切れない分は発走の早いレースから100円ずつ。予算がレース数 × 100円 に足りなければ、発走の早いレースから100円ずつ)。` +
       `検証期間では、見込みの回収率(自信・混戦の組ごとの値)で重みを付けても均等より良くならなかった(見込みの回収率の高いレースが、別の年で実際に良いとは限らなかった)ので均等にしている。`) +
     `④レースごとに、配分額が入る区分のおすすめを買う(点数 × 100円 が配分額より多ければ、収まる下の区分)。` +
-    `配分額の区分が見送り(U98)なら、そのレースは買い目なし(下の区分では代えない。予算を使い切るなら ✔ を外す)。` +
+    `配分額の区分が見送りなら、そのレースは買い目なし(下の区分では代えない。予算を使い切るなら ✔ を外す)。` +
     `<b>的中重視(ワイド抜き)</b>にすると、①④で使う買い方を、その区分の券種別のうち 馬連・馬単・3連複・枠連 で点数が収まり過去の的中率が一番高いものにする(無ければおすすめ)。` +
     `<b>ワイド</b>にすると、その区分の券種別のワイドにする(無ければおすすめ)。` +
     `<b>超的中重視</b>にすると、その区分の候補(おすすめ・組み合わせ・券種別)のうち点数が収まり過去の的中率が一番高いものにする(複勝・ワイドが多くなる。見込みの回収率もその買い方の確かめの回収率。検証期間での1日ごとの確かめはまだ)。` +
@@ -6418,7 +6420,7 @@ function fundHelpHTML() {
     `<h3>決め方と、検証期間での確かめ</h3>` +
     `<p>見込みの回収率は、推奨買い目の「確かめの回収率」(自信の段階・混戦の段階の組ごとに、4年で選んで残りの1年で確かめた回収率)。` +
     `これが ${FUND_RULE.skip}% 未満のレースを見送り推奨にし、✔ のレースには均等に配る。` +
-    `600円以上の区分は、予想1位の予想の確度が低いレースなら見送り(U98、12/22〜。docs/fund-plan-u98.md)。配分額がその区分に入るレースは買い目なしで、下の区分では代えない。</p>` +
+    `600円以上の区分は、予想1位の予想の確度が低いレースなら見送り(12/22〜)。配分額がその区分に入るレースは買い目なしで、下の区分では代えない。</p>` +
     `<p>検証期間(2019〜2023年の540日)で、1日ずつ朝に配ったとして確かめた(配分の決め方そのものも、その年を抜いた4年だけで作った表で)。` +
     `1日の予算 1万円で、均等に配る 86.1%・今の見送り推奨+均等 86.4%・見込みの回収率で重みを付ける 86.7%。3千円では 84.7%・87.3%・85.0%、3万円では 88.3%・86.2%・85.3%。` +
     `差は年ごとのぶれ(±4ポイントほど)より小さく、重みを強くしたり見送りの基準を 85%・90% に上げたりすると悪くなった。` +

@@ -505,7 +505,7 @@ function scenery(d,selected,terrain=null){
     rect(X0,Math.min(X1,box[0]),Y0,Y1);rect(Math.max(X0,box[2]),X1,Y0,Y1);const xa=Math.max(X0,box[0]),xb=Math.min(X1,box[2]);rect(xa,xb,Y0,Math.min(Y1,box[1]));rect(xa,xb,Math.max(Y0,box[3]),Y1);continue}const k=(j*grid.w+i)*3,c=[grid.bytes[k],grid.bytes[k+1],grid.bytes[k+2]],key=c;if(run&&c.every((v,n)=>Math.abs(v-run.key[n])<=6)){run.i1=i;continue}flush();run={i0:i,i1:i,key,c:c.map(v=>q(v)*4/255)}}flush()}}
  // 調教コース・ポニーの周回など(scenery.tracks、scripts/scenery_tracks.py が写真から取った内外の縁)。路面の色の帯を地面から少し上げ、内外にラチを立てる(12/23 ユーザー「馬場内の調教コースなどもオブジェクト化して綺麗に見えるように」)
  // 隣り合う・共有する輪(12/24 Rv 中1): 帯は輪ごとに 3cm ずつ高さを変えてちらつかないようにする。
- // ラチは、前の輪の帯の中、あとの輪の帯の中へ 3m より深く入る区間、前の輪のラチから 1.2m 以内の区間には立てない(境のラチは 1 本、路面を横切るラチは消す。12/24 Rv 低2: 帯のすき間で二重に残った)
+ // ラチは、前の輪の帯の中、あとの輪の帯の中へ 3m より深く入る区間、前の輪のラチから 2.6m 以内の区間には立てない(12/24 Rv 低2: 1.2〜2.5m 離れた二重が残った)(境のラチは 1 本、路面を横切るラチは消す。12/24 Rv 低2: 帯のすき間で二重に残った)
  if(d.scenery?.tracks&&document.querySelector('#showTracks')?.checked!==false){const TR=d.scenery.tracks,bandPoly=TR.map(t=>[...t.outer,...t.inner.slice().reverse()]);
   const loopD=(m,l)=>{let b=Infinity;for(let i=0;i<l.length;i++){const p=l[i],q=l[(i+1)%l.length],dx=q[0]-p[0],dy=q[1]-p[1],den=dx*dx+dy*dy||1,u=Math.max(0,Math.min(1,((m[0]-p[0])*dx+(m[1]-p[1])*dy)/den));b=Math.min(b,Math.hypot(m[0]-p[0]-u*dx,m[1]-p[1]-u*dy))}return b};
   TR.forEach((t,ti)=>{
@@ -514,7 +514,7 @@ function scenery(d,selected,terrain=null){
   const row=i=>[0,1,2,3,4].map(s=>{const p=t.inner[i],q=t.outer[i];return P([p[0]+(q[0]-p[0])*s/4,p[1]+(q[1]-p[1])*s/4])});
   for(let i=0;i<n;i++){const A=row(i),B=row((i+1)%n);for(let s=0;s<4;s++)for(const p of [A[s],A[s+1],B[s+1],A[s],B[s+1],B[s]])push(p,col)}
   if(t.rail!==false)for(const r of [t.inner,t.outer]){const rr=r.map(q=>[q[0],q[1],(floor(q[0],q[1])+lift)/zScale+base]);
-   const vis=r.map((p,i)=>{const q=r[(i+1)%r.length],m=[(p[0]+q[0])/2,(p[1]+q[1])/2];return !TR.some((o,k)=>k!==ti&&(polyInside(m,bandPoly[k])&&(k<ti||Math.min(loopD(m,o.inner),loopD(m,o.outer))>3)||k<ti&&o.rail!==false&&Math.min(loopD(m,o.inner),loopD(m,o.outer))<1.2))});
+   const vis=r.map((p,i)=>{const q=r[(i+1)%r.length],m=[(p[0]+q[0])/2,(p[1]+q[1])/2];return !TR.some((o,k)=>k!==ti&&(polyInside(m,bandPoly[k])&&(k<ti||Math.min(loopD(m,o.inner),loopD(m,o.outer))>3)||k<ti&&o.rail!==false&&Math.min(loopD(m,o.inner),loopD(m,o.outer))<2.6))});
    railGeometry(rr,vis,true,[.96,.98,.90],-railWinding(rr))}
   })}
  // パドック(scenery.paddocks。位置は JRA の場内マップと写真、輪の形は写真。12/24 ユーザー「各会場のパドックを再現してほしい」)

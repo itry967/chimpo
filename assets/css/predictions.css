@@ -137,6 +137,16 @@ body.has-result:not(.result-closed) #result { display: block; border-left: 1px s
 .chg { font-size: 11px; margin-left: 3px; font-weight: normal; white-space: nowrap; } .chg.up { color: var(--up); } .chg.down { color: var(--down); }
 #resOpen { display: none; }
 body.has-result #resOpen { display: inline-block; }
+/* PC でも幅が 1,650px 未満なら、結果の欄は列にせず右から重ねる引き出しにする(一覧 250px + 本文の最低 960px + 結果 420px が入らず、
+   横にずらさないと見えなかったため。12/23)。開閉は「結果」ボタンと欄の「→」。既定はたたむ */
+@media (min-width: 761px) and (max-width: 1649px) {
+  body.has-result:not(.result-closed) #app { grid-template-columns: var(--nav-w, 250px) minmax(var(--main-min), 1fr); }
+  body.has-result.nav-closed:not(.result-closed) #app { grid-template-columns: 0 minmax(var(--main-min), 1fr); }
+  body.has-result:not(.result-closed) #result { display: none; }
+  body.has-result.result-drawer #result { display: block; position: fixed; top: var(--resTop, 50px); right: 0; bottom: 0; width: min(420px, 92vw); max-height: none;
+    z-index: 30; overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel); box-shadow: -6px 0 18px rgba(0,0,0,.25); padding: 8px 10px; font-size: 12px; }
+  body.has-result.result-drawer #resOpen { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+}
 .res-top { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
 .res-top button { margin-left: auto; }
 table.res { width: 100%; border-collapse: collapse; margin-bottom: 10px; }

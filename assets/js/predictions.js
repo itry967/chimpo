@@ -1924,6 +1924,7 @@ function renderResult(rid) {
   resClose.textContent = window.matchMedia("(max-width: 760px)").matches ? (document.body.classList.contains("result-closed") ? "＋" : "−") : "→";
   resClose.onclick = () => {
     if (window.matchMedia("(max-width: 760px)").matches) document.body.classList.toggle("result-closed");
+    else if (resDrawerMode()) { setResDrawer(false); return; }
     else document.body.classList.add("result-closed");
     try { localStorage.setItem("keiba-viewer:result-closed", document.body.classList.contains("result-closed") ? "1" : "0"); } catch (e) {}
     resClose.textContent = window.matchMedia("(max-width: 760px)").matches ? (document.body.classList.contains("result-closed") ? "＋" : "−") : "→";
@@ -6897,10 +6898,25 @@ addEventListener("drop", async e => {
 // 共有向けビューアでは、ローカルのファイル・フォルダ選択機能を表示しない。
 // 結果の欄の開閉(このブラウザに覚えておく)
 try { if (localStorage.getItem("keiba-viewer:result-closed") === "1") document.body.classList.add("result-closed"); } catch (e) {}
+// PC でも幅が 1,650px 未満なら、結果の欄は右から重ねる引き出し(CSS の同じ幅の @media)。開いているかは result-drawer で、このブラウザに覚える。
+// 既定はたたむ(開くと本文の右側に重なるため)。1,650px 以上の列の開閉(result-closed)とは別に持つ(12/23)
+function resDrawerMode() { return window.matchMedia("(min-width: 761px) and (max-width: 1649px)").matches; }
+function setResDrawer(open) {
+  document.body.classList.toggle("result-drawer", open);
+  try { localStorage.setItem("keiba-viewer:result-drawer", open ? "1" : "0"); } catch (e) {}
+}
+try { if (localStorage.getItem("keiba-viewer:result-drawer") === "1") document.body.classList.add("result-drawer"); } catch (e) {}
+// 引き出しはヘッダのすぐ下から(1,280px ではヘッダが2段になり 50px では重なるため)
+try { (() => { const h = document.querySelector("header"); if (!h) return;
+  const set = () => document.documentElement.style.setProperty("--resTop", h.offsetHeight + "px");
+  set(); window.addEventListener("resize", set); try { new ResizeObserver(set).observe(h); } catch (e) {} })(); } catch (e) {}
 document.getElementById("resOpen").onclick = () => {
   // PCではヘッダーの「結果」ボタンで表示・非表示を切り替える。SPでは従来どおり開く。
   if (window.matchMedia("(max-width: 760px)").matches) {
     document.body.classList.remove("result-closed");
+  } else if (resDrawerMode()) {
+    setResDrawer(!document.body.classList.contains("result-drawer"));
+    return;
   } else {
     document.body.classList.toggle("result-closed");
   }

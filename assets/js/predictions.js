@@ -333,10 +333,19 @@ function validRows(rows, columns) {
   return Array.isArray(columns) && columns.length > 0 && Array.isArray(rows) && rows.length > 0 &&
     rows.every(row => row && !Array.isArray(row) && columns.every(col => Object.hasOwn(row, col) && typeof row[col] === "string"));
 }
+// 見ていたレース・日別ページの控え。12/23 ユーザーの指示: 携帯はリロードの後も日別ページを保つ。iPhone のホーム画面のアプリは
+// 開き直すと sessionStorage が消えるので、携帯の幅では sessionStorage に無いとき localStorage の控え(render で書く)を読む
+function savedView(key) {
+  let v = null;
+  try {
+    v = sessionStorage.getItem(key);
+    if (v == null && window.matchMedia("(max-width: 760px)").matches) v = localStorage.getItem(key);
+  } catch (e) {}
+  return v;
+}
 function loadGroups(items, dateOf) {
   const dates = new Set(items.map(dateOf).filter(Boolean));
-  let day;
-  try { day = sessionStorage.getItem("keiba-viewer:dayPage") || sessionStorage.getItem("keiba-viewer:current")?.slice(0, 8); } catch {}
+  let day = savedView("keiba-viewer:dayPage") || savedView("keiba-viewer:current")?.slice(0, 8);
   if (!dates.has(day)) {
     const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }).replaceAll("-", "");
     const stamp = d => Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6));
@@ -390,8 +399,8 @@ async function loadFiles(list, keepView = false) {
     document.getElementById("app").hidden = false;
     if (!state.current) {   // 再読み込みの前に見ていたレースと日別ページ(日別ページを見ていたら、その日の日別ページに戻る)
       try {
-        state.current = sessionStorage.getItem("keiba-viewer:current");
-        const day = sessionStorage.getItem("keiba-viewer:dayPage");
+        state.current = savedView("keiba-viewer:current");
+        const day = savedView("keiba-viewer:dayPage");
         if (day && !state.dayPage && sortedRaces().some(rid => rid.slice(0, 8) === day)) state.dayPage = day;
       } catch (e) {}
     }
@@ -6498,6 +6507,8 @@ function render(toTop = true, refreshing = false) {
   try {
     sessionStorage.setItem("keiba-viewer:current", state.current ?? "");
     sessionStorage.setItem("keiba-viewer:dayPage", state.dayPage ?? "");
+    localStorage.setItem("keiba-viewer:current", state.current ?? "");   // 携帯で開き直したとき用の控え(savedView)
+    localStorage.setItem("keiba-viewer:dayPage", state.dayPage ?? "");
   } catch (e) {}
 }
 
@@ -6752,6 +6763,11 @@ document.getElementById("resOpen").onclick = () => {
 try { window.matchMedia("(max-width: 760px)").addEventListener("change", () => { if (state.races && state.races.size) renderNav(); }); } catch (e) {}
 // レース一覧の開閉(このブラウザに覚えておく)
 try { if (localStorage.getItem("keiba-viewer:nav-closed") === "1") document.body.classList.add("nav-closed"); } catch (e) {}
+// 12/23 ユーザーの指示: 携帯のレース一覧の開閉も、リロードの前後で変えない(このブラウザに覚えておく。開閉は何か所かで変わるので、クラスの変化を見て書く)
+try { if (localStorage.getItem("keiba-viewer:mobile-nav-collapsed") === "1") document.body.classList.add("mobile-nav-collapsed"); } catch (e) {}
+new MutationObserver(() => {
+  try { localStorage.setItem("keiba-viewer:mobile-nav-collapsed", document.body.classList.contains("mobile-nav-collapsed") ? "1" : "0"); } catch (e) {}
+}).observe(document.body, { attributes: true, attributeFilter: ["class"] });
 // レース一覧の幅(右端をつかんで変える。このブラウザに覚えておく。ダブルクリックで元の 250px。2026-12-13 ユーザーの指示)
 (() => {
   const KEY = "keiba-viewer:nav-w", MIN = 160, DEF = 250;

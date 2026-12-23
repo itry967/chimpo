@@ -431,14 +431,17 @@ function scenery(d,selected,terrain=null){
    // 大きな池(京都の内馬場など)は三角形を粗くする(面積の平方根の 1/12、最小 8m)。細かいままだと頂点が倍になる(12/23)。
    const limit=Math.max(8,Math.sqrt(Math.abs(edge.reduce((a,p,i)=>{const q=edge[(i+1)%edge.length];return a+p[0]*q[2]-q[0]*p[2]},0))/2)/12);
    // Subdivide long pond triangles so the fitted ground cannot hide the water.
+   // いちばん長い辺だけを半分に切る。細長い三角形(川)で 4 分割を続けると頂点が増えすぎる(12/23 Codex Rv)。
    function water(a,b,c){
-    if(Math.max(Math.hypot(a[0]-b[0],a[2]-b[2]),Math.hypot(a[0]-c[0],a[2]-c[2]),Math.hypot(b[0]-c[0],b[2]-c[2]))<limit){
+    const ab=Math.hypot(a[0]-b[0],a[2]-b[2]),bc=Math.hypot(b[0]-c[0],b[2]-c[2]),ca=Math.hypot(c[0]-a[0],c[2]-a[2]),m=Math.max(ab,bc,ca);
+    if(m<limit){
      for(const p of [a,b,c])push(p,[.25,.57,.61]);
      return;
     }
     const mid=(p,q)=>{const x=(p[0]+q[0])/2,y=(p[2]+q[2])/2;return [x,floor(x,y)+.12,y]};
-    const u=mid(a,b),v=mid(b,c),w=mid(c,a);
-    water(a,u,w);water(b,v,u);water(c,w,v);water(u,v,w);
+    if(m===ab){const u=mid(a,b);water(a,u,c);water(u,b,c)}
+    else if(m===bc){const u=mid(b,c);water(a,b,u);water(a,u,c)}
+    else {const u=mid(c,a);water(a,b,u);water(u,b,c)}
    }
    // 凹んだ池も岸の外に水が出ないように、耳切りで三角形に分けてから細かくする(12/23)。
    for(const [a,b,c] of earClip(edge))water(a,b,c);
@@ -467,8 +470,9 @@ function scenery(d,selected,terrain=null){
    tree(x,y,height,radius,green);
   }
  }
- // 写真から拾った木は、走路にかからないものだけを作るときに選んである(scenery_course.cjs)ので、そのまま置く。
- for(const [u,v,radius,height] of site.trees||[]){const [x,y]=point([u,v]);tree(x+rand()-.5,y+rand()-.5,height*(.9+rand()*.2),radius,.25+rand()*.13)}
+ // 写真から拾った木は、走路・池・建物にかからないものだけを作るときに選んである(scenery_course.cjs)ので、位置はそのまま置く。
+ // 位置を揺らすと池の縁の木が水面に入る(12/23 Codex Rv)。揺らすのは高さ(±10%)と色だけ。
+ for(const [u,v,radius,height] of site.trees||[]){const [x,y]=point([u,v]);tree(x,y,height*(.9+rand()*.2),radius,.25+rand()*.13)}
  return ground;
  function tree(x,y,height,radius,green){
   const trunk=[.32,.25,.14],ground=floor(x,y);

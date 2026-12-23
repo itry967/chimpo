@@ -32,7 +32,7 @@
 <meta name="apple-mobile-web-app-title" content="予想ビューア">
 <script>/* Web アプリ(PWA)として入れられるようにする(12/21)。データは覚えない。sw.js を参照 */
 if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(e => console.warn("service worker の登録に失敗", e)));</script>
-<link rel="stylesheet" href="./assets/css/predictions.css?v=20261224-plan">
+<link rel="stylesheet" href="./assets/css/predictions.css?v=20261224-w5mark">
 <link rel="stylesheet" href="./assets/css/predictions-mobile.css?v=20261128y">
 </head>
 <body>
@@ -227,6 +227,6 @@ async function loadNotices(table, url) {
 </div>
 <div id="navResize" title="つかんで左右に動かすと、レース一覧の幅を変えられる(ダブルクリックで元の幅)"></div>
 <script src="./sim/race_sim.js?v=20261218-modes"></script>
-<script src="./assets/js/predictions.js?v=20261224-plan"></script>
+<script src="./assets/js/predictions.js?v=20261224-w5mark"></script>
 </body>
 </html>

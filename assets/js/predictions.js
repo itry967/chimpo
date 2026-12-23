@@ -6440,6 +6440,43 @@ function win5Horses(rid, snap = null) {
   if (!hs.length || !(tot > 0)) return null;
   return hs.map(x => ({ ...x, p: x.p / tot })).sort((a, b) => b.p - a.p || a.umaban - b.umaban);
 }
+// このモデルの選び方で、最低いくらの予算なら取れたか(12/24 ユーザーの指示「win5 の結果の下に、最低いくらの予算にしたら取れたかの金額とその買い目の点数」)。
+// legs: レースごとの馬(勝率の高い順)、wins: レースごとの1着の馬番(同着は複数)。
+// 点数ちょうど p の組の中で一番高い確率を、全部の組(all)と当たる組(各レースの頭数 ≧ 勝ち馬の予想順位。hit)に分けて求める(レースごとに積を広げる)。
+// 予算 n の提案は「p ≦ n の中で確率が一番高い組(同じなら点数の少ない方)」なので、確率の最高が更新される点数 p を小さい順に見て、
+// その最高が当たる組なら、その p が取れる最低の点数(それより小さい予算の提案はどれも外れ)。
+// {points, plan, ranks} / limit 点までで取れなければ points が null(upTo = limit) / 勝ち馬が予想に無いレースがあれば null
+function win5MinBudget(legs, wins, limit = WIN5_MAX_POINTS) {
+  if (!legs?.length || legs.some(h => !h?.length) || wins.some(w => !w?.length)) return null;
+  const ranks = legs.map((hs, i) => { const k = hs.findIndex(x => wins[i].includes(x.umaban)); return k < 0 ? null : k + 1; });
+  if (ranks.some(r => r == null)) return null;
+  const EPS = 1e-12;
+  let all = new Float64Array(limit + 1), hit = new Float64Array(limit + 1);
+  all[1] = 1; hit[1] = 1;
+  legs.forEach((hs, i) => {
+    const S = []; let t = 0; hs.forEach(x => S.push(t += x.p));
+    const na = new Float64Array(limit + 1), nh = new Float64Array(limit + 1);
+    for (let p = 1; p <= limit; p++) {
+      if (!(all[p] > 0)) continue;
+      for (let k = 1; k <= hs.length && p * k <= limit; k++) {
+        const q = p * k, s = Math.min(1, S[k - 1]);
+        if (all[p] * s > na[q]) na[q] = all[p] * s;
+        if (k >= ranks[i] && hit[p] > 0 && hit[p] * s > nh[q]) nh[q] = hit[p] * s;
+      }
+    }
+    all = na; hit = nh;
+  });
+  let best = -1;
+  for (let p = 1; p <= limit; p++) {
+    if (!(all[p] > best + EPS)) continue;
+    best = all[p];
+    if (hit[p] >= all[p] - EPS) {
+      const plan = win5Plan(legs, p);
+      if (plan && plan.picks.every((ps, i) => ps.some(x => wins[i].includes(x.umaban)))) return { points: plan.points, plan, ranks };
+    }
+  }
+  return { points: null, plan: null, ranks, upTo: limit };
+}
 // legs: レースごとの馬(勝率の高い順)。points: 点数の上限。{prob, points, ks(各レースの頭数), picks, legProb} か null
 function win5Plan(legs, points) {
   if (!legs.length || legs.some(h => !h?.length) || !(points >= 1)) return null;
@@ -6576,6 +6613,18 @@ function renderWin5(date) {
       info.noHit ? `<b>的中なし</b>` : `<span class="muted">払戻の値がありません</span>`) +
     (info.refund ? ` <span class="chip warn">返還あり</span>` : "") + (info.fail ? ` <span class="chip warn">不成立</span>` : "") +
     (info.carryLeft > 0 ? `<div class="muted">次回へのキャリーオーバー ${info.carryLeft.toLocaleString()}円</div>` : "") + `</div></div>`;
+  // このモデルで取れた最低の予算(5レースとも1着が分かったとき。勝率は買い目と同じ = 締切のあとは締切時の予想)
+  if (plan && wins.every(w => w?.length)) {
+    // 予算を変えるたびの描き直しで計算し直さないよう、勝率と1着が同じなら前の結果を使う
+    const key = date + "|" + JSON.stringify(legs.map(h => h.map(x => [x.umaban, +x.p.toFixed(6)]))) + "|" + JSON.stringify(wins);
+    if (win5MinBudget.key !== key) { win5MinBudget.key = key; win5MinBudget.last = win5MinBudget(legs, wins); }
+    const mb = win5MinBudget.last, rk = mb?.ranks ? `勝ち馬の予想順位 ${mb.ranks.map(r => `${r}位`).join("・")}` : "";
+    h += `<div class="pace win5-min"><div class="pl">取れた最低の予算</div><div>` +
+      (!mb ? `<span class="muted">勝ち馬が予想に入っていないレースがあるため出せません</span>` :
+        mb.points == null ? `<b>${(mb.upTo * 100).toLocaleString()}円(${mb.upTo.toLocaleString()}点)まで</b>の予算では、この選び方では取れなかった <span class="muted">(${rk})</span>` :
+        `<b>${(mb.points * 100).toLocaleString()}円</b>(${mb.points.toLocaleString()}点。各レース ${mb.plan.ks.join("・")}頭) <span class="muted">${rk}</span>` +
+        `<div class="muted">このモデルの勝率で、予算をこの額にしたときの提案の買い目なら5レースとも当たっていた(これより少ない予算の提案では外れ)。</div>`) + `</div></div>`;
+  }
   if (plan) h += `<div class="calc" style="margin-top:6px"><button id="win5Copy" title="買い目を文字で写す">買い目を写す</button> <span class="muted win5-line">${esc(plan.picks.map((ps, i) => `${i + 1}レース目 ${ps.map(x => x.umaban).sort((a, b) => a - b).join(",")}`).join(" / "))}</span></div>`;
   h += `<div class="note">モデルの勝率から出した確率で、払戻の見込みは出していない(オッズ・人気は使っていない)。払戻は結果が出てからの JRA-VAN の確定の値。決め方は ？ を押す。</div></div>`;
   return h;
@@ -6598,6 +6647,8 @@ function win5HelpHTML() {
     `<h3>高め・ふつう・低め</h3><p>確率の横の印は、ふだんの WIN5 と比べた目安。2023年の実際の WIN5(${WIN5_BASE.days}日)の対象レースに、同じ作り方の勝率(検証期間の値)で` +
     `同じ点数の買い目を選んだときの確率と比べる。真ん中の半分の日(25〜75%)より上なら「高め」、下なら「低め」。印にマウスを重ねると中央値と幅を出す。` +
     `堅いレースが多い日は高め、混戦のレースが多い日は低めになる。</p>` +
+    `<h3>取れた最低の予算</h3><p>5レースとも1着が分かると、このモデルの勝率で予算を変えたとき、提案の買い目が5レースとも当たる最低の予算と点数を出す。` +
+    `各レースで勝ち馬の予想順位までは選ぶ必要があるので、その順位の積の点数から順に試す。</p>` +
     `<h3>結果と払戻</h3><p>レースの結果が出ると、選んだ馬が1着だったか(○×)を出す。WIN5 の払戻が発表されると、的中の組・100円あたりの払戻金・的中票数` +
     `(的中なしなら次回へのキャリーオーバー)と、提案の買い目での払戻・収支(払戻 − 点数×100円)を出す。払戻は JRA-VAN の速報重勝式(当日)か成績(月曜)の値。</p>`;
 }

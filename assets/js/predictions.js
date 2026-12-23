@@ -4616,7 +4616,7 @@ function renderPlan(rid) {
     (budget && spent < budget ? `<div class="note">残り ${(budget - spent).toLocaleString()}円は使わない(100円単位にそろえた余り)。</div>` : "") +
     (budget && amt.some(a => !a) ? `<div class="note">予算が点数に足りないので、確率の低い買い目は買わない。</div>` : "") +
     `<div class="note">根拠: ${esc(r["根拠"] || "")}</div>` +
-    `<div class="note">買い目の数字は馬番。確率は6モデルの平均の勝率から Harville の式で計算したもの(予想の上の値)。オッズは推奨買い目を作ったとき(発走20・10分前ごろ)の値で、組み合わせ馬券も入る(取った時刻は上の「オッズ:」)。` +
+    `<div class="note">買い目の数字は馬番。確率は6モデルの平均の勝率から Harville の式で計算したもの(予想の上の値)。オッズは推奨買い目を作ったときの値(作り直すたびに取り直す)で、組み合わせ馬券も入る(取った時刻は上の「オッズ:」)。` +
     `終わったレースも、ふつうはそのときのオッズのまま(確定オッズのときは「オッズ: 確定」と出る)。期待値 = オッズ × 確率。複勝・ワイドは下限のオッズ。` +
     `買い方の「1」「2」は予想順位(〜1000円は勝率の順位、1100円以上は2着内の確率の順位。12/22〜)。600円以上の区分は、予想1位の予想の確度が低いレースなら見送り(U98。下の区分の買い目では代えない)。` +
     `過去の回収率は100%を下回るものが多く、儲かることを約束するものではない。</div></div>`;
@@ -6255,7 +6255,7 @@ function renderDaySim(date, raceLink) {
       if (r.skip || r.none) {
         const rk = rank.get(r.x.rid);
         h += `<tr class="dim"><td>${raceLink(r.x.rid)}</td><td class="n">${rk ? rk.i : "-"}</td><td class="n">${rk ? fix(rk.est) + "%" : "-"}</td><td class="n">${rk?.ev != null ? fix(rk.ev) + "%" : "-"}</td>` +
-          `<td colspan="6">${r.out ? "優先順位の外(選んだ数に入らない)" : r.skip ? "見送り(" + esc(r.x.autoWhy || "") + ")" : "推奨買い目が無い(買えない)"}</td></tr>`;
+          `<td colspan="6">${r.out ? "優先順位の外(選んだ数に入らない)" : r.skip ? "見送り(" + esc(r.x.autoWhy || "") + ")" : r.x.u98Out ? "配分額の区分が見送り(U98。予想1位の予想の確度が低いレースの 600円以上)なので買い目なし" : "推奨買い目が無い(買えない)"}</td></tr>`;
         continue;
       }
       r.ts.forEach((t, i) => {
@@ -6338,7 +6338,7 @@ function renderFund(date, raceLink) {
     h += `<tr class="${x.pick ? "" : "dim"}"><td class="f-ck"><input type="checkbox" class="fundPick" data-rid="${x.rid}" ${x.pick ? "checked" : ""}></td>` +
       `<td class="f-race">${raceLink(x.rid)}</td><td class="f-i" data-l="発走">${hhmm(r0.hasso_time)}</td><td class="n f-i" data-l="自信" title="10段階で ${c?.lv ?? "-"}">${c?.score ?? "-"}</td>${mixCell(r0, "n f-i")}` +
       `<td class="f-auto"><span class="chip ${x.wait ? "warn" : x.autoBuy ? "up" : "gray"}" title="${esc(x.autoWhy)}">${x.wait ? "判定待ち" : x.autoBuy ? "購入推奨" : "見送り推奨"}</span>${x.pending && !x.wait ? ` <span class="chip gray" title="${esc(x.autoWhy)}">仮</span>` : ""}${changed ? ` <span class="chip warn">手で${x.pick ? "✔" : "外した"}</span>` : ""}</td>` +
-      `<td class="n f-i" data-l="見込み"><span class="${est >= 100 ? "hi" : est < FUND_RULE.skip ? "down" : ""}" title="${esc(x.tier0 ? `判定に使った値(${x.tier0}のおすすめ)` : "")}">${est != null ? fix(est) + "%" : "-"}</span>${after}</td>` +
+      `<td class="n f-i" data-l="見込み"><span class="${est >= 100 ? "hi" : est < FUND_RULE.skip ? "down" : ""}" title="${esc(x.tier0 ? `判定に使った値(${x.tier0}のおすすめ)` : "")}">${est != null ? fix(est) + "%" : x.autoWhy === U98_WHY ? `<span class="dim" title="${esc(U98_WHY)}">U98</span>` : "-"}</span>${after}</td>` +
       `<td class="n f-i" data-l="期待値">${x.ev != null ? `<span class="${x.ev >= 100 ? "hi" : ""}">${fix(x.ev)}%</span>${x.evPart ? `<span class="dim" title="オッズのある買い目だけ">*</span>` : ""}` : `<span class="dim">-</span>`}</td>` +
       `<td class="n f-amt">${x.amount ? `<b>${x.spent.toLocaleString()}円</b>${x.pending ? `<div class="dim">取っておく</div>` : ""}${x.spent < x.amount ? `<div class="dim" title="${x.u98Out ? "配分額の区分が見送り(U98)なので使わない" : "100円単位・点数に合わせた余り"}">配分 ${x.amount.toLocaleString()}円</div>` : ""}` : x.pick && P.budget ? `<span class="dim">0円</span>` : `<span class="dim">-</span>`}` +
         fundCopyCell(x) + `</td>` +

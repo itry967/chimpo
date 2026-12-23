@@ -30,21 +30,24 @@ const { chromium } = require("playwright");
         return [{ "種類": "おすすめ", "分け": "おすすめ", "予算": t, "券種": k, "買い方": how, "買い目": buy, "点数": n, "1点の金額": unit, "合計": unit,
           "過去の回収率": "90", "過去の的中率": "30", "確かめの回収率": honest, "買い目のオッズ": "2.7", race_id: rid }];
       });
-      state.races.set(A, horses(A, "1000")); state.races.set(B, horses(B, "1030"));
+      const C = "2018010106010103";
+      state.races.set(A, horses(A, "1000")); state.races.set(B, horses(B, "1030")); state.races.set(C, horses(C, "1100").map(r => ({...r, "自信の段階": "2", "自信の上位%(平均)": "85"})));
       state.plans.set(A, plan(A, true)); state.plans.set(B, plan(B, false));
       const optsA = fundOptions(A);
       const r = { skip800: u98Skip(optsA, 800), choose800: fundChoose(optsA, 800), choose400: fundChoose(optsA, 400)?.name,
         skipB: u98Skip(fundOptions(B), 800) };
-      // 判定の額 800円(予算 1,600円 ÷ 2レース): A は見送り(U98)、B だけに配る
+      // 判定の額 533円(1,600円 ÷ 3レース。600〜1000円の区分): A は見送り(U98)、B と判定待ちの C に 800円ずつ
       localStorage.removeItem("keiba-viewer:fund:" + date);
       state.fund = {};
       const f = fundOf(date); f.past = true; f.budget = 1600;
       let P = fundPlan(date);
       const a1 = P.ok.find(x => x.rid === A), b1 = P.ok.find(x => x.rid === B);
-      r.judge = { aBuy: a1.autoBuy, aWhy: a1.autoWhy, bAmount: b1.amount, bTier: b1.opt?.name };
+      const c1 = P.ok.find(x => x.rid === C);
+      r.judge = { aBuy: a1.autoBuy, aWhy: a1.autoWhy, bAmount: b1.amount, bTier: b1.opt?.name, cWait: c1.wait, cAmount: c1.amount, cSpent: c1.spent };
+      r.estU98 = /<span class="dim" title="[^"]*U98[^"]*">U98<\/span>/.test(renderFund(date, rid => rid));
       r.skipJudgeA = skipJudge(date)(A);
-      // 判定の額 500円(〜500円で買う)だが、B を手で外して A に 1,000円(見送りの区分)が配られる: 買い目なしで止まらない
-      f.budget = 1000; f.picks = { [B]: false };
+      // 判定の額 333円(1,000円 ÷ 3レース。〜500円で買う)だが、B・C を手で外して A に 1,000円(見送りの区分)が配られる: 買い目なしで止まらない
+      f.budget = 1000; f.picks = { [B]: false, [C]: false };
       P = fundPlan(date);
       const a2 = P.ok.find(x => x.rid === A);
       r.moved = { aBuy: a2.autoBuy, amount: a2.amount, spent: a2.spent, tickets: a2.tickets.length, u98Out: !!a2.u98Out };
@@ -64,8 +67,10 @@ const { chromium } = require("playwright");
     assert.equal(out.skipB, false);
     assert.equal(out.judge.aBuy, false);
     assert.match(out.judge.aWhy, /U98/);
-    assert.equal(out.judge.bAmount, 1600);
-    assert.equal(out.judge.bTier, "1100〜3000円");
+    assert.equal(out.judge.bAmount, 800);
+    assert.equal(out.judge.bTier, "600〜1000円");
+    assert.deepEqual([out.judge.cWait, out.judge.cAmount, out.judge.cSpent], [true, 800, 800], "判定待ちは配分額を取っておく");
+    assert.equal(out.estU98, true, "見込みの欄に U98");
     assert.equal(out.skipJudgeA.skip, true);
     assert.deepEqual(out.moved, { aBuy: true, amount: 1000, spent: 0, tickets: 0, u98Out: true });
     assert.deepEqual(out.fundHtml, { u98Msg: true, mix100: true, mixCell: true });

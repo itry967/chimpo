@@ -220,7 +220,7 @@ const courseSites={
 };
 // 写真から作った競馬場(小倉・福島・新潟)は、景観をコースデータ(scenery、模型の m)に持つ。courseSites と同じ形に直す(12/22)。
 // 12/23〜 写真から拾った木の点(trees [x,y,樹冠の半径,高さ])と、池は全部を持つ。データに景色があれば、courseSites より優先する。
-function siteFromData(d){if(!d?.scenery)return null;return {map:[0,0,1,-1],roofs:d.scenery.roofs||[],rows:d.scenery.rows||[],ponds:d.scenery.ponds||[],trees:d.scenery.trees||[]}}
+function siteFromData(d){if(!d?.scenery)return null;return {map:[0,0,1,-1],roofs:d.scenery.roofs||[],rows:d.scenery.rows||[],ponds:d.scenery.ponds||[],trees:d.scenery.trees||[],bigTrees:d.scenery.big_trees||[]}}
 function bindScenery(parent,children,rebuild){
  parent.onchange=()=>{
   parent.indeterminate=false;
@@ -415,11 +415,25 @@ function scenery(d,selected,terrain=null){
  const [ox,oy,sx,sy]=site.map;
  const point=([u,v])=>[(u-ox)*sx,(oy-v)*sy];
  if(document.querySelector('#showBuildings').checked){
-  for(const [u,v,w,l,h,angle=0] of site.roofs){
+  // 外周の家並み(7 番目の値 style が 1〜24)は、落ち着いた屋根 6 色 × 壁 4 色の切妻屋根で描く(12/23 ユーザーの指摘: 白い箱が並んでツブツブに見えた)。
+  const roofColors=[[.34,.36,.39],[.38,.45,.53],[.48,.35,.28],[.56,.32,.27],[.36,.45,.39],[.60,.61,.60]],wallColors=[[.84,.81,.73],[.88,.88,.86],[.76,.71,.62],[.66,.67,.66]];
+  const shade=(c,k)=>c.map(v=>v*k);
+  for(const [u,v,w,l,h,angle=0,style=0] of site.roofs){
    const [x,y]=point([u,v]),a=angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>[x+(i*w*c-j*l*s)/2,ground,y+(i*w*s+j*l*c)/2]);
    for(const p of corners)p[1]=floor(p[0],p[2]);
-   const roof=corners.map(([u,g,v])=>[u,floor(x,y)+h,v]);
+   const top=floor(x,y)+h,roof=corners.map(([u,g,v])=>[u,top,v]);
+   if(style>0){
+    const rc=roofColors[(style-1)%6],wc=wallColors[Math.floor((style-1)/6)%4];
+    for(let i=0;i<4;i++){const j=(i+1)%4;for(const p of [corners[i],corners[j],roof[j],corners[i],roof[j],roof[i]])push(p,shade(wc,i%2?.86:1))}
+    // 棟は長い辺の向き。高さは短い辺の 0.3 倍(最大 3m)
+    const long=w>=l,rise=Math.min(3,Math.min(w,l)*.3);
+    const ridge=(long?[[-1,0],[1,0]]:[[0,-1],[0,1]]).map(([i,j])=>[x+(i*w*c-j*l*s)/2,top+rise,y+(i*w*s+j*l*c)/2]);
+    const [r0,r1]=ridge,[p0,p1,p2,p3]=roof;
+    if(long){for(const p of [p0,p1,r1,p0,r1,r0])push(p,rc);for(const p of [p3,r0,r1,p3,r1,p2])push(p,shade(rc,.8));for(const p of [p0,r0,p3])push(p,shade(wc,.86));for(const p of [p1,p2,r1])push(p,shade(wc,.86))}
+    else{for(const p of [p1,p2,r1,p1,r1,r0])push(p,rc);for(const p of [p0,r0,r1,p0,r1,p3])push(p,shade(rc,.8));for(const p of [p0,p1,r0])push(p,shade(wc,.86));for(const p of [p3,r1,p2])push(p,shade(wc,.86))}
+    continue;
+   }
    for(let i=0;i<4;i++){
     const j=(i+1)%4;
     for(const p of [corners[i],corners[j],roof[j],corners[i],roof[j],roof[i]])push(p,i%2?[.52,.56,.56]:[.73,.72,.65]);
@@ -473,7 +487,18 @@ function scenery(d,selected,terrain=null){
  // 写真から拾った木は、走路・池・建物にかからないものだけを作るときに選んである(scenery_course.cjs)ので、位置はそのまま置く。
  // 位置を揺らすと池の縁の木が水面に入る(12/23 Codex Rv)。揺らすのは高さ(±10%)と色だけ。
  for(const [u,v,radius,height] of site.trees||[]){const [x,y]=point([u,v]);tree(x,y,height*(.9+rand()*.2),radius,.25+rand()*.13)}
+ // 目印の大木(東京の大ケヤキ)は、太い幹と横に広い丸い樹冠で描く(12/23 ユーザーの指示)
+ for(const [u,v,radius,height] of site.bigTrees||[]){const [x,y]=point([u,v]);bigTree(x,y,height,radius)}
  return ground;
+ function bigTree(x,y,height,radius){
+  const g=floor(x,y),trunk=[.30,.23,.15],w=.9;
+  for(const q of [[[x-w,g,y],[x+w,g,y],[x+w*.6,g+height*.5,y],[x-w*.6,g+height*.5,y]],[[x,g,y-w],[x,g,y+w],[x,g+height*.5,y+w*.6],[x,g+height*.5,y-w*.6]]])for(const j of [0,1,2,0,2,3])push(q[j],trunk);
+  // 樹冠: ケヤキらしく下から箒の形に広がり、上は平たい丸み(高さ・半径の割合)
+  const rings=[[.34,.45],[.46,.85],[.62,1.1],[.78,1.15],[.90,.95],[1,.45]],n=14;
+  for(let k=1;k<rings.length;k++){const [h0,r0]=rings[k-1],[h1,r1]=rings[k];for(let j=0;j<n;j++){const a=j*Math.PI*2/n,b=(j+1)*Math.PI*2/n,col=[.12+.01*(j%3),.30+.025*k+.01*(j%4),.12];
+   const P=(h,r,t)=>[x+radius*r*Math.cos(t),g+height*h,y+radius*r*Math.sin(t)];for(const p of [P(h0,r0,a),P(h0,r0,b),P(h1,r1,b),P(h0,r0,a),P(h1,r1,b),P(h1,r1,a)])push(p,col)}}
+  for(let j=0;j<n;j++){const a=j*Math.PI*2/n,b=(j+1)*Math.PI*2/n,[h0,r0]=rings[0];for(const p of [[x,g+height*h0,y],[x+radius*r0*Math.cos(a),g+height*h0,y+radius*r0*Math.sin(a)],[x+radius*r0*Math.cos(b),g+height*h0,y+radius*r0*Math.sin(b)]])push(p,[.10,.24,.10])}
+ }
  function tree(x,y,height,radius,green){
   const trunk=[.32,.25,.14],ground=floor(x,y);
   for(const q of [[[x-.45,ground,y],[x+.45,ground,y],[x+.45,ground+height*.5,y],[x-.45,ground+height*.5,y]],[[x,ground,y-.45],[x,ground,y+.45],[x,ground+height*.5,y+.45],[x,ground+height*.5,y-.45]]])for(const j of [0,1,2,0,2,3])push(q[j],trunk);

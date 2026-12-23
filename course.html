@@ -218,7 +218,8 @@ const courseSites={
   rows:[[216,439,248,494],[256,504,303,532],[314,531,375,469],[388,455,481,350],[315,261,354,252],[176,379,188,392],[265,281,277,271],[287,453,296,461]]}
 };
 // 写真から作った競馬場(小倉・福島・新潟)は、景観をコースデータ(scenery、模型の m)に持つ。courseSites と同じ形に直す(12/22)。
-function siteFromData(d){if(!d?.scenery)return null;return {map:[0,0,1,-1],roofs:d.scenery.roofs||[],rows:d.scenery.rows||[],pond:d.scenery.ponds?.[0]}}
+// 12/23〜 写真から拾った木の点(trees [x,y,樹冠の半径,高さ])と、池は全部を持つ。データに景色があれば、courseSites より優先する。
+function siteFromData(d){if(!d?.scenery)return null;return {map:[0,0,1,-1],roofs:d.scenery.roofs||[],rows:d.scenery.rows||[],ponds:d.scenery.ponds||[],trees:d.scenery.trees||[]}}
 function bindScenery(parent,children,rebuild){
  parent.onchange=()=>{
   parent.indeterminate=false;
@@ -240,7 +241,9 @@ const visionSites={
  中京競馬場:[285.27,248.78,1.95509,[[220,271,32,10,37]]]
 };
 function visions(name){
- if(!visionSites[name])return (data?.scenery?.visions||[]).map(([x,y,w,h,a])=>[x,y,w,h,a*Math.PI/180]);
+ // data(読み込んだコース)が無い所(テストで関数だけ取り出したとき)でも動くように。
+ const own=typeof data==='undefined'?null:data?.scenery?.visions;
+ if(own?.length||!visionSites[name])return (own||[]).map(([x,y,w,h,a])=>[x,y,w,h,a*Math.PI/180]);
  const [u,v,s,panels]=visionSites[name];
  return panels.map(([i,j,w,h,a])=>[(i-u)*s,(v-j)*s,w,h,a*Math.PI/180]);
 }
@@ -386,7 +389,7 @@ function scenery(d,selected,terrain=null){
  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),zs=points.map(p=>p[2]),xmin=Math.min(...xs)-55,xmax=Math.max(...xs)+55,ymin=Math.min(...ys)-55,ymax=Math.max(...ys)+55,ground=(Math.min(...zs,...(d.jumps||[]).flatMap(j=>j.center?.map(p=>p[2])||[]))-base-1)*zScale,extent=2200,c=[.58,.72,.46];
  for(const p of [[-extent,ground,-extent],[extent,ground,-extent],[-extent,ground,extent],[extent,ground,-extent],[extent,ground,extent],[-extent,ground,extent]])push(p,c);
  terrain?.draw(p=>push(p,c));
- const site=courseSites[d.name]||siteFromData(d);
+ const site=siteFromData(d)||courseSites[d.name];
  if(!site)return ground;
  const [ox,oy,sx,sy]=site.map;
  const point=([u,v])=>[(u-ox)*sx,(oy-v)*sy];
@@ -402,11 +405,13 @@ function scenery(d,selected,terrain=null){
    }
    for(const i of [0,1,2,0,2,3])push(roof[i],[.82,.84,.81]);
   }
-  if(site.pond){
-   const edge=site.pond.map(point).map(([x,y])=>[x,floor(x,y)+.12,y]);
+  for(const outline of site.ponds||(site.pond?[site.pond]:[])){
+   const edge=outline.map(point).map(([x,y])=>[x,floor(x,y)+.12,y]);
+   // 大きな池(京都の内馬場など)は三角形を粗くする(面積の平方根の 1/12、最小 8m)。細かいままだと頂点が倍になる(12/23)。
+   const limit=Math.max(8,Math.sqrt(Math.abs(edge.reduce((a,p,i)=>{const q=edge[(i+1)%edge.length];return a+p[0]*q[2]-q[0]*p[2]},0))/2)/12);
    // Subdivide long pond triangles so the fitted ground cannot hide the water.
    function water(a,b,c){
-    if(Math.max(Math.hypot(a[0]-b[0],a[2]-b[2]),Math.hypot(a[0]-c[0],a[2]-c[2]),Math.hypot(b[0]-c[0],b[2]-c[2]))<8){
+    if(Math.max(Math.hypot(a[0]-b[0],a[2]-b[2]),Math.hypot(a[0]-c[0],a[2]-c[2]),Math.hypot(b[0]-c[0],b[2]-c[2]))<limit){
      for(const p of [a,b,c])push(p,[.25,.57,.61]);
      return;
     }
@@ -435,14 +440,19 @@ function scenery(d,selected,terrain=null){
   const [x0,y0]=point([u,v]),[x1,y1]=point([U,V]),n=Math.ceil(Math.hypot(x1-x0,y1-y0)/10);
   for(let i=0;i<=n;i++){
    const x=x0+(x1-x0)*i/n+rand()*4-2,y=y0+(y1-y0)*i/n+rand()*4-2;
-   const height=7+rand()*7,radius=3+rand()*3,trunk=[.32,.25,.14],green=.27+rand()*.13;
+   const height=7+rand()*7,radius=3+rand()*3,green=.27+rand()*.13;
    if(blocked(x,y))continue;
-   const ground=floor(x,y);
+   tree(x,y,height,radius,green);
+  }
+ }
+ // 写真から拾った木は、走路にかからないものだけを作るときに選んである(scenery_course.cjs)ので、そのまま置く。
+ for(const [u,v,radius,height] of site.trees||[]){const [x,y]=point([u,v]);tree(x+rand()-.5,y+rand()-.5,height*(.9+rand()*.2),radius,.25+rand()*.13)}
+ return ground;
+ function tree(x,y,height,radius,green){
+  const trunk=[.32,.25,.14],ground=floor(x,y);
   for(const q of [[[x-.45,ground,y],[x+.45,ground,y],[x+.45,ground+height*.5,y],[x-.45,ground+height*.5,y]],[[x,ground,y-.45],[x,ground,y+.45],[x,ground+height*.5,y+.45],[x,ground+height*.5,y-.45]]])for(const j of [0,1,2,0,2,3])push(q[j],trunk);
   for(let layer=0;layer<2;layer++){const bottom=ground+height*(.28+layer*.27),top=ground+height*(.78+layer*.22),r=radius*(1-layer*.23);for(let j=0;j<7;j++){const a=j*Math.PI*2/7,b=(j+1)*Math.PI*2/7,col=[green*.48,green*(.9+j*.025),green*.45];for(const p of [[x+r*Math.cos(a),bottom,y+r*Math.sin(a)],[x+r*Math.cos(b),bottom,y+r*Math.sin(b)],[x,top,y]])push(p,col)}}
  }
- }
- return ground;
 }
 // 国土地理院航空写真から位置・向き・奥行きを概測。高さ・全長の根拠は連携台帳に記録。
 function standSpec(d){if(d.stand)return d.stand;return d.name?.includes('東京')?{cx:-164,cy:279,tx:.9985,ty:.055,length:375.7,depth:95,height:52}:{cx:-299,cy:93,tx:.25,ty:.9682458,length:350,depth:65,height:20}}

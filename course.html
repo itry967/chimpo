@@ -697,13 +697,17 @@ function grandstand(d,rail,groundY){if(!d.goal||!rail?.length)return;if(d.name==
   while(idx.length>3&&guard++<4*n){let found=false;for(let k=0;k<idx.length;k++){const i0=idx[(k-1+idx.length)%idx.length],i1=idx[k],i2=idx[(k+1)%idx.length],a=pts[i0],b=pts[i1],c=pts[i2];if(cr(a,b,c)<=1e-9)continue;if(idx.some(j=>j!==i0&&j!==i1&&j!==i2&&cr(a,b,pts[j])>=0&&cr(b,c,pts[j])>=0&&cr(c,a,pts[j])>=0))continue;tris.push([i0,i1,i2]);idx.splice(k,1);found=true;break}if(!found)break}
   if(idx.length===3)tris.push(idx);return tris};
  const hp=(pl,fn)=>{const out=[];for(let i=0;i<pl.length;i++){const p=pl[(i-1+pl.length)%pl.length],q=pl[i],a=fn(p),b=fn(q);if((a>=0)!==(b>=0)){const t=a/(a-b);out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t])}if(b>=0)out.push(q)}return out};
- const zb=front+.5,zf=-D-.5,pieces=pl=>{const mid=hp(hp(pl,p=>p[1]-zf),p=>zb-p[1]),inBox=hp(hp(mid,p=>p[0]+L+.5),p=>L+.5-p[0]),ia=Math.abs(inBox.reduce((t,p,i)=>{const q=inBox[(i+1)%inBox.length];return t+p[0]*q[1]-q[0]*p[1]},0))/2;return [hp(pl,p=>p[1]-zb),ia>1?[]:hp(pl,p=>zf-p[1]),hp(mid,p=>-L-.5-p[0]),hp(mid,p=>p[0]-L-.5)]},onCut=(p,q)=>[[1,zb],[1,zf],[0,-L-.5],[0,L+.5]].some(([i,v])=>Math.abs(p[i]-v)<1e-6&&Math.abs(q[i]-v)<1e-6);
+ const zb=front+.5,zf=-D-.5,AL=L+.5;let fcDrawn=true;
+ const sides=(g,keep)=>[hp(g,p=>-AL-p[0]),hp(g,p=>p[0]-AL),keep?hp(hp(g,p=>p[0]+AL),p=>AL-p[0]):[]];
+ const pieces=pl=>{const mid=hp(hp(pl,p=>p[1]-zf),p=>zb-p[1]),inBox=hp(hp(mid,p=>p[0]+AL),p=>AL-p[0]),ia=Math.abs(inBox.reduce((t,p,i)=>{const q=inBox[(i+1)%inBox.length];return t+p[0]*q[1]-q[0]*p[1]},0))/2;fcDrawn=ia<=1;return [hp(pl,p=>p[1]-zb),...sides(hp(pl,p=>zf-p[1]),fcDrawn),...sides(mid,false)]};
+ const drawnAt=p=>p[1]>=zb||Math.abs(p[0])>=AL||(p[1]<=zf&&fcDrawn);
+ const onCut=(p,q,loc)=>{if(![[1,zb],[1,zf],[0,-AL],[0,AL]].some(([i,v])=>Math.abs(p[i]-v)<1e-6&&Math.abs(q[i]-v)<1e-6))return false;const l=Math.hypot(q[0]-p[0],q[1]-p[1]),m=[(p[0]+q[0])/2,(p[1]+q[1])/2],n=[-(q[1]-p[1])/l*.3,(q[0]-p[0])/l*.3],a=[m[0]+n[0],m[1]+n[1]],b=[m[0]-n[0],m[1]-n[1]],across=inPl(a,loc)?b:a;return drawnAt(across)};
  const y0=Number.isFinite(groundY)?Math.min(0,groundY-baseY)-.3:-.3;
  const inPl=(p,pl)=>{let c=false;for(let i=0,j=pl.length-1;i<pl.length;j=i++){const a=pl[i],b=pl[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
  for(const o of d.scenery?.stand_blocks||[]){const lp=o.polys.map(pl=>pl.map(([x,y])=>{const dx=x-cx,dy=y-cy;return [dx*tx+dy*ty,dx*nx+dy*ny]})),outside=(p,q)=>{const l=Math.hypot(q[0]-p[0],q[1]-p[1]),m=[(p[0]+q[0])/2,(p[1]+q[1])/2],n=[-(q[1]-p[1])/l*.3,(q[0]-p[0])/l*.3];return !lp.some(r=>inPl([m[0]+n[0],m[1]+n[1]],r))&&!lp.some(r=>inPl([m[0]-n[0],m[1]-n[1]],r))};
  for(const pl of lp)for(const loc of pieces(pl)){if(loc.length<3)continue;
   const h=Math.max(4,o.h),wall=[.74,.75,.74],glass=[.36,.45,.50],fl=Math.max(1,Math.round(h/4.2)),fh=h/fl;
-  for(let i=0;i<loc.length;i++){const p=loc[i],q=loc[(i+1)%loc.length];if(Math.hypot(q[0]-p[0],q[1]-p[1])<.05||onCut(p,q)||outside(p,q))continue;qd(vertex(p[0],y0,p[1]),vertex(q[0],y0,q[1]),vertex(q[0],.0001,q[1]),vertex(p[0],.0001,p[1]),wall);
+  for(let i=0;i<loc.length;i++){const p=loc[i],q=loc[(i+1)%loc.length];if(Math.hypot(q[0]-p[0],q[1]-p[1])<.05||onCut(p,q,loc)||outside(p,q))continue;qd(vertex(p[0],y0,p[1]),vertex(q[0],y0,q[1]),vertex(q[0],.0001,q[1]),vertex(p[0],.0001,p[1]),wall);
    for(let k=0;k<fl;k++){const a=k*fh,b=a+fh*.62,c=(k+1)*fh;qd(vertex(p[0],a,p[1]),vertex(q[0],a,q[1]),vertex(q[0],b,q[1]),vertex(p[0],b,p[1]),wall);qd(vertex(p[0],b,p[1]),vertex(q[0],b,q[1]),vertex(q[0],c,q[1]),vertex(p[0],c,p[1]),k===fl-1?wall:glass)}}
   for(const [i,j,k] of ear(loc))for(const t of [i,j,k])push(vertex(loc[t][0],h,loc[t][1]),o.color||[.78,.79,.77])}}
 }

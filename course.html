@@ -326,7 +326,7 @@ function showJumpRoute(d,mark){
  for(let i=1;i<center.length;i++){
   for(const p of [center[i-1],center[i]])lines.push(p[0],(p[2]-base)*zScale+.6,p[1],.86,.12,.28);
  }
- mark(jumpPosition(d,distance,0),'障害 '+distance+'m 発走','#98233f');
+ mark(jumpPosition(d,distance,0),'障害 '+parseInt(distance)+'m 発走','#98233f');
  mark(center.at(-1),'ゴール','#98233f');
  for(const p of route.poles)if(p.remain_m%500===0)mark(p.xyz,'残り'+p.remain_m+'m','#98233f');
  if(d.name==='中山競馬場'&&+distance>=4100){

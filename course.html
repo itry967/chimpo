@@ -527,8 +527,9 @@ function scenery(d,selected,terrain=null){
   if(deck>0){const m=edge.length;for(let i=0;i<m;i++){const j=(i+1)%m,p=edge[i],q=edge[j];quad([p[0],Math.min(floor(p[0],p[1]),g0)-.3,p[1]],[q[0],Math.min(floor(q[0],q[1]),g0)-.3,q[1]],[q[0],g0+deck,q[1]],[p[0],g0+deck,p[1]],[.70,.71,.70])}
    const c=[cx,g0+deck+.02,cy];for(let i=0;i<m;i++){const j=(i+1)%m;tri(c,[edge[i][0],g0+deck+.02,edge[i][1]],[edge[j][0],g0+deck+.02,edge[j][1]],[.68,.69,.67])}
 }
-  // 内の芝: 床が上がっているとき、写真が改修前のとき(京都、lawn)
-  if(deck>0||pd.lawn){const ci=[cx,H([cx,cy])+.06,cy];for(let i=0;i<I.length;i++){const j=(i+1)%I.length;tri(ci,[I[i][0],H(I[i])+.06,I[i][1]],[I[j][0],H(I[j])+.06,I[j][1]],[.33,.47,.29])}}
+  // 内の芝と、柵の外の舗装(段の手前の通路)はいつも模型で描く(12/24 ユーザー「パドックの地面は航空写真の下地優先ではなく模型で描画」)
+  {const ap=off(O,apron);for(let i=0;i<O.length;i++){const j=(i+1)%O.length,A=p=>[p[0],H(p)+.07,p[1]];quad(A(O[i]),A(ap[i]),A(ap[j]),A(O[j]),[.76,.76,.73])}}
+  {const ci=[cx,H([cx,cy])+.06,cy];for(let i=0;i<I.length;i++){const j=(i+1)%I.length;tri(ci,[I[i][0],H(I[i])+.06,I[i][1]],[I[j][0],H(I[j])+.06,I[j][1]],[.33,.47,.29])}}
   // 周回路の帯
   for(let i=0;i<n;i++){const j=(i+1)%n,P=q=>[q[0],H(q)+.08,q[1]];quad(P(I[i]),P(O[i]),P(O[j]),P(I[j]),pd.color)}
   // 段々の観覧席: 段の上面と立ち上がり、いちばん外の背の壁
@@ -672,11 +673,28 @@ function hanshinStand(d,groundY){const outline=[[-370.5,-99.7],[-43.8,-211.5],[-
  for(let i=0;i<outline.length;i++){const p=outline[i],q=outline[(i+1)%outline.length];face([p[0],bottom,p[1]],[q[0],bottom,q[1]],[q[0],baseY+H*.80,q[1]],[p[0],baseY+H*.80,p[1]],[.72,.75,.75])}
  box(0,1,bottom-baseY,5,-5,.8,[.71,.74,.73]);box(.005,.995,5,H*.82,-6,-.1,[.43,.52,.55]);
  for(let floor=0;floor<6;floor++){const y=4.4+floor*H*.126,top=Math.min(H*.81,y+H*.095);box(.012,.988,y,top,-.1,.13,floor%2?[.34,.46,.50]:[.38,.50,.54]);box(0,1,top,top+.65,-.8,1.9,[.84,.86,.85]);for(let j=1;j<36;j++){const x=j/36;box(x-.0008,x+.0008,y,top,.14,.22,[.68,.74,.74])}}
- // パドックを覆う扇形の屋根と、前面へ長く伸びる軒。高さは既存模型の35mを維持。
- const apex=[(outline[4][0]+outline[5][0])/2,baseY+H*.73,(outline[4][1]+outline[5][1])/2];for(let i=0;i<18;i++){const u=i/18,w=(i+1)/18,r0=v(u,H*.90,-2),r1=v(w,H*.90,-2),edge0=v(u,H*(.93+.04*Math.sin(Math.PI*u)),-18),edge1=v(w,H*(.93+.04*Math.sin(Math.PI*w)),-18);face(r0,r1,edge1,edge0,i%2?[.88,.90,.89]:[.80,.84,.84]);face(edge0,edge1,apex,apex,i%2?[.91,.92,.90]:[.82,.85,.84])}box(-.01,1.01,H*.87,H*.91,-2,3.5,[.86,.88,.87]);for(let j=0;j<=18;j++)box(j/18-.001,j/18+.001,H*.84,H*.90,-2,3.5,[.54,.62,.63])}
+ // パドックのまわりを覆う扇形の屋根と、前面へ長く伸びる軒。高さは既存模型の35mを維持。
+ // 屋根の切れ目: 写真で屋根が切れて地面が見える所(扇の要からパドックの北の縁まで)。北の縁は斜めの直線に近く、東は縦のガラスの棟まで(12/24 ユーザー「阪神はパドック上のスタンドから続く屋根の切れ目も正確に」)
+ const opening=[[-274.8,-251.8],[-261.1,-247.3],[-243.9,-253.7],[-224.3,-261.6],[-217.9,-264.0],[-212.5,-270.4],[-211.5,-280.2],[-215.5,-292.5],[-224.3,-303.7],[-239.0,-312.1],[-253.7,-316.0],[-270.9,-303.7],[-280.7,-290.0],[-284.1,-275.3],[-281.2,-262.1]];
+ const apex=[(outline[4][0]+outline[5][0])/2,baseY+H*.73,(outline[4][1]+outline[5][1])/2],hole=p=>polyInside(p,opening),lerp=(a,b,t)=>a.map((x,k)=>x+(b[k]-x)*t),SU=6,SS=60;
+ for(let i=0;i<18;i++){const u=i/18,w=(i+1)/18,r0=v(u,H*.90,-2),r1=v(w,H*.90,-2),eg=x=>v(x,H*(.93+.04*Math.sin(Math.PI*x)),-18),edge0=eg(u),edge1=eg(w);face(r0,r1,edge1,edge0,i%2?[.88,.90,.89]:[.80,.84,.84]);
+  for(let a=0;a<SU;a++){const ua=u+(w-u)*a/SU,ub=u+(w-u)*(a+1)/SU,ea=eg(ua),eb=eg(ub);const col=i%2?[.91,.92,.90]:[.82,.85,.84],P=(e,t)=>lerp(e,apex,t),xz=p=>[p[0],p[2]];
+   // 切れ目にかかる片は 6×6 に分けて、切れ目の外の小片だけ描く(縁のギザギザを細かく)
+   for(let k=0;k<SS;k++){const t0=k/SS,t1=(k+1)/SS,q=[P(ea,t0),P(eb,t0),P(eb,t1),P(ea,t1)],inn=q.map(p=>hole(xz(p)));
+    if(inn.every(x=>!x)&&!hole([(q[0][0]+q[2][0])/2,(q[0][2]+q[2][2])/2])){face(...q,col);continue}
+    if(inn.every(x=>x))continue;
+    const n=6;for(let b=0;b<n;b++)for(let c=0;c<n;c++){const E0=lerp(ea,eb,b/n),E1=lerp(ea,eb,(b+1)/n),s0=t0+(t1-t0)*c/n,s1=t0+(t1-t0)*(c+1)/n,r=[P(E0,s0),P(E1,s0),P(E1,s1),P(E0,s1)];if(!hole([(r[0][0]+r[2][0])/2,(r[0][2]+r[2][2])/2]))face(...r,col)}}}}
+ // 屋根の縁(厚み 1.2m): 切れ目の線に沿って、その所の屋根の高さ(要からの向きで扇の縁の点を探し、要との間を直線で結んだ高さ)で縁を立てる
+ {const ang=p=>Math.atan2(p[1]-apex[2],p[0]-apex[0]),egY=x=>v(x,H*(.93+.04*Math.sin(Math.PI*x)),-18),A0=ang([egY(0)[0],egY(0)[2]]),A1=ang([egY(1)[0],egY(1)[2]]),da=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+  const roofY=p=>{const a=ang(p);let lo=0,hi=1;const sgn=Math.sign(da(A1,A0));if(da(a,A0)*sgn<0||da(A1,a)*sgn<0)return null;for(let it=0;it<30;it++){const m=(lo+hi)/2,e=egY(m);if(da(ang([e[0],e[2]]),a)*sgn<0)lo=m;else hi=m}const e=egY((lo+hi)/2),L=Math.hypot(e[0]-apex[0],e[2]-apex[2]),r=Math.hypot(p[0]-apex[0],p[1]-apex[2]);if(r>L)return null;return apex[1]+(e[1]-apex[1])*r/L};
+  for(let i=0;i<opening.length;i++){const a=opening[i],b=opening[(i+1)%opening.length],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])));for(let k=0;k<n;k++){const p=[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],q=[a[0]+(b[0]-a[0])*(k+1)/n,a[1]+(b[1]-a[1])*(k+1)/n],y0=roofY(p),y1=roofY(q);if(y0==null||y1==null)continue;face([p[0],y0,p[1]],[q[0],y1,q[1]],[q[0],y1-1.2,q[1]],[p[0],y0-1.2,p[1]],[.70,.74,.74])}}}
+ // パドックの南の観覧席にかかる、低い弧のガラスの庇(写真の縞の帯。高さ 14m は推定)
+ {const ci=[[-280.2,-266.5],[-263.5,-275.3],[-243.9,-283.6],[-224.3,-291.0],[-216.9,-293.9]],co=[[-285.1,-277.7],[-276.8,-286.1],[-261.1,-293.9],[-241.5,-298.8],[-221.8,-303.7]],y=baseY+14,P=(p,h)=>[p[0],h,p[1]];
+  for(let i=0;i<4;i++){face(P(ci[i],y),P(ci[i+1],y),P(co[i+1],y),P(co[i],y),[.60,.69,.72]);face(P(ci[i],y-.5),P(ci[i+1],y-.5),P(ci[i+1],y),P(ci[i],y),[.80,.84,.84]);face(P(co[i+1],y-.5),P(co[i],y-.5),P(co[i],y),P(co[i+1],y),[.80,.84,.84])}
+  for(const p of co){const q=[p[0]+.35,p[1]+.35];face(P(p,bottom),P(q,bottom),P(q,y),P(p,y),[.66,.70,.70])}}box(-.01,1.01,H*.87,H*.91,-2,3.5,[.86,.88,.87]);for(let j=0;j<=18;j++)box(j/18-.001,j/18+.001,H*.84,H*.90,-2,3.5,[.54,.62,.63])}
 // 中京: 航空写真の長軸上にペガサスとツインハットを分け、両者の観覧席・屋根を描く。
 function chukyoStand(d,groundY){const s=standSpec(d),{cx,cy,tx,ty,height:H}=s,nx=-ty,ny=tx,baseY=(d.goal[2]-base)*zScale,bottom=Number.isFinite(groundY)?Math.min(groundY,baseY):baseY,v=(x,h,z)=>[cx+tx*x+nx*z,baseY+h,cy+ty*x+ny*z],face=(a,b,c,d,col)=>{for(const p of [a,b,c,a,c,d])push(p,col)},box=(x0,x1,y0,y1,z0,z1,col)=>{const q=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]].map(p=>v(...p));for(const f of [[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7]])face(...f.map(i=>q[i]),col)};
- const lo=-95,split=35,hi=130,D=30;box(lo,hi,bottom-baseY,5,-D,D,[.71,.73,.72]);
+ const lo=s.lo??-95,split=s.split??35,hi=s.hi??130,D=s.lo!=null?s.depth/2:30;box(lo,hi,bottom-baseY,5,-D,D,[.71,.73,.72]);
  // ペガサス: 屋外客席と庇のある段状の観覧席。
  box(lo,split,5,30,-D,-D+7,[.67,.71,.72]);for(let tier=0;tier<4;tier++){const z1=D-tier*12,z0=z1-12,y=5+tier*5;box(lo,split,5,y+1,z0,z1,[.73,.76,.75]);box(lo,split,y+1,y+1.4,z1-.4,z1+.3,[.86,.88,.86]);box(lo+1,split-1,y+.1,y+.85,z1+.02,z1+.12,[.32,.42,.39]);for(let row=0;row<4;row++){const z=z1-2-row*2.4;box(lo+2,split-2,y+1.42,y+1.65,z,z+.3,row%2?[.35,.46,.40]:[.46,.53,.42])}for(let x=lo+12;x<split;x+=22)box(x,x+.8,y+1,y+3,z1-.2,z1+.15,[.62,.68,.67])}
  // 連続する三角形の屋根と支柱。写真の白い片持ち庇を表現。

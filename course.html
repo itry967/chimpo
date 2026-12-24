@@ -459,6 +459,16 @@ function showJumpRoute(d,mark){
   mark(d.jump_obstacles[6].xyz,'大いけ垣','#174d27');
  }
 }
+// 地面の高さの点を国土地理院 DEM5A(d.scenery.dem、地表面の 5m 格子)から足す(12/24 ユーザー「内馬場の地面の高さがわかったら再現度を」)。
+// 走路・障害の帯から 10m より離れた所だけ(帯の近くは走路の高さからなめらかにつなぐ)。前は内馬場・外周を走路の高さから広げていただけ
+function demSamples(d,samples){const g=d?.scenery?.dem;if(!g?.z?.length||!samples.length)return 0;const cell=5,key=(x,y)=>Math.floor(x/cell)+','+Math.floor(y/cell),busy=new Set();let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+ const mark=(x,y,r)=>{const n=Math.ceil(r/cell);const cx=Math.floor(x/cell),cy=Math.floor(y/cell);for(let i=-n;i<=n;i++)for(let j=-n;j<=n;j++)busy.add((cx+i)+','+(cy+j))};
+ for(const [x,y] of samples){mark(x,y,10);x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
+ for(const j of d.jumps||[])for(const p of j.center||[])mark(p[0],p[1],(j.width_m||20)/2+10);
+ // 池の中と岸から 5m は入れない(水面は岸の地面の高さに描くので、低い池の底の標高を入れると岸との間で地面が水面の上に出る)
+ const ponds=d.scenery.ponds||[];for(const o of ponds)for(let i=0;i<o.length;i++){const a=o[i],b=o[(i+1)%o.length],n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/3);for(let k=0;k<=n;k++)mark(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n,5)}
+ let added=0;for(let r=0;r<g.h;r++)for(let c=0;c<g.w;c++){const v=g.z[r*g.w+c];if(v==null)continue;const x=g.x0+c*g.dx,y=g.y0+r*g.dy;if(x<x0-60||x>x1+60||y<y0-60||y>y1+60||busy.has(key(x,y))||ponds.some(o=>polyInside([x,y],o)))continue;samples.push([x,y,v/100]);added++}
+ return added}
 function courseTerrain(points,base,scale){
  // Diffuse the measured heights into the infield and apron on a 5 m grid.
  const step=5;
@@ -931,6 +941,7 @@ function build(d){verts=[];lines=[];markers=[];const key=document.querySelector(
    for(let k=0;k<=n;k++)samples.push(a[i].map((v,j)=>v+(b[i][j]-v)*k/n));
   }
  }
+ demSamples(d,samples);
  const terrain=courseTerrain(samples,base,zScale),groundY=scenery(d,selected,terrain);
  // Close the last centimetres at both edges without changing the track elevation.
  for(const pair of surfaces)for(const edge of pair){

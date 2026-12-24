@@ -814,7 +814,7 @@ function jumpRails(d){if(!JUMP_RAIL_VENUES.includes(d?.name))return;const A=d.tu
  const seg=(p,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy,t=L?Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L)):0;return Math.hypot(p[0]-a[0]-dx*t,p[1]-a[1]-dy*t)};
  const boxes=js.map(k=>{const xs=k.center.map(q=>q[0]),ys=k.center.map(q=>q[1]),r=(k.width_m||20)/2;return [Math.min(...xs)-r,Math.max(...xs)+r,Math.min(...ys)-r,Math.max(...ys)+r]});
  const inOther=(p,j)=>js.some((k,n)=>{if(k===j)return false;const b=boxes[n];if(p[0]<b[0]||p[0]>b[1]||p[1]<b[2]||p[1]>b[3])return false;const r=(k.width_m||20)/2-.3;for(let i=1;i<k.center.length;i++)if(seg(p,k.center[i-1],k.center[i])<r)return true;return false});
- for(const j of js)for(const e of [j.rail,j.outer]){const ok=e.map(p=>!onFlat(p)&&!inOther(p,j)),near=ok.map((v,i)=>v&&ok[i-1]!==false&&ok[i+1]!==false),vis=e.map((p,i)=>i<e.length-1&&near[i]&&near[i+1]);railGeometry(e,vis,false,[.96,.98,.90],1)}}
+ for(const j of js)for(const e of [j.rail,j.outer]){const ok=e.map(p=>!onFlat(p)&&!inOther(p,j)),near=ok.map((v,i)=>v&&ok[i-1]!==false&&ok[i+1]!==false),vis=e.map((p,i)=>i<e.length-1&&near[i]&&near[i+1]);/* 支柱は帯の外側(馬の走らない側)へ。縁の真ん中で、帯の中心線から離れる向きの法線を選ぶ(12/24 Rv 低) */const m=Math.floor(e.length/2),a=e[Math.max(0,m-1)],b=e[Math.min(e.length-1,m+1)],c=j.center.reduce((q,p)=>Math.hypot(p[0]-e[m][0],p[1]-e[m][1])<Math.hypot(q[0]-e[m][0],q[1]-e[m][1])?p:q),side=(-(b[1]-a[1]))*(e[m][0]-c[0])+(b[0]-a[0])*(e[m][1]-c[1])>=0?1:-1;railGeometry(e,vis,false,[.96,.98,.90],side)}}
 function jumpMesh(jumps,bands,emit){
  // Use the same diagonal as strip, with a spatial index over the flat courses.
  const grid=new Map();

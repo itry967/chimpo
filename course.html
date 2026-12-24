@@ -243,6 +243,99 @@ function kyotoGoal(p,rail,turf,word){
   for(const side of [-1,1])
     word('KYOTO',r-w/2-.19*.26,h*.74,-.19,-h,turf?.205:.225,turf?dark:ivory,-side,side*.09,ink);
 }
+// 阪神・中京のゴール板(12/24 ユーザー提供の写真から)。芝は赤、ダートは青で、形は同じ。
+// 寸法は、写真のラチの上端を模型のラチ(1.20m)に合わせて測った推定。奥行きと裏の面は写真に無いので推定(裏は文字なし)。
+// u はスタンドから見て右、h は地面からの高さ、d はスタンドの向き(板の中心が 0)。
+function goalBoardTools(p,rail){
+  const foot=insideRail(p,rail,0),ox=foot[0]-p[0],oz=foot[1]-p[1],gap=Math.hypot(ox,oz)||1,dx=ox/gap,dz=oz/gap,y=(p[2]-base)*zScale;
+  const at=(u,h,d)=>[p[0]-dz*u+dx*d,y+h,p[1]+dx*u+dz*d],shade=(c,k)=>c.map(v=>v*k);
+  const face=(a,b,c,d,col)=>{for(const q of [a,b,c,a,c,d])push(at(...q),col)};
+  // 箱。side は横の面の色
+  const box=(u0,u1,h0,h1,d0,d1,col,side=shade(col,.75))=>{
+    face([u0,h0,d1],[u1,h0,d1],[u1,h1,d1],[u0,h1,d1],col);face([u1,h0,d0],[u0,h0,d0],[u0,h1,d0],[u1,h1,d0],shade(col,.9));
+    face([u0,h0,d0],[u0,h0,d1],[u0,h1,d1],[u0,h1,d0],side);face([u1,h0,d1],[u1,h0,d0],[u1,h1,d0],[u1,h1,d1],side);
+    face([u0,h1,d1],[u1,h1,d1],[u1,h1,d0],[u0,h1,d0],col);face([u0,h0,d0],[u1,h0,d0],[u1,h0,d1],[u0,h0,d1],shade(col,.6))};
+  // 2 本の縁(同じ数の点)に挟まれた、厚みのある帯
+  const ribbon=(a,b,d0,d1,col)=>{const n=a.length-1;for(let i=0;i<n;i++){const [p0,p1,q0,q1]=[a[i],a[i+1],b[i],b[i+1]];
+    face([...p0,d1],[...p1,d1],[...q1,d1],[...q0,d1],col);
+    if(d0<d1){face([...p0,d0],[...q0,d0],[...q1,d0],[...p1,d0],shade(col,.9));face([...p0,d0],[...p1,d0],[...p1,d1],[...p0,d1],shade(col,.75));face([...q0,d1],[...q1,d1],[...q1,d0],[...q0,d0],shade(col,.75))}}
+    if(d0<d1)for(const i of [0,n])face([...a[i],d0],[...a[i],d1],[...b[i],d1],[...b[i],d0],shade(col,.75))};
+  // 中心の線と太さから帯の 2 本の縁を作る
+  const edges=(line,w)=>[1,-1].map(s=>line.map((q,i)=>{const a=line[Math.max(0,i-1)],b=line[Math.min(line.length-1,i+1)],x=b[0]-a[0],z=b[1]-a[1],l=Math.hypot(x,z)||1;return [q[0]-s*z/l*w/2,q[1]+s*x/l*w/2]}));
+  const pipe=(line,w,d0,d1,col)=>ribbon(...edges(line,w),d0,d1,col);
+  const disc=(u,h,ru,rh,d,col)=>{for(let i=0;i<20;i++){const q=k=>at(u+ru*Math.cos(k*Math.PI/10),h+rh*Math.sin(k*Math.PI/10),d);push(at(u,h,d),col);push(q(i),col);push(q(i+1),col)}};
+  // スタンドを向く文字。箱の中(0〜1)の線を太さ w で描く。slant は斜体の傾き
+  const arc=(cx,cy,rx,ry,a,b)=>Array.from({length:13},(_,i)=>{const t=(a+(b-a)*i/12)*Math.PI/180;return [cx+rx*Math.cos(t),cy+ry*Math.sin(t)]});
+  // cut の線は、端を水平に切る(N と A の斜めの線)
+  const letter=(c,u,h,W,H,w,d,col,slant=0)=>{const x=w/W/2,z=w/H/2,e=x*1.12,cut={N:[[[e,1],[1-e,0]]],A:[[[e,0],[.5,1]],[[1-e,0],[.5,1]]]}[c]||[],put=([a,b])=>[u+(a-.5)*W+(b-.5)*H*slant,h+(b-.5)*H],strokes={
+      H:[[[x,0],[x,1]],[[1-x,0],[1-x,1]],[[x,.5],[1-x,.5]]],A:[[[.22,.3],[.78,.3]]],
+      N:[[[x,0],[x,1]],[[1-x,0],[1-x,1]]],I:[[[.5,0],[.5,1]]],U:[[[x,1],...arc(.5,.42,.5-x,.42-z,180,360),[1-x,1]]],
+      K:[[[x,0],[x,1]],[[1-x,1],[x,.42]],[[.38,.58],[1-x,0]]],Y:[[[x,1],[.5,.48]],[[1-x,1],[.5,.48]],[[.5,.5],[.5,0]]],
+      O:[arc(.5,.5,.5-x,.5-z,0,360)],C:[arc(.5,.5,.5-x,.5-z,48,312)],
+      S:[[...arc(.5,.72,.5-x,.28-z,20,250),...arc(.5,.28,.5-x,.28-z,70,-160)]]}[c]||[];
+    for(const s of strokes)ribbon(...edges(s.map(put),w),d,d,col);
+    for(const s of cut)ribbon(...[-e,e].map(k=>s.map(([a,b])=>put([a+k,b]))),d,d,col)};
+  // なめらかな曲線にする(Catmull-Rom)
+  const curve=line=>line.flatMap((q,i)=>i===line.length-1?[q]:[0,.25,.5,.75].map(t=>{const a=line[Math.max(0,i-1)],b=line[i+1],c=line[Math.min(line.length-1,i+2)];return q.map((v,k)=>v+.5*t*(b[k]-a[k]+t*(2*a[k]-5*v+4*b[k]-c[k]+t*(3*(v-b[k])+c[k]-a[k]))))}));
+  // ゴールの所でラチが切れる、その両端の色の付いた部分
+  const railCaps=(a,b,col)=>{for(const s of [-1,1])box(...(s<0?[-b,-a]:[a,b]),.98,1.22,gap-.15,gap+.15,col)};
+  return {box,ribbon,pipe,disc,letter,curve,railCaps,face,shade};
+}
+function hanshinGoal(p,rail,turf){
+  const {box,disc,letter,railCaps,face,shade,pipe}=goalBoardTools(p,rail);
+  const main=turf?[.43,.12,.14]:[.10,.17,.42],white=[.88,.89,.87],pale=[.72,.74,.72],black=[.07,.08,.09],green=[.10,.37,.30],steel=[.60,.66,.74],D=.14,F=D+.006;
+  const trim=(u0,u1,h0,h1)=>{for(const s of [-1,1])box(u0,u1,h0,h1,s<0?-F:D,s<0?-D:F,main)};
+  for(const s of [-1,1]){
+    const span=(a,b)=>s<0?[-b,-a]:[a,b];
+    // 上の柱、段の横の部分、下の脚。白い箱で、横の面は枠の色
+    box(...span(.345,.62),1.15,6.90,-D,D,white,main);box(...span(.62,1.17),1.15,1.45,-D,D,white,main);box(...span(.895,1.17),0,1.15,-D,D,white,main);
+    // 枠の線。左の柱(スタンドから見て)は、文字の所だけ線が切れる
+    for(const [a,b] of s<0?[[4.25,6.90],[1.15,1.40]]:[[1.15,6.90]])trim(...span(.345,.39),a,b);
+    for(const [a,b] of s<0?[[4.25,6.90]]:[[1.45,6.90]])trim(...span(.575,.62),a,b);
+    trim(...span(.575,1.17),1.405,1.45);trim(...span(1.125,1.17),0,1.405);trim(...span(.345,.94),1.15,1.195);trim(...span(.895,.94),0,1.15);
+    // てっぺんの照明。窓の奥の灰色と、丸い灯具 2 つ・笠 1 つ
+    const c=s*.4825;box(c-.0925,c+.0925,5.44,6.76,D,D+.003,pale);box(c-.0925,c+.0925,5.44,5.52,D+.003,D+.005,black);
+    for(const h of [5.95,6.40])box(c-.0925,c+.0925,h-.02,h+.02,D+.003,D+.02,white);
+    for(const h of [5.68,6.16]){disc(c,h,.092,.12,D+.022,black);disc(c,h-.008,.074,.098,D+.026,[.38,.42,.39]);box(c-.062,c+.062,h+.045,h+.085,D+.026,D+.03,white);for(const [x,z] of [[-.06,.03],[.06,.03],[0,-.10]])pipe([[c,h-.02],[c+x,h-.01+z]],.014,D+.026,D+.032,black)}
+    disc(c,6.70,.085,.12,D+.004,[.52,.55,.50]);box(c-.0925,c+.0925,6.76,6.90,D,D+.006,white);
+    // 照明の横の窓
+    for(const e of [.345,.62])for(const [a,b] of [[5.55,5.95],[6.10,6.30],[6.50,6.76]])box(...span(e-.004,e+.004),a,b,-.10,.10,pale,pale);
+  }
+  box(-.345,.345,4.29,4.52,-.10,.10,main);
+  [...'HANSHIN'].forEach((c,i)=>letter(c,-.4825,4.015-i*.391,.265,.35,.066,F,main));
+  // 真ん中の台(円筒)と、縦に長い鏡
+  for(let i=0;i<20;i++){const q=k=>[.55*Math.sin(k*Math.PI/10),.55*Math.cos(k*Math.PI/10)],a=q(i),b=q(i+1),col=shade(steel,.78+.22*Math.cos((i+.5)*Math.PI/10));face([a[0],0,a[1]],[b[0],0,b[1]],[b[0],1.10,b[1]],[a[0],1.10,a[1]],col);face([0,1.10,0],[a[0],1.10,a[1]],[b[0],1.10,b[1]],[0,1.10,0],steel)}
+  box(-.187,.187,0,1.10,.45,.555,green);box(-.17,.17,.15,.55,.555,.565,[.62,.60,.48]);box(-.08,.08,.19,.46,.565,.57,black);
+  box(-.20,.20,1.10,4.03,-.14,.12,black);box(-.10,.06,1.20,3.95,.12,.126,[.33,.40,.42]);
+  for(const s of [-1,1]){box(...(s<0?[-.235,-.175]:[.175,.235]),1.10,4.03,-.16,.15,white);box(...(s<0?[-.30,-.265]:[.265,.30]),1.10,2.77,-.05,0,pale)}
+  if(turf)box(-.22,.22,4.03,4.07,-.17,.16,pale);
+  else{const q=[[-.31,4.03,.24],[.31,4.03,.24],[.31,4.03,-.24],[-.31,4.03,-.24]];for(let i=0;i<4;i++){const a=q[i],b=q[(i+1)%4];face(a,b,[0,4.18,0],[0,4.18,0],i%2?shade(white,.8):white)}face(...q,shade(white,.6))}
+  railCaps(.187,.308,turf?[.72,.17,.15]:[.10,.17,.42]);
+}
+function chukyoGoal(p,rail,turf){
+  const {box,ribbon,pipe,letter,curve,railCaps}=goalBoardTools(p,rail);
+  const main=turf?[.86,.15,.14]:[.27,.62,.83],white=[.90,.91,.87],post=[.76,.75,.68],black=[.06,.08,.08],green=[.09,.24,.21],gray=[.47,.49,.49];
+  // 弓なりの板。near は真ん中側の縁、far は外側の縁(右の板。左は左右を逆にする)
+  const near=[[1.29,5.04],[1.08,4.83],[.87,4.55],[.65,4.15],[.49,3.73],[.41,3.35],[.385,3.02],[.42,2.72],[.51,2.42],[.65,2.12],[.84,1.83],[1.08,1.56],[1.31,1.32]],far=[[1.29,4.54],[1.17,4.40],[1.05,4.23],[.89,3.93],[.76,3.60],[.69,3.29],[.67,3.02],[.70,2.76],[.78,2.49],[.90,2.22],[1.06,1.95],[1.24,1.69],[1.40,1.44]];
+  for(const s of [-1,1]){
+    const m=q=>q.map(([u,h])=>[s*u,h]),span=(a,b)=>s<0?[-b,-a]:[a,b];
+    ribbon(curve(m(near)),curve(m(far)),.10,.16,main);
+    // 板を裏から支える、細い弓なりの管とまっすぐな柱
+    pipe(m([[1.06,4.31],[1.21,3.89],[1.03,3.55],[.90,3.28],[.84,3.0],[.85,2.72],[.93,2.35],[1.09,1.95],[1.31,1.56]]),.055,-.02,.04,white);
+    box(...span(.95,1.05),0,4.32,-.12,-.02,white);for(const h of [2.76,3.11])box(...span(.68,1.0),h-.02,h+.02,-.02,.10,white);box(...span(1.0,1.12),4.24,4.30,-.10,.10,white);box(...span(1.0,1.20),1.72,1.77,-.10,.10,white);
+    // 照明の柱。途中で外へ折れて地面に下りる
+    box(...span(.315,.445),2.0,5.85,-.22,-.10,post);box(...span(.315,.83),1.97,2.08,-.22,-.10,post);box(...span(.70,.83),0,1.97,-.22,-.10,post);box(...span(.83,.95),.22,.27,-.18,-.08,post);
+    // 灯具は左右 2 つずつ、上下 2 段
+    for(const h of [6.065,5.615]){const [a,b]=span(.045,.295),[c,d]=span(.09,.25);box(a,b,h-.095,h+.095,-.26,-.02,black);box(c,d,h-.05,h+.05,-.02,-.014,[.66,.68,.45]);box((a+b)/2-.02,(a+b)/2+.02,h-.21,h-.09,-.18,-.14,post)}
+    box(...span(.20,.255),1.0,2.6,-.10,.10,green);
+  }
+  for(const h of [5.83,5.42,5.01,3.64])box(-.33,.33,h-.02,h+.02,-.18,-.14,post);
+  // C だけ大きい斜体の CHUKYO。左の板に、弓なりに沿って並ぶ
+  [['C',-1.06,4.60,.24,.25,.05],['H',-.93,4.375,.125,.155,.03],['U',-.835,4.215,.125,.155,.03],['K',-.75,4.045,.125,.155,.03],['Y',-.67,3.865,.125,.155,.03],['O',-.605,3.675,.15,.165,.034]].forEach(([c,u,h,W,H,w])=>letter(c,u,h,W,H,w,.166,white,.2));
+  box(-.455,.455,0,1.0,-.30,.30,gray);box(-.14,.14,.21,.58,.30,.31,[.77,.75,.58]);box(-.09,.09,.24,.53,.31,.315,black);
+  box(-.175,.175,1.0,3.78,-.14,.12,black);box(-.075,.075,1.10,3.70,.12,.126,[.22,.36,.31]);
+  railCaps(.18,.30,turf?[.80,.14,.16]:[.16,.42,.72]);
+}
 function goalModel(p, rail, venue, surface) {
   const [x,z,elevation]=p, y0=(elevation-base)*zScale;
   let best=Infinity,tx=1,tz=0;
@@ -262,6 +355,8 @@ function goalModel(p, rail, venue, surface) {
   const word=(text,cx,cy,dx,dy,size,color,mirror=1,depth=-.13,drawStroke=stroke)=>{const n=Math.hypot(dx,dy)||1,ux=dx/n,uy=dy/n,vx=-uy,vy=ux,advance=size*.75;for(let i=0;i<text.length;i++)for(const seg of letters[text[i]]||[]){const at=(a,b)=>[mirror*(cx+ux*((i-(text.length-1)/2)*advance+(a-.5)*size*.56)+vx*(b-.5)*size),cy+uy*((i-(text.length-1)/2)*advance+(a-.5)*size*.56)+vy*(b-.5)*size];drawStroke(at(seg[0],seg[1]),at(seg[2],seg[3]),size*.10,color,depth)}};
   const equipment=()=>{panel([[-.13,0],[.13,0],[.13,3.35],[-.13,3.35]],green,.06);panel([[-.08,.3],[.08,.3],[.08,3.25],[-.08,3.25]],[.09,.13,.11],.04);panel([[-.35,0],[.35,0],[.35,.48],[-.35,.48]],[.45,.64,.40],-.03)};
   if(venue.includes('京都'))return kyotoGoal(p,rail,surface==='turf',word);
+  if(venue.includes('阪神'))return hanshinGoal(p,rail,surface==='turf');
+  if(venue.includes('中京'))return chukyoGoal(p,rail,surface==='turf');
   equipment();
   if(venue.includes('東京')&&surface==='turf'){
     // Horseshoe made from a continuous band, leaving the centre open.

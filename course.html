@@ -655,13 +655,14 @@ function scenery(d,selected,terrain=null){
  // 位置を揺らすと池の縁の木が水面に入る(12/23 Codex Rv)。揺らすのは高さ(±10%)と色だけ。
  for(const [u,v,radius,height] of site.trees||[]){const [x,y]=point([u,v]);tree(x,y,height*(.9+rand()*.2),radius,.25+rand()*.13)}
  // 目印の大木(東京の大ケヤキ)は、太い幹と横に広い丸い樹冠で描く(12/23 ユーザーの指示)
- for(const [u,v,radius,height] of site.bigTrees||[]){const [x,y]=point([u,v]);bigTree(x,y,height,radius)}
+ for(const [u,v,radius,height,slender] of site.bigTrees||[]){const [x,y]=point([u,v]);bigTree(x,y,height,radius,slender)}
  return ground;
- function bigTree(x,y,height,radius){
-  const g=floor(x,y),trunk=[.30,.23,.15],w=.9;
+ function bigTree(x,y,height,radius,slender){
+  const g=floor(x,y),trunk=[.30,.23,.15],w=slender?.35:.9;
   for(const q of [[[x-w,g,y],[x+w,g,y],[x+w*.6,g+height*.5,y],[x-w*.6,g+height*.5,y]],[[x,g,y-w],[x,g,y+w],[x,g+height*.5,y+w*.6],[x,g+height*.5,y-w*.6]]])for(const j of [0,1,2,0,2,3])push(q[j],trunk);
   // 樹冠: ケヤキらしく下から箒の形に広がり、上は平たい丸み(高さ・半径の割合)
-  const rings=[[.34,.45],[.46,.85],[.62,1.1],[.78,1.15],[.90,.95],[1,.45]],n=14;
+  // 細長い木(中山の池のそばなど): 低い所から細く高い紡錘形
+  const rings=slender?[[.12,.35],[.22,.85],[.40,1],[.60,.9],[.80,.6],[.93,.3],[1,.05]]:[[.34,.45],[.46,.85],[.62,1.1],[.78,1.15],[.90,.95],[1,.45]],n=14;
   for(let k=1;k<rings.length;k++){const [h0,r0]=rings[k-1],[h1,r1]=rings[k];for(let j=0;j<n;j++){const a=j*Math.PI*2/n,b=(j+1)*Math.PI*2/n,col=[.12+.01*(j%3),.30+.025*k+.01*(j%4),.12];
    const P=(h,r,t)=>[x+radius*r*Math.cos(t),g+height*h,y+radius*r*Math.sin(t)];for(const p of [P(h0,r0,a),P(h0,r0,b),P(h1,r1,b),P(h0,r0,a),P(h1,r1,b),P(h1,r1,a)])push(p,col)}}
   // 上のふた(少し盛り上げる。12/23 Rv: 上から見ると穴が開いていた)

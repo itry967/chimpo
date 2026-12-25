@@ -2419,6 +2419,82 @@ const EDITING_SEL = 'input:not([type="checkbox"]):not([type="radio"]):not([type=
 function raceInputActive() {
   return raceDocuments().some(d => d.activeElement?.matches(EDITING_SEL));
 }
+// ---------- マウスを合わせたときの説明(12/26 ユーザーの指示「右下でなく右上に」) ----------
+// ブラウザ標準の title は出る位置を変えられないので、マウスのときだけ自前の吹き出しをポインタの右上に出す。title の書き方は今までどおりでよい。
+// 文書全体で受けるので、表を作り直したあと・別ウインドウ・ダイアログでも効く。合わせている間は title を空にして標準の吹き出しを止め、離れたら戻す。
+// タッチ・ペンでは何もしない(今までどおり)
+const hoverTip = { el: null, text: "", x: 0, y: 0, timer: 0, box: null, quiet: false, obs: null };
+const tipSvgTitle = el => el.namespaceURI === "http://www.w3.org/2000/svg" ? [...el.children].find(c => c.localName === "title") || null : null;
+function tipHolder(target) {
+  for (let el = target; el && el.nodeType === 1; el = el.parentElement)
+    if (el === hoverTip.el || tipSvgTitle(el) || el.hasAttribute("title")) return el;
+  return null;
+}
+function tipText(el, value) {   // value を渡すと書き換える
+  const node = tipSvgTitle(el);
+  if (value === undefined) return node ? node.textContent : el.getAttribute("title") || "";
+  if (node) node.textContent = value; else el.setAttribute("title", value);
+}
+function hideHoverTip() {
+  clearTimeout(hoverTip.timer);
+  hoverTip.box?.remove();
+  hoverTip.box = null;
+}
+function leaveHoverTip() {
+  hideHoverTip();
+  hoverTip.obs?.disconnect();
+  if (hoverTip.el && hoverTip.text && !tipText(hoverTip.el)) tipText(hoverTip.el, hoverTip.text);
+  hoverTip.el = hoverTip.obs = null;
+  hoverTip.text = "";
+  hoverTip.quiet = false;
+}
+function enterHoverTip(el) {
+  hoverTip.el = el;
+  hoverTip.text = tipText(el);
+  if (!hoverTip.text) return;
+  tipText(el, "");
+  // 合わせている間に、画面の側が title を書き換えたとき(自動入力の印など)は、新しい文にする
+  hoverTip.obs = new MutationObserver(() => {
+    hoverTip.text = tipText(el);
+    if (hoverTip.text) { tipText(el, ""); hoverTip.obs.takeRecords(); }
+    hideHoverTip();
+  });
+  hoverTip.obs.observe(el, { attributes: true, attributeFilter: ["title"] });
+}
+function hoverTipPlace(x, y, w, h, vw, vh) {   // ポインタの右上。右にはみ出すなら左へずらし、上に入らなければポインタの下
+  const left = Math.max(8, Math.min(x + 12, vw - w - 8));
+  const top = y - 12 - h >= 8 ? y - 12 - h : y + 22 + h <= vh - 8 ? y + 22 : Math.max(8, vh - h - 8);
+  return { left, top };
+}
+function showHoverTip() {
+  const { el, text, x, y } = hoverTip;
+  if (!el?.isConnected || !text) return;
+  const doc = el.ownerDocument, box = doc.createElement("div");
+  box.className = "hover-tip";
+  box.setAttribute("aria-hidden", "true");
+  box.textContent = text;
+  (el.closest("dialog[open]") || doc.body).append(box);   // ダイアログは一番上の層なので、その中に置く
+  const at = hoverTipPlace(x, y, box.offsetWidth, box.offsetHeight, doc.documentElement.clientWidth, doc.defaultView.innerHeight);
+  box.style.left = at.left + "px";
+  box.style.top = at.top + "px";
+  hoverTip.box = box;
+}
+onRaceDocument("pointerover", e => {
+  if (e.pointerType !== "mouse") return;
+  const el = tipHolder(e.target);
+  if (el === hoverTip.el) return;
+  leaveHoverTip();
+  if (el) enterHoverTip(el);
+});
+onRaceDocument("pointermove", e => {
+  if (e.pointerType !== "mouse" || !hoverTip.text || hoverTip.box || hoverTip.quiet) return;
+  hoverTip.x = e.clientX; hoverTip.y = e.clientY;
+  clearTimeout(hoverTip.timer);
+  hoverTip.timer = setTimeout(showHoverTip, 350);
+});
+onRaceDocument("pointerout", e => { if (!e.relatedTarget) leaveHoverTip(); });
+for (const type of ["pointerdown", "keydown"]) onRaceDocument(type, () => { hoverTip.quiet = true; hideHoverTip(); });
+for (const type of ["wheel", "scroll"]) onRaceDocument(type, hideHoverTip);
 function restoreRacePopout(name) {
   const p = racePopouts.get(name);
   if (!p) return;
@@ -2719,9 +2795,7 @@ function renderRace(rid, refreshing = false) {
     `<div class="legend" style="margin-bottom:6px">` +
     `<span>出走馬バー:</span><span><i style="background:var(--bar)"></i>2着内</span><span><i style="background:var(--bar2)"></i>3着内(2着内を含む)</span><span class="sep"></span>` + `<span>1〜5着の確率:</span><span class="grp">馬券内</span>${[1, 2, 3].map(k => `<span><i style="background:var(--f${k})"></i>${k}着</span>`).join("")}` +
     `<span class="sep"></span><span class="grp">馬券外</span>${[4, 5].map(k => `<span><i class="out" style="background-color:var(--f${k})"></i>${k}着</span>`).join("")}` +
-    `<span>・行を押すとモデルごとの数字</span></div><div class="scroll"><table><tr>` +
-    horseHead(rid) + `<th class="hide-sm">意見</th>` +
-    (predTravel ? `<th title="予想の隊列(3Dレースシミュの「予想」)で走らせたときの走行距離。右の +○ は一番短い馬との差(m)。コース設定は画面の既定(一覧の最初)">予想<br>走行距離</th>` : "") + `</tr>`;
+    `<span>・行を押すとモデルごとの数字</span></div><div class="scroll"><table class="horse-table"><tr>` + horseHead(rid) + `</tr>`;
   const ninki = ninkiOf(rid, rows), nUma = Math.max(...rows.map(r => +r.umaban));
   const ptMin = predTravel ? Math.min(...[...predTravel.values()].filter(v => v != null)) : null;
   for (const r of sortHorses(rid, rows)) {
@@ -2732,11 +2806,11 @@ function renderRace(rid, refreshing = false) {
     const w = num(r["馬体重"]), z = num(r["増減"]);
     const why = catChips(r) + reasonChips(r);
     html += `<tr class="horse${why ? " has-why" : ""}" data-key="${key}"><td class="rank">${esc(r["平均_順位"])}${changeView() ? moveMark(rankMove(r)) : ""}</td><td class="mark-col">${markSelect(rid, r.umaban)}</td>` +
-      `<td>${umaBadge(r.umaban, nUma)}</td><td class="name">${horseNameSire(r)}${foreignHorseNote(r)}${blockCaution(r)}${num(r["オッズで取消"]) === 1 ? ' <span class="dim">取消</span>' : ""}${cdot(r, "予想")}</td><td class="n">${ratingCell(r, "馬レーティング")}${ratingConf(r, "馬レーティング")}</td><td>${bar(num(r["平均_勝率"]), maxWin)}${changeView() ? winMove(r) : ""}</td><td>${placeBar(top2(r), top3(r), maxTop3)}${preTops(r, ms)}</td>` +
+      `<td class="uma-col">${umaBadge(r.umaban, nUma)}</td><td class="name name-col">${horseNameSire(r)}${foreignHorseNote(r)}${blockCaution(r)}${num(r["オッズで取消"]) === 1 ? ' <span class="dim">取消</span>' : ""}${cdot(r, "予想")}</td><td class="n">${ratingCell(r, "馬レーティング")}${ratingConf(r, "馬レーティング")}</td><td>${bar(num(r["平均_勝率"]), maxWin)}${changeView() ? winMove(r) : ""}</td><td>${placeBar(top2(r), top3(r), maxTop3)}${preTops(r, ms)}</td>` +
       `<td class="n">${w == null ? "" : w + (z == null ? "" : `<span class="dim">(${z > 0 ? "+" : ""}${z})</span>`)}</td>` +
       `<td class="jk"${jockeyRatingTitle(r) ? ` title="${esc(jockeyRatingTitle(r))}" tabindex="0"` : ""}>${jkLink(rid, r)}</td>` +
       `<td class="n">${ratingCell(r, "騎手レーティング")}${ratingConf(r, "騎手レーティング")}</td>` +
-      `<td class="n">${venueJockeyCell(r)}</td>` +
+      (isJumpRace(rid) ? "" : `<td class="n">${venueJockeyCell(r)}</td>`) +
       `<td class="n">${odds != null ? `${fix(odds)}<span class="dim ninki">${ninki.get(String(r.umaban))}人気</span>` : `<span class="dim">—</span>`}</td>` +
       `<td class="n">${fix(num(r["妥当オッズ_単勝"]))}${gapMark(getOdds(rid, r.umaban, r), num(r["妥当オッズ_単勝"]), "単勝")}${colMove(r, "妥当オッズ_単勝", 1, true)} / ` +
       `${fix(num(r["妥当オッズ_複勝"]))}${gapMark(num(r["複勝オッズ_下限"]), num(r["妥当オッズ_複勝"]), "複勝(下限)")}${colMove(r, "妥当オッズ_複勝", 1, true)}</td>` +
@@ -2748,8 +2822,8 @@ function renderRace(rid, refreshing = false) {
       `<td class="n">${passing(r)}${colMove(r, "前半の番手", 0, true)}${colMove(r, "4角の番手", 0, true)}${cdot(r, "通過予想")}</td><td class="n">${lastThree(r)}${colMove(r, "上がり3Fの予想", 1, true)}${cdot(r, "上がり予想")}</td>` +
       `<td class="hide-sm">${split ? `<span class="chip warn" title="モデルの順位の幅 ${spread}">割れ</span>` : ""}</td>` +
       (predTravel ? `<td class="n">${travelTd(predTravel.get(String(+r.umaban)), Number.isFinite(ptMin) ? ptMin : null)}</td>` : "") + `</tr>`;
-    if (why && (!simpleView() || state.whyOpen?.has(key))) html += `<tr class="why" data-key="${key}" title="押すとモデルごとの数字を開く・たたむ" style="cursor:pointer"><td></td><td colspan="${horseCols(rid).length + (predTravel ? 1 : 0)}">${why}</td></tr>`;
-    if (state.open.has(key)) html += `<tr class="detail"><td colspan="${horseCols(rid).length + 1 + (predTravel ? 1 : 0)}">${detail(r, ms)}</td></tr>`;
+    if (why && (!simpleView() || state.whyOpen?.has(key))) html += `<tr class="why" data-key="${key}" title="押すとモデルごとの数字を開く・たたむ" style="cursor:pointer"><td></td><td colspan="${horseCols(rid).length}">${why}</td></tr>`;
+    if (state.open.has(key)) html += `<tr class="detail"><td colspan="${horseCols(rid).length + 1}">${detail(r, ms)}</td></tr>`;
   }
   html += `</table></div>${favNote}<div class="note">勝率・3着内は6モデルの平均。妥当オッズの横の印は実際のオッズとの差(▲▲ 1.5倍以上・▲ 1.2倍以上高い、▼ 0.8倍未満・▼▼ 0.5倍未満に低い。上にのせると比)。期待値 = オッズ ÷ 妥当オッズ(1 を超えると予想の上では得。緑は 1.0 以上、太字は 1.2 以上。複勝は下限のオッズで計算)。単勝オッズの横は人気(オッズの低い順)。「割れ」はモデルの順位の幅が4以上。馬名・予想着順・脚質・通過予想・上がり予想の横の印は確度(○ ◔ ◑ ◕ ● の5段階で、●ほど当たりやすい。色は緑 = 高・灰 = 中・橙 = 低。上にのせると0〜100の点と、検証期間の同じ条件での平均のずれ)。馬名の横は勝率・3着内・期待値を含む予想全体の確度。馬名の横の「進路注意」は、発走前の位置取り・枠・頭数・コースから見て直線の入りで進路がふさがりやすい馬(全体の約2割。過去の映像で学んだ指数80以上、上にのせると指数)で、勝率には入れていない。通過予想は前半(最初のコーナー)→ 4コーナーの番手、上がり予想は秒(かっこ内はレースで速い順、緑は3位まで)。根拠は説明用の LightGBM で、▲が評価を上げた項目、▼が下げた項目。数字は点数の差(レースの平均と比べた分)と、勝つ見込みのおおよその倍率(×)。総合・能力・適性・調子・人・展開は、根拠の項目を分類ごとに足したもの(総合は全部の合計)。1行目の「相対値」はこのレースの中の順位から星(点は1位が100・最下位が0)、2行目の「絶対値」は検証期間 2019〜2023年の全出走馬の中の位置(点は上位何%かで、80以上が★5)。横の高・中・低は確度(元になった出走数・調教などのデータの量。総合は能力・適性・調子のうち一番低いもの)で、低いものは薄く出す。</div></div>`;
 
@@ -3037,6 +3111,8 @@ function hasHorseResults(rid) {
 function horseSortState(rid) {
   const visible = hasHorseResults(rid);
   if (state.horseSort && state.horseSort.resultsVisible !== undefined && state.horseSort.resultsVisible !== visible) state.horseSort = null;
+  // 列の並びが違うレース(障害は騎手の列が1つ少ない・予想走行距離の列が無い日)へ移ったら、最初の並びに戻す
+  if (state.horseSort && ((state.horseSort.jump !== undefined && state.horseSort.jump !== isJumpRace(rid)) || !horseCols(rid)[state.horseSort.i])) state.horseSort = null;
   return state.horseSort || { i: 0, dir: 1 };
 }
 // V6(11/23・11/28 ユーザーの指示「1(ふだんに置き換える)にして」): 馬場傾向を抜いた予想。出走馬の下に、✓のときだけ今の予想と並べて出す
@@ -3080,6 +3156,7 @@ onRaceDocument("change", e => {
   if (state.current && !state.dayPage) keepScroll(() => renderRace(state.current));
 });
 function horseCols(rid) {
+  const jump = isJumpRace(rid), travel = state.predTravel?.get(rid);
   const o = r => getOdds(rid, r.umaban, r);
   const ratio = (a, b) => a != null && b ? a / b : null;
   const t3 = r => { const s = num(r["平均_3着内"]); if (s != null) return s; const v = MODELS_OF(r).map(m => num(r[`${m}_3着内`])).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b) / v.length : null; };
@@ -3087,15 +3164,15 @@ function horseCols(rid) {
     ["予", r => num(r["平均_順位"]), 1, "rank", "予想の順位"],
     // 2026-11-22 ユーザーの指示: 印を馬番の左に
     ["印", r => { const m = markOf(rid, r.umaban); return m ? MARKS.indexOf(m) : null; }, 1, "mark-col", "自分で付ける印(◎ 〇 ▲ △ ★ ✓ 消)。印の順で並べる"],
-    ["馬番", r => +r.umaban, 1, "", ""],
-    ["馬名", r => r.horse_name || "", 1, "", ""],
+    ["馬番", r => +r.umaban, 1, "uma-col", ""],
+    ["馬名", r => r.horse_name || "", 1, "name-col", ""],
     ["馬<br>レーティング", r => horseRating(r), -1, "n", "前日までの走りと対戦相手から推定した独自の強さ。JRA公式値ではない"],
     ["勝率", r => num(r["平均_勝率"]), -1, "", ""],
     ["2・3着内", t3, -1, "", "3着内の確率で並べる"],
     ["馬体重", r => num(r["馬体重"]), -1, "n", ""],
     ["騎手", r => jockeyOf(rid, r), 1, "", "騎手(予想 CSV の時点。騎手変更は予想の作り直しで入る)"],
-    ["騎手<br>レーティング", r => jockeyRating(r), -1, "n", "騎乗馬の強さから見込まれる着順と実際の差を50点基準に換算。騎手名に合わせると詳細を表示"],   // 2026-11-22 ユーザーの指示: 2・3着内の右に
-    [`騎手<br>(${esc(venueJockeyLabel(rid))})`, r => venueJockeyRating(r)?.score, -1, "n", "前日までの3年・同じ場と芝ダ（距離不問）。40走未満は薄く表示"],
+    ["騎手<br>レーティング" + (jump ? "<br><small>障害</small>" : ""), r => jockeyRating(r), -1, "n", jump ? "障害のレースだけで計算した点数(前日までの3年)。騎乗馬の障害での強さから見込まれる着順より上なら、50点より高い。40走未満は確度が低い" : "騎乗馬の強さから見込まれる着順と実際の差を50点基準に換算。騎手名に合わせると詳細を表示"],   // 2026-11-22 ユーザーの指示: 2・3着内の右に
+    ...(jump ? [] : [[`騎手<br>(${esc(venueJockeyLabel(rid))})`, r => venueJockeyRating(r)?.score, -1, "n", "前日までの3年・同じ場と芝ダ（距離不問）。40走未満は薄く表示"]]),
     ["単勝<br>オッズ", o, 1, "n", ""],   // 11/28 ユーザーの指示: 妥当オッズと左右を入れ替え
     ["妥当オッズ<br>単/複", r => num(r["妥当オッズ_単勝"]), 1, "n", "単勝の妥当オッズで並べる"],
     ["単勝<br>期待値", r => ratio(o(r), num(r["妥当オッズ_単勝"])), -1, "n", "単勝の期待値 = 単勝オッズ ÷ 妥当オッズ(単勝)"],
@@ -3109,6 +3186,8 @@ function horseCols(rid) {
     ["脚質", r => STYLE_ORDER[styleOf(r)] ?? 9, 1, "", "逃・先行・差・追込・自在・不明の順"],
     ["通過<br>予想", r => num(r["4角の番手"]), 1, "n", "前半(最初のコーナー)→ 4コーナーの予想の番手。4コーナーの番手で並べる"],
     ["上がり<br>予想", r => num(r["上がり3Fの予想"]), 1, "n", "上がり3F の予想(かっこ内はレースの中で速い順)"],
+    // 一番右の列。並べ替えできるように12/26 にここへ移した(見出しの「意見」は horseHead がこの左に入れる)
+    ...(travel ? [["予想<br>走行距離", r => travel.get(String(+r.umaban)), 1, "n", "予想の隊列(3Dレースシミュの「予想」)で走らせたときの走行距離。右の +○ は一番短い馬との差(m)。コース設定は画面の既定(一覧の最初)"]] : []),
   ];
 }
 // ---------- 自分で付ける印(◎ 〇 ▲ △ ★ ✓ 消)。表示だけで、予想・モデルには使わない ----------
@@ -3538,8 +3617,17 @@ function jockeyLookup(r) {
 }
 const personScore = v => v == null || !Number.isFinite(v) ? null : Math.max(0, 50 + v * 100);
 const ambiguousPerson = kind => `同名の${kind}が複数いるため特定できません。`;
+// 障害のレースの騎手レーティングは、障害のレースだけで計算した値(人のレーティング.csv の「障害」。12/26 ユーザーの指示)。
+// 列の無い日の CSV では出さない(平地だけの値を障害の値と取り違えないように)
+function isJumpRace(rid) {
+  return (state.info?.get(rid)?.["芝ダ"] || state.races?.get(rid)?.[0]?.["芝ダ"]) === "障害";
+}
+function jumpRatingMissing(p) {
+  return p && !("障害" in p) ? "この日のデータには、障害だけの騎手レーティングがありません" : "前日までの3年に、数えられる障害の騎乗がありません";
+}
 function jockeyRating(r, {row: p, ambiguous} = jockeyLookup(r)) {
   if (ambiguous) return null;
+  if (isJumpRace(r.race_id)) return num(p?.["障害_走数"]) > 0 ? num(p["障害"]) : null;
   if (p) { const n = num(p["3年_走数"]); return n > 0 ? num(p["3年"]) : null; }   // 3年(人のレーティング.csv)が無い日は前の1年の列
   const n = num(r["騎手レーティング対象数"]);
   return n != null && n > 0 ? num(r["騎手レーティング"]) : null;
@@ -3572,6 +3660,7 @@ function jockeyRatingTitle(r) {
   if (lookup.ambiguous) return ambiguousPerson("騎手");
   const v = jockeyRating(r, lookup);
   if (v == null || !Number.isFinite(v)) return "";
+  if (isJumpRace(r.race_id)) return `騎手レーティング(障害だけ・前日までの3年): ${personScore(v).toFixed(1)}点(基準50点、${num(p["障害_走数"])}走・確度 ${confidenceLevel(num(p["障害_走数"]), "騎手")})。騎手名を押すと通算も出る`;
   return p ? `騎手レーティング(前日までの3年): ${personScore(v).toFixed(1)}点(基準50点、${num(p["3年_走数"])}走・確度 ${confidenceLevel(num(p["3年_走数"]), "騎手")})。騎手名を押すと条件別` :
     `騎手レーティング(前日までの1年): ${personScore(v).toFixed(1)}点(基準50点、対象 ${num(r["騎手レーティング対象数"])}走)`;
 }
@@ -3699,6 +3788,11 @@ function personRatings(r, kind, name, code) {
   const {row: p, ambiguous} = personLookup(rid, kind, name, code);
   const heading = kind === "騎手" ? "" : `<h3>${esc(kind)}　${esc(p?.["名前"] || name || "")}</h3>`;
   if (ambiguous) return heading + `<p class="muted">${esc(ambiguousPerson(kind))}</p>`;
+  if (kind === "騎手" && isJumpRace(rid)) {   // 障害のレースでは障害の行だけ(12/26)
+    if (!p || !("障害" in p)) return heading + `<p class="muted">${esc(p ? jumpRatingMissing(p) : "この日のレーティングはありません。")}</p>`;
+    return heading + ratingTable(ratingGroup("障害のレースだけ") + ratingRow("3年", num(p["障害"]), num(p["障害_走数"]) ?? 0, kind, {featured: true}) +
+      ratingRow("通算", num(p["障害通算"]), num(p["障害通算_走数"]) ?? 0, kind));
+  }
   const surface = info["芝ダ"] || r["芝ダ"], distance = num(info["距離"] || r["距離"]);
   const exact = state.peopleConditions?.get(day);
   let rows = "";
@@ -3803,6 +3897,7 @@ function ratingCell(r, name) {
   if (lookup?.ambiguous) return `<span class="dim" title="${esc(ambiguousPerson("騎手"))}">特定できません</span>`;
   const v = lookup ? jockeyRating(r, lookup) : horseRating(r);
   if ((v == null || !Number.isFinite(v)) && name === "馬レーティング") return narRatingCell(r);
+  if ((v == null || !Number.isFinite(v)) && lookup && isJumpRace(r.race_id)) return `<span class="dim" title="${esc(jumpRatingMissing(lookup.row))}">-</span>`;
   if (v == null || !Number.isFinite(v)) return `<span class="dim">-</span>`;
   const n = num(r["騎手レーティング対象数"]);
   if (name === "騎手レーティング") {
@@ -3826,9 +3921,11 @@ function jockeyOf(rid, r) {
 }
 function horseHead(rid) {
   const cur = horseSortState(rid);
-  return horseCols(rid).map(([label, , , cls, tip], i) =>
+  const ths = horseCols(rid).map(([label, , , cls, tip], i) =>
     `<th class="${cls} sortable${cur.i === i ? " sorted" : ""}" data-sort="${i}" title="${esc((tip ? tip + "。" : "") + "押すと並べ替え(もう一度で逆順)")}">` +
-    `${label}${cur.i === i ? `<span class="sortmark">${cur.dir === 1 ? "▲" : "▼"}</span>` : ""}</th>`).join("");
+    `${label}${cur.i === i ? `<span class="sortmark">${cur.dir === 1 ? "▲" : "▼"}</span>` : ""}</th>`);
+  ths.splice(ths.length - (state.predTravel?.get(rid) ? 1 : 0), 0, `<th class="hide-sm">意見</th>`);
+  return ths.join("");
 }
 function sortHorses(rid, rows) {
   const cur = horseSortState(rid);
@@ -3874,7 +3971,7 @@ onRaceDocument("click", e => {
 function setupHorseSort(root, rid) {
   root.querySelectorAll("th.sortable").forEach(th => th.onclick = () => {
     const i = +th.dataset.sort, cur = horseSortState(rid);
-    state.horseSort = { i, dir: cur.i === i ? -cur.dir : horseCols(rid)[i][2], resultsVisible: hasHorseResults(rid) };
+    state.horseSort = { i, dir: cur.i === i ? -cur.dir : horseCols(rid)[i][2], resultsVisible: hasHorseResults(rid), jump: isJumpRace(rid) };
     renderRace(rid);
   });
 }
@@ -3968,6 +4065,7 @@ function ratingConf(r, name) {
   if (name === "騎手レーティング") {
     const lookup = jockeyLookup(r);
     if (!lookup.row || jockeyRating(r, lookup) == null) return "";
+    if (isJumpRace(r.race_id)) return confByRuns(num(lookup.row["障害_走数"]), "騎手", {}, "前日までの3年の障害の騎乗");
     return confByRuns(num(lookup.row["3年_走数"]), "騎手", {}, "前日までの3年の騎乗");
   }
   const x = state.jraRate?.get(String(r.race_id))?.get(String(+r.umaban));
@@ -4007,7 +4105,12 @@ function levelRow(r) {
   const guide = r["レースのレベルの目安"] || "", i = guide.indexOf("(");
   const word = i > 0 ? guide.slice(0, i) : "", why = i > 0 ? guide.slice(i + 1, -1) : "";
   const tone = /かなり高い/.test(word) ? "warn" : /高い/.test(word) ? "" : /低い/.test(word) ? "up" : "gray";
-  return `<div class="pace"><div class="pl">このレースのレベル</div><div><b>${pts != null ? pts : "-"}</b><span class="dim"> / 100</span>` +
+  const tip = "速く走れる馬がどれくらいそろったレースかの目安。0〜100点で、50点がふつう、高いほど速い馬がそろっている。\n\n" +
+    "出し方\n1. 馬ごとに、近5走の走破タイム指数の一番高い値を取る(指数 = 同じ競馬場・芝ダ・距離・馬場状態の、それまでの3年の平均タイムより何%速いか)\n" +
+    `2. その上位3頭を平均する(${num(r["レースのレベル"]) != null ? "このレースは " + r["レースのレベル"] : "このレースは値なし"})\n` +
+    `3. 2019〜2023年の${!guide || /同じクラス/.test(guide) ? "同じクラス・" : ""}同じ芝ダのレースの中で、下から何%の位置かを点にする\n\n` +
+    "札は20点ごとの5段階。過去の走りの速さだけで決まり、今回の決着タイムや荒れやすさの予想ではない。";
+  return `<div class="pace"><div class="pl"><span class="level-help" title="${esc(tip)}">このレースのレベル</span></div><div><span class="level-help" title="${esc(tip)}" style="text-decoration:none"><b>${pts != null ? pts : "-"}</b><span class="dim"> / 100</span></span>` +
     (word ? ` <span class="chip ${tone}">${esc(word)}</span>` : "") + confChip(r, "レースのレベル") +
     `<div class="note" style="margin:0">${esc(why)}${why ? "。" : ""}上位3頭の近5走の最高タイム指数の平均 ${esc(r["レースのレベル"] ?? "-")}。` +
     `${r["レースのレベルの確度の根拠"] ? "確度の根拠: " + esc(r["レースのレベルの確度の根拠"]) : ""}</div></div></div>`;

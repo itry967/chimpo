@@ -2437,6 +2437,7 @@ function tipText(el, value) {   // value を渡すと書き換える
 }
 function hideHoverTip() {
   clearTimeout(hoverTip.timer);
+  clearInterval(hoverTip.watch);
   hoverTip.box?.remove();
   hoverTip.box = null;
 }
@@ -2478,6 +2479,8 @@ function showHoverTip() {
   box.style.left = at.left + "px";
   box.style.top = at.top + "px";
   hoverTip.box = box;
+  // 出している間に表が作り直されて元の要素が消えたら、マウスが動かなくても消す(12/26 Rv)
+  hoverTip.watch = setInterval(() => { if (!el.isConnected) leaveHoverTip(); }, 200);
 }
 onRaceDocument("pointerover", e => {
   if (e.pointerType !== "mouse") return;
@@ -4107,7 +4110,7 @@ function levelRow(r) {
   const tone = /かなり高い/.test(word) ? "warn" : /高い/.test(word) ? "" : /低い/.test(word) ? "up" : "gray";
   const tip = "速く走れる馬がどれくらいそろったレースかの目安。0〜100点で、50点がふつう、高いほど速い馬がそろっている。\n\n" +
     "出し方\n1. 馬ごとに、近5走の走破タイム指数の一番高い値を取る(指数 = 同じ競馬場・芝ダ・距離・馬場状態の、それまでの3年の平均タイムより何%速いか)\n" +
-    `2. その上位3頭を平均する(${num(r["レースのレベル"]) != null ? "このレースは " + r["レースのレベル"] : "このレースは値なし"})\n` +
+    `2. その上位3頭(値のある馬が3頭未満なら、いる馬だけ)を平均する(${num(r["レースのレベル"]) != null ? "このレースは " + r["レースのレベル"] : "このレースは値なし"})\n` +
     `3. 2019〜2023年の${!guide || /同じクラス/.test(guide) ? "同じクラス・" : ""}同じ芝ダのレースの中で、下から何%の位置かを点にする\n\n` +
     "札は20点ごとの5段階。過去の走りの速さだけで決まり、今回の決着タイムや荒れやすさの予想ではない。";
   return `<div class="pace"><div class="pl"><span class="level-help" title="${esc(tip)}">このレースのレベル</span></div><div><span class="level-help" title="${esc(tip)}" style="text-decoration:none"><b>${pts != null ? pts : "-"}</b><span class="dim"> / 100</span></span>` +

@@ -688,6 +688,22 @@ dialog.rating-dialog:not([open]) { display: none; }
 .rating-match { background: var(--accent-soft); }
 .rating-condition td:first-child { box-shadow: inset 2px 0 var(--muted); }
 .rating-feature { border-inline-start: 3px solid var(--accent); }
+.rating-col { visibility: hidden; }
+/* PC 版: 幅を広げ、項目のまとまりを横に並べる(12/26)。携帯は縦に1列のまま */
+@media (min-width: 761px) {
+  .rating-dialog .bpz { width: min(1320px, 100%); }
+  .rating-body { padding: 0 16px 12px; }
+  .rating-body h3 { margin: 12px 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .rating-body p { margin: 6px 0; }
+  .rating-table { display: block; width: 100%; columns: 270px; column-gap: 24px; }
+  .rating-table thead { display: none; }
+  .rating-table tbody { display: table; width: 100%; table-layout: fixed; border-collapse: collapse; break-inside: avoid; margin-bottom: 6px; }
+  .rating-table th, .rating-table td { padding: 2px 5px; }
+  .rating-table tr > :nth-child(2) { width: 62px; }
+  .rating-table tr > :nth-child(3) { width: 46px; }
+  .rating-group th { padding-top: 4px; }
+  .rating-col { visibility: visible; font-weight: 400; }
+}
 .bpz-view { flex: 1; min-height: 0; padding: 8px; user-select: none; position: relative; }
 .bpz-tools { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 6px; padding: 6px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 .bpz-tools button { min-width: 36px; font-size: 15px; }

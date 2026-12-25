@@ -3606,8 +3606,10 @@ function ratingRow(label, value, runs, kind, {context, match = false, featured =
   const score = Number.isFinite(v) ? `<b>${v.toFixed(digits)}</b>${confByRuns(runs, kind, context)}` : `<span class="dim">-</span>`;
   return `<tr class="${featured ? "rating-match rating-feature" : match ? "rating-condition" : ""}"><td>${esc(label)}</td><td class="n">${score}</td><td class="n">${runs == null ? "-" : runs.toLocaleString("ja-JP")}</td></tr>`;
 }
-const ratingGroup = label => `<tr class="rating-group"><th colspan="3">${esc(label)}</th></tr>`;
-const ratingTable = rows => `<table><thead><tr><th>条件</th><th class="n">値</th><th class="n">走数</th></tr></thead><tbody>${rows}</tbody></table>`;
+const ratingGroup = label => `<tr class="rating-group"><th>${esc(label)}</th><th class="n rating-col" aria-hidden="true">値</th><th class="n rating-col" aria-hidden="true">走数</th></tr>`;
+// まとまりごとに tbody を分ける: PC 版はこれを横に並べて、スクロールを減らす(12/26 ユーザーの指示)。携帯は縦に1列のまま
+const ratingTable = rows => `<table class="rating-table"><thead><tr><th>条件</th><th class="n">値</th><th class="n">走数</th></tr></thead>` +
+  rows.split(/(?=<tr class="rating-group">)/).map(g => `<tbody>${g}</tbody>`).join("") + `</table>`;
 
 function horseRatings(x, r) {
   if (!x) return horseRating(r) == null ? `<p class="muted">この馬のレーティングはありません。</p>` :

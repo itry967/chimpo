@@ -839,7 +839,7 @@ function scenery(d,selected,terrain=null){
    if(shape==='canopy'){// 白い骨組みの細長い庇
     const col=photo||[.90,.90,.86],n=Math.round(L/2);slab(-1,1,-1,1,g+h-.18,g+h,[.80,.84,.83]);
     for(let i=0;i<=n;i++){const u=-1+2*i/n;slab(u-.2/L,u+.2/L,-1,1,g+h,g+h+.12,col);if(i%3===0)for(const k of [-.92,.92])slab(u-.2/L,u+.2/L,k-.2/B,k+.2/B,g-.3,g+h-.18,col)}
-    for(const k of [-1,1])slab(-1,1,k-.06,k+.06,g+h-.35,g+h+.14,col);slab(-1,1,.86,.98,g-.3,g+1.1,[.72,.71,.66]);return}
+    for(const k of [-1,1])slab(-1,1,k-.24/B,k+.24/B,g+h-.35,g+h+.14,col);slab(-1,1,.86,.98,g-.3,g+1.1,[.72,.71,.66]);return}
    if(shape==='ramp'){// 白い壁で囲んだ下り口。地面は掘れないので、奥(西)ほど暗い床で深さを見せる
     const f=.7/B,e=.7/L*1.6,col=[.90,.91,.89];for(let i=0;i<12;i++){const u=-1+2*i/12,v=u+2/12,k=i<2?.20:i<4?.55:.92;quad(pt(u,-1,g+.12),pt(v,-1,g+.12),pt(v,1,g+.12),pt(u,1,g+.12),i<2?[.19,.25,.36]:shade(photo||[.86,.87,.82],k))}
     slab(-1,1,-1,-1+2*f,g-.3,g+h,col);slab(-1,1,1-2*f,1,g-.3,g+h,col);slab(-1,-1+2*e,-1,1,g-.3,g+h,col);slab(1-2*e,1,-1,1,g-.3,g+.25,col);return}
@@ -906,13 +906,15 @@ function scenery(d,selected,terrain=null){
   for(const outline of site.ponds||(site.pond?[site.pond]:[])){
    const shoreline=outline.map(point),wet=typeof uWater!=='undefined'&&!fineSurface.off,milk=d.name==='京都競馬場'?.7:0;// 京都の池は写真で白っぽい緑
    // 水面は水平にする。岸の地面のいちばん高い所に合わせ、低い側は岸の斜面で隠す(高低差が大きい所は地面に沿わせたまま)
-   const rim=shoreline.flatMap((p,i)=>{const q=shoreline[(i+1)%shoreline.length],n=Math.max(1,Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/8));return Array.from({length:n},(_,k)=>[p[0]+(q[0]-p[0])*k/n,p[1]+(q[1]-p[1])*k/n])}),tops=rim.map(p=>floor(...p)),level=Math.max(...tops)-Math.min(...tops)<1.2?Math.max(...tops)+.12:null;
+   const rim=shoreline.flatMap((p,i)=>{const q=shoreline[(i+1)%shoreline.length],n=Math.max(1,Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/8));return Array.from({length:n},(_,k)=>[p[0]+(q[0]-p[0])*k/n,p[1]+(q[1]-p[1])*k/n])}),tops=rim.map(p=>floor(...p)),level=Math.max(...tops)-Math.min(...tops)<(d.scenery?.pond_bank?1.2:.4)?Math.max(...tops)+.12:null;
    const waterY=(x,y)=>level??floor(x,y)+.12;
    const edge=shoreline.map(([x,y])=>[x,waterY(x,y),y]);
    const shoreOf=p=>{let m=1e9;for(let i=0;i<shoreline.length;i++){const a=shoreline[i],b=shoreline[(i+1)%shoreline.length],x=b[0]-a[0],y=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*x+(p[2]-a[1])*y)/(x*x+y*y||1)));m=Math.min(m,Math.hypot(p[0]-a[0]-t*x,p[2]-a[1]-t*y))}return Math.min(1,m/40)};
    // 岸の斜面。外の縁は地面へ、内の縁は水面のすぐ下へ
    if(d.scenery?.pond_bank==='concrete'){const w=railWinding(rim.map(p=>[...p,0])),W=2.6,off=rim.map((p,i)=>{const a=rim[(i+rim.length-1)%rim.length],b=rim[(i+1)%rim.length],x=b[0]-a[0],y=b[1]-a[1],l=Math.hypot(x,y)||1;return [p[0]+w*y/l*W,p[1]-w*x/l*W]}),high=off.map(p=>Math.max(floor(...p),level??floor(...p))+.45);
     for(let i=0;i<rim.length;i++){const j=(i+1)%rim.length,A=[rim[i][0],waterY(...rim[i])-.1,rim[i][1]],B=[rim[j][0],waterY(...rim[j])-.1,rim[j][1]],C=[off[j][0],high[j],off[j][1]],D=[off[i][0],high[i],off[i][1]];for(const p of [A,B,C,A,C,D])push(p,[.60,.60,.56]);const e=p=>[p[0],floor(p[0],p[2])-.3,p[2]];for(const p of [D,C,e(C),D,e(C),e(D)])push(p,[.52,.52,.49])}}
+   // 斜面の無い池は、低い側ですき間が見えないように、水面の縁から地面の下まで土の色の壁を下ろす
+   else if(level!=null)for(let i=0;i<rim.length;i++){const p=rim[i],q=rim[(i+1)%rim.length],A=[p[0],level,p[1]],B=[q[0],level,q[1]],C=[q[0],floor(...q)-.3,q[1]],D=[p[0],floor(...p)-.3,p[1]];for(const v of [A,B,C,A,C,D])push(v,[.40,.40,.31])}
    // 大きな池(京都の内馬場など)は三角形を粗くする(面積の平方根の 1/12、最小 8m)。細かいままだと頂点が倍になる(12/23)。
    const limit=Math.max(8,Math.sqrt(Math.abs(edge.reduce((a,p,i)=>{const q=edge[(i+1)%edge.length];return a+p[0]*q[2]-q[0]*p[2]},0))/2)/12);
    // Subdivide long pond triangles so the fitted ground cannot hide the water.
@@ -1503,8 +1505,8 @@ function draw(){if(walk?.active)updateWalk(performance.now());let r=devicePixelR
 // 試走で障害を選んだら、地図の障害経路も同じ距離にそろえる(8〜10 号の置き障害とラチの切れ目が出る)
 function syncJumpRoute(){document.querySelector('#jumpRoute').value=document.querySelector('#runSurface').value==='jump'?document.querySelector('#runDistance').value:''}
 // 障害は平地より遅いので、選んだときに 1 ハロン 13.5 秒(中山大障害の勝ち時計くらい、推定)、戻したら 12.0 秒にする
-function setJumpPace(){const jump=document.querySelector('#runSurface').value==='jump',p=document.querySelector('#runPace');if(!p||jump===!!setJumpPace.on)return;setJumpPace.on=jump;p.value=jump?13.5:12;p.dispatchEvent(new Event('input'))}
-function updateRunDistances(chosen){if(!data)return;if(document.querySelector('#runSurface').value==='jump'){const list=jumpRunDistances(data),sel=document.querySelector('#runDistance');sel.innerHTML=list.map(n=>`<option value="${n}">${n}m${JUMP_RUN_NAMES[n]?'（'+JUMP_RUN_NAMES[n]+'）':''}</option>`).join('');sel.value=String(list.includes(Number(chosen))?chosen:list.includes(4100)?4100:list[0]);return}const tokyo=data.name==='東京競馬場',dirt=document.querySelector('#runSurface').value==='dirt',fallback=tokyo?(dirt?[1200,1300,1400,1600,2100,2400]:[1400,1600,1800,2000,2300,2400,2500,2600,3400]):(dirt?[1000,1200,1700,1800,2400,2500]:[1200,1600,1800,2000,2200,2500,2600,3200,3600,4000]),list=data.run_distances?.[dirt?'dirt':'turf']||fallback,sel=document.querySelector('#runDistance'),preferred=chosen??(tokyo?(dirt?1600:2400):(dirt?1200:1800));sel.innerHTML=list.map(n=>`<option value="${n}">${n}m</option>`).join('');sel.value=String(list.includes(preferred)?preferred:list[0])}
+function setJumpPace(){const jump=document.querySelector('#runSurface').value==='jump',p=document.querySelector('#runPace');if(!p||jump===!!setJumpPace.on)return;if(jump)setJumpPace.flat=p.value;setJumpPace.on=jump;p.value=jump?13.5:setJumpPace.flat;/* 平地へ戻すときは、障害を選ぶ前に利用者が決めていた速さへ */p.dispatchEvent(new Event('input'))}
+function updateRunDistances(chosen){if(!data)return;setJumpPace();if(document.querySelector('#runSurface').value==='jump'){const list=jumpRunDistances(data),sel=document.querySelector('#runDistance');sel.innerHTML=list.map(n=>`<option value="${n}">${n}m${JUMP_RUN_NAMES[n]?'（'+JUMP_RUN_NAMES[n]+'）':''}</option>`).join('');sel.value=String(list.includes(Number(chosen))?chosen:list.includes(4100)?4100:list[0]);return}const tokyo=data.name==='東京競馬場',dirt=document.querySelector('#runSurface').value==='dirt',fallback=tokyo?(dirt?[1200,1300,1400,1600,2100,2400]:[1400,1600,1800,2000,2300,2400,2500,2600,3400]):(dirt?[1000,1200,1700,1800,2400,2500]:[1200,1600,1800,2000,2200,2500,2600,3200,3600,4000]),list=data.run_distances?.[dirt?'dirt':'turf']||fallback,sel=document.querySelector('#runDistance'),preferred=chosen??(tokyo?(dirt?1600:2400):(dirt?1200:1800));sel.innerHTML=list.map(n=>`<option value="${n}">${n}m</option>`).join('');sel.value=String(list.includes(preferred)?preferred:list[0])}
 const coursePaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 // 同じ距離で内回り・外回りの両方がある場(京都の芝 1400・1600・2000、新潟の芝 2000)は、どちらで走るかを選べる(12/23 ユーザー「同じ距離でも内回り外回りの 2 種類がある。実装されてるか確認して」で新潟を追加)
 const SIDE_CHOICE={kyoto:{name:'京都競馬場',text:'京都 芝1400・1600・2000m',std:'標準（外・外・内）',def:{1400:'外',1600:'外',2000:'内'}},niigata:{name:'新潟競馬場',text:'新潟 芝2000m',std:'標準（外）',def:{2000:'外'}}};

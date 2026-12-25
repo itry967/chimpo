@@ -1750,10 +1750,10 @@ function renderReview(rid, rows) {
   const lb = lapBase(state.info.get(rid));
   // ラップはレース内容から分けて、回顧の中の独立した欄にする(レース内容と予想との乖離は、その下で上をそろえて並べる)
   const rclock = reviewClockHTML(rid);   // 時計(勝ちタイム)と馬場指数(12/21)。ラップの右(狭い画面では下)
-  if (laps.length || rclock) h += `<div style="display:flex;flex-wrap:wrap;gap:4px 16px;align-items:flex-start">` +
-    (laps.length ? `<div class="lapsec" style="flex:1 1 420px;min-width:0"><h4>ラップ</h4>` + lapText(laps, f3, l3) + lapBaseTabs(state.info.get(rid)) +
+  if (laps.length || rclock) h += `<div class="grid2 rvgrid lapgrid">` +   // 下の「レース内容 / 予想との乖離」と同じ2列にして、左端をそろえる(12/26)
+    (laps.length ? `<div class="lapsec" style="min-width:0"><h4>ラップ</h4>` + lapText(laps, f3, l3) + lapBaseTabs(state.info.get(rid)) +
     `<div class="scroll">${lapChart(laps, predLaps, lapMk, lb?.laps, lb)}</div></div>` : "") +
-    (rclock ? `<div style="flex:1 1 340px;min-width:300px;max-width:520px">${rclock}</div>` : "") + `</div>`;
+    (rclock ? `<div style="min-width:0"><div style="max-width:520px">${rclock}</div></div>` : "") + `</div>`;
   h += `<div class="grid2 rvgrid"><div><h4>レース内容</h4><dl class="rv">` +
     (f3 != null ? `<dt>前半3F</dt><dd><b>${f3.toFixed(1)}</b> ${diffTxt(f3, bf3)}${judgeChip(rv, "前半3F", f3)}${baseList(rv, "前半3F", f3, v => v.toFixed(1))}</dd>` : "") +
     (l3 != null ? `<dt>後半3F</dt><dd><b>${l3.toFixed(1)}</b> ${diffTxt(l3, bl3)}${judgeChip(rv, "後半3F", l3)}${baseList(rv, "後半3F", l3, v => v.toFixed(1))}</dd>` : "") +

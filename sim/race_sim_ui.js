@@ -93,6 +93,10 @@
   }
   const kmh = v => (v*3.6).toFixed(1);
   function current() { return state.plan ? RaceSim.state(state.plan, state.time) : []; }
+  function speedTarget(horses, view, selected) {
+    const own=view==='selected'||view==='jockey' ? horses.find(h=>h.umaban===selected) : null, h=own||horses.slice().sort((a,b)=>b.s-a.s)[0];
+    return h ? { umaban:h.umaban, chosen:!!own } : null;
+  }
   function updateOverlay() {
     // 今何を再生しているか(レース予想・結果・My予想)を画面の左上に出す(12/17 ユーザーの指示)
     let badge=$('simModeBadge');
@@ -106,6 +110,10 @@
     const a=state.splits?.first600, b=state.splits?.first1000;
     const seen600=Number.isFinite(a)&&state.time>=a, seen1000=Number.isFinite(b)&&state.time>=b;
     $('simOverlayTime').textContent=formatRunTime(state.time);
+    // その時点の速度(12/26 ユーザーの指示)。馬を選んで追う視点ではその馬、ほかは先頭の馬
+    const target=speedTarget(current(),$('simView').value,state.selected), tr=target&&state.travel?.get(target.umaban), now=tr?travelState(tr,state.time,state.plan.dt):null;
+    $('simOverlaySpeed').textContent=!now||now.finished?'—':kmh(now.speed)+' km/h';
+    $('simOverlaySpeedWho').textContent=target?`（${target.chosen?'':'先頭 '}${target.umaban}番）`:'';
     $('simOverlay600').textContent=seen600?a.toFixed(1)+'秒':'—';
     $('simOverlay1000').textContent=seen1000?b.toFixed(1)+'秒':'—';
     $('simOverlayPace').textContent=seen600&&seen1000?(RaceSim.replayPace(a,b)||'判定不可'):'判定待ち';
@@ -168,7 +176,7 @@
   }
   window.getRaceSimHorses = () => current().map(h => ({...h, ...lateralPosition(state.path,h.s,state.plan.distance,h.lat,data?.direction), direction:smoothRaceDirection(h.s), color:state.capByNumber.get(h.umaban), coat:state.coats?.[String(h.umaban)]||null, selected:h.umaban===state.selected}));
   window.getRaceSimCameraHorse = () => {
-    if (!$('simView') || $('simView').value === 'all') return null;
+    if (!$('simView') || ['all','top'].includes($('simView').value)) return null;
     const horses = window.getRaceSimHorses(), target = $('simView').value === 'leader'
       ? horses.slice().sort((a,b)=>b.s-a.s)[0] : horses.find(h=>h.umaban===state.selected);
     return target || null;
@@ -215,9 +223,10 @@
   }
   function pause() { state.paused=!state.paused; state.last=performance.now(); $('simPause').textContent=state.paused?'再開':'一時停止'; }
   function changeView() {
-    const v=$('simView').value; $('runView').value=v==='all'?'normal':v==='jockey'?'jockey':v==='selected'?'tps':'tps';
+    const v=$('simView').value; $('runView').value=v==='all'?'normal':v==='jockey'||v==='top'?v:'tps';
     state.selected=Number($('simHorse').value)||state.plan.order[0];
     resetSimulationCamera();
+    updateOverlay();
   }
 
   async function publicSimulationRecords(date, rid) {
@@ -255,7 +264,7 @@
       // 表示専用の毛色。対応するデータが無ければ従来の模型のまま表示する。
       const coatCodes={'栗毛':'01','栃栗毛':'02','鹿毛':'03','黒鹿毛':'04','青鹿毛':'05','青毛':'06','芦毛':'07','白毛':'11'};
       state.coats=Object.fromEntries(preds.map(r=>[String(+(r.umaban??r['馬番'])),coatCodes[r['毛色']]||r.keiro_cd||''])); // 情報が無い馬は従来の色。
-      for(let tries=0;tries<80&&!data;tries++) await new Promise(r=>setTimeout(r,50));
+      for(let tries=0;tries<600&&!data;tries++) await new Promise(r=>setTimeout(r,50));
       if(!data) throw Error('コース模型を読み込めません');
       if(venue!==inferredVenue || !RaceSim.supportsRace(venue,info)) throw Error('この競馬場・馬場・距離は3D再生の対象外です');
       // その日の仮柵(A〜D)で走らせる(12/22 セルフRv)。画面のコース設定を合わせ、あとで選び直せばそちらで描き直す
@@ -319,7 +328,7 @@
       };
       const first=query.get('mode')==='result'&&hasResult?'result':query.get('mine')==='1'?'mine':'prediction';
       setMode(first);
-      $('raceSim').hidden=false; $('runControls').hidden=true;
+      $('raceSim').hidden=false; $('runControls').hidden=true; if($('showHorseMarkerRow'))$('showHorseMarkerRow').hidden=true;   // 黄色い点は試走だけ
     } catch(e) { $('status').textContent='レース再現を準備できません: '+e.message; }
   }
   $('simStart').onclick=()=>start(false); $('simPause').onclick=pause; $('simReset').onclick=()=>{state.time=0;start(true)}; $('simView').onchange=changeView;

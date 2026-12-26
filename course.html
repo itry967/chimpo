@@ -235,9 +235,9 @@ function chuteFor(d,t,surface,distance){const chutes=surface==='dirt'?(d.chutes?
 function tokyoDirt1600Rails(d,turfRail,dirtRail,surface,distance){if(d.name!=='東京競馬場'||surface!=='dirt'||Number(distance)!==1600||!turfRail?.length||!dirtRail?.length)return null;const ch=(d.chutes?.dirt||d.dirt?.chutes||[]).find(c=>c.dist===1600),line=ch?.inner||(ch?.quad?[ch.quad[1],ch.quad[0]]:null);if(!line||line.length<2)return null;const cross=(a,b)=>a[0]*b[1]-a[1]*b[0],hits=rail=>{let best=null;for(let j=1;j<line.length;j++){const a=line[j-1],b=line[j],v=[b[0]-a[0],b[1]-a[1]];for(let i=0;i<rail.length;i++){const c=rail[i],e=rail[(i+1)%rail.length],w=[e[0]-c[0],e[1]-c[1]],den=cross(v,w);if(Math.abs(den)<1e-9)continue;const r=[c[0]-a[0],c[1]-a[1]],t=cross(r,w)/den,u=cross(r,v)/den;if(t>=0&&t<=1&&u>=0&&u<=1&&(!best||j+t<best.order))best={i,j,t,u,order:j+t,point:a.map((x,k)=>k===2?c[2]+u*(e[2]-c[2]):x+t*(b[k]-x))}}}return best},th=hits(turfRail),dh=hits(dirtRail);if(!th||!dh)return null;const hidden=Array(turfRail.length).fill(false),n=turfRail.length;let i=th.i,dist=0;while(dist<12){hidden[i]=true;const prev=(i+n-1)%n;dist+=Math.hypot(turfRail[i][0]-turfRail[prev][0],turfRail[i][1]-turfRail[prev][1]);i=prev}i=(th.i+1)%n;dist=0;while(dist<85){hidden[i]=true;const next=(i+1)%n;dist+=Math.hypot(turfRail[next][0]-turfRail[i][0],turfRail[next][1]-turfRail[i][1]);i=next}return {hidden,line:[...line.slice(0,dh.j),dh.point]}}
 // 路面から高さ1.2mの白い横木と、内側へ伸びる緑の支柱を曲線に沿って並べる。
 function railWinding(rail){let area=0;for(let i=0;i<rail.length;i++){const a=rail[i],b=rail[(i+1)%rail.length];area+=a[0]*b[1]-b[0]*a[1]}return area>=0?1:-1}
-// 阪神・中京は、ゴール板の前でラチが切れている(写真)。切れ目の半分の長さ half は色の付いた端(railCaps)の中ほど、post は両端の柱の位置(写真から。推定)。
+// 東京・中山・京都のほかは、ゴール板の前でラチが切れている(写真)。切れ目の半分の長さ half は色の付いた端(railCaps)の中ほど、post は両端の柱の位置(写真から。推定)。
 // 切れ目のそばの 5m おきの柱は、ゴール板の台に刺さるので立てない(12/24 Rv 低1)。ほかの場は null
-function goalRailGaps(d,rails){const post={阪神競馬場:.72,中京競馬場:.57}[d.name];return post&&d.goal?rails.filter(r=>r?.length).map(r=>({at:insideRail(d.goal,r,0),half:.25,post,clear:1.5})):null}
+function goalRailGaps(d,rails){const post={阪神競馬場:.72,中京競馬場:.57,札幌競馬場:.75,函館競馬場:1.1,新潟競馬場:.62,福島競馬場:.6,小倉競馬場:.68}[d.name];return post&&d.goal?rails.filter(r=>r?.length).map(r=>({at:insideRail(d.goal,r,0),half:.25,post,clear:1.5})):null}
 // 線分 a→b の、ラチを描く範囲(cuts)と、柱をよける所・足す所
 function railCuts(a,dx,dy,length){let pieces=[[0,length]];const posts=[],clear=[];for(const g of railGeometry.gaps||[]){const x=g.at[0]-a[0],y=g.at[1]-a[1],s=(x*dx+y*dy)/length;if(Math.abs(x*dy-y*dx)/length>.05||s<-2||s>length+2)continue;
   pieces=pieces.flatMap(([p,q])=>[[p,Math.min(q,s-g.half)],[Math.max(p,s+g.half),q]].filter(([p,q])=>q>p));clear.push([s-g.clear,s+g.clear]);for(const t of [s-g.post,s+g.post])if(t>=0&&t<length)posts.push(t)}
@@ -384,10 +384,12 @@ function goalBoardTools(p,rail){
   // スタンドを向く文字。箱の中(0〜1)の線を太さ w で描く。slant は斜体の傾き
   const arc=(cx,cy,rx,ry,a,b)=>Array.from({length:13},(_,i)=>{const t=(a+(b-a)*i/12)*Math.PI/180;return [cx+rx*Math.cos(t),cy+ry*Math.sin(t)]});
   // cut の線は、端を水平に切る(N と A の斜めの線)
-  const letter=(c,u,h,W,H,w,d,col,slant=0)=>{const x=w/W/2,z=w/H/2,e=x*1.12,cut={N:[[[e,1],[1-e,0]]],A:[[[e,0],[.5,1]],[[1-e,0],[.5,1]]]}[c]||[],put=([a,b])=>[u+(a-.5)*W+(b-.5)*H*slant,h+(b-.5)*H],strokes={
+  const letter=(c,u,h,W,H,w,d,col,slant=0,turn=0)=>{const ct=Math.cos(turn*Math.PI/180),st=Math.sin(turn*Math.PI/180);const x=w/W/2,z=w/H/2,e=x*1.12,cut={N:[[[e,1],[1-e,0]]],A:[[[e,0],[.5,1]],[[1-e,0],[.5,1]]]}[c]||[],put=([a,b])=>{const X=(a-.5)*W+(b-.5)*H*slant,Y=(b-.5)*H;return [u+X*ct-Y*st,h+X*st+Y*ct]},strokes={
       H:[[[x,0],[x,1]],[[1-x,0],[1-x,1]],[[x,.5],[1-x,.5]]],A:[[[.22,.3],[.78,.3]]],
       N:[[[x,0],[x,1]],[[1-x,0],[1-x,1]]],I:[[[.5,0],[.5,1]]],U:[[[x,1],...arc(.5,.42,.5-x,.42-z,180,360),[1-x,1]]],
       K:[[[x,0],[x,1]],[[1-x,1],[x,.42]],[[.38,.58],[1-x,0]]],Y:[[[x,1],[.5,.48]],[[1-x,1],[.5,.48]],[[.5,.5],[.5,0]]],
+      P:[[[x,0],[x,1]],[[x,1-z],[.55,1-z],...arc(.55,.73,.45-x,.27-z,90,-90),[x,.46+z]]],R:[[[x,0],[x,1]],[[x,1-z],[.55,1-z],...arc(.55,.73,.45-x,.27-z,90,-90),[x,.46+z]],[[.5,.48],[1-x,0]]],
+      D:[[[x,0],[x,1]],[[x,1-z],[.42,1-z],...arc(.42,.5,.58-x,.5-z,90,-90),[x,z]]],T:[[[0,1-z],[1,1-z]],[[.5,1],[.5,0]]],E:[[[x,0],[x,1]],[[x,1-z],[1,1-z]],[[x,.5],[.86,.5]],[[x,z],[1,z]]],
       O:[arc(.5,.5,.5-x,.5-z,0,360)],C:[arc(.5,.5,.5-x,.5-z,48,312)],
       S:[[...arc(.5,.72,.5-x,.28-z,20,250),...arc(.5,.28,.5-x,.28-z,70,-160)]]}[c]||[];
     for(const s of strokes)ribbon(...edges(s.map(put),w),d,d,col);
@@ -396,7 +398,7 @@ function goalBoardTools(p,rail){
   const curve=line=>line.flatMap((q,i)=>i===line.length-1?[q]:[0,.25,.5,.75].map(t=>{const a=line[Math.max(0,i-1)],b=line[i+1],c=line[Math.min(line.length-1,i+2)];return q.map((v,k)=>v+.5*t*(b[k]-a[k]+t*(2*a[k]-5*v+4*b[k]-c[k]+t*(3*(v-b[k])+c[k]-a[k]))))}));
   // ゴールの所でラチが切れる、その両端の色の付いた部分
   const railCaps=(a,b,col)=>{for(const s of [-1,1])box(...(s<0?[-b,-a]:[a,b]),.98,1.22,gap-.15,gap+.15,col)};
-  return {box,ribbon,pipe,disc,letter,curve,railCaps,face,shade};
+  return {at,box,ribbon,pipe,disc,letter,curve,railCaps,face,shade};
 }
 function hanshinGoal(p,rail,turf){
   const {box,disc,letter,railCaps,face,shade,pipe}=goalBoardTools(p,rail);
@@ -453,6 +455,172 @@ function chukyoGoal(p,rail,turf){
   box(-.175,.175,1.0,3.78,-.14,.12,black);box(-.075,.075,1.10,3.70,.12,.126,[.22,.36,.31]);
   railCaps(.18,.30,turf?[.80,.14,.16]:[.16,.42,.72]);
 }
+// 札幌・函館・新潟・福島・小倉のゴール板(12/27 ユーザー提供の写真から)。寸法は写真のラチの上端を 1.20m として測った推定。
+// 奥行き・裏の面・写真でラチに隠れた所は推定(裏は文字なし)。福島のダートは、芝の写真の奥に写る青い門から。
+function localBoardTools(p,rail){
+  const T=goalBoardTools(p,rail),{box,disc,face,shade,pipe,ribbon}=T,mirrorX=l=>l.map(([u,h])=>[-u,h]);
+  // 多角形の板(へこみのある輪郭も)。d0〜d1 の厚み。d0=d1 なら表の面だけ
+  const plate=(poly,d0,d1,col)=>{const n=poly.length,cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);let area=0;poly.forEach((q,i)=>{const r=poly[(i+1)%n];area+=q[0]*r[1]-r[0]*q[1]});
+    const P=area<0?[...poly].reverse():poly,ix=P.map((_,i)=>i);
+    while(ix.length>2){const m=ix.length;let k=ix.findIndex((_,j)=>{const [a,b,c]=[P[ix[(j+m-1)%m]],P[ix[j]],P[ix[(j+1)%m]]];return cross(a,b,c)>1e-9&&!ix.some(i=>{const q=P[i];return q!==a&&q!==b&&q!==c&&cross(a,b,q)>=0&&cross(b,c,q)>=0&&cross(c,a,q)>=0})});if(k<0)k=0;
+      const [a,b,c]=[P[ix[(k+m-1)%m]],P[ix[k]],P[ix[(k+1)%m]]];face([...a,d1],[...b,d1],[...c,d1],[...c,d1],col);if(d0<d1)face([...c,d0],[...b,d0],[...a,d0],[...a,d0],shade(col,.9));ix.splice(k,1)}
+    if(d0<d1)P.forEach((a,i)=>{const b=P[(i+1)%n];face([...a,d0],[...b,d0],[...b,d1],[...a,d1],shade(col,.75))})};
+  // 3 次元の 2 点を結ぶ角棒
+  const bar=(a,b,w,col)=>{const v=b.map((x,i)=>x-a[i]),n=Math.hypot(...v)||1,f=v.map(x=>x/n);let s=Math.hypot(f[0],f[1])<.01||Math.abs(f[1])>.99?[1,0,0]:[f[1],-f[0],0];const l=Math.hypot(...s);s=s.map(x=>x/l*w/2);const t=[f[1]*s[2]-f[2]*s[1],f[2]*s[0]-f[0]*s[2],f[0]*s[1]-f[1]*s[0]],q=(p,i,j)=>p.map((x,k)=>x+i*s[k]+j*t[k]);
+    [[1,1,-1,1],[-1,1,-1,-1],[-1,-1,1,-1],[1,-1,1,1]].forEach(([i,j,k,m],e)=>face(q(a,i,j),q(b,i,j),q(b,k,m),q(a,k,m),shade(col,[1,.85,.75,.85][e])))};
+  // 先へ細くなる足・尾・くちばし
+  const limb=(line,w0,w1,d0,d1,col)=>{const n=line.length-1,e=[1,-1].map(s=>line.map((q,i)=>{const a=line[Math.max(0,i-1)],b=line[Math.min(n,i+1)],x=b[0]-a[0],z=b[1]-a[1],l=Math.hypot(x,z)||1,w=(w0+(w1-w0)*i/n)/2;return [q[0]-s*z/l*w,q[1]+s*x/l*w]}));ribbon(...e,d0,d1,col)};
+  // 弓なりの線(楕円の弧。度)
+  const bow=(cx,cy,rx,ry,a,b,n=20)=>Array.from({length:n+1},(_,i)=>{const t=(a+(b-a)*i/n)*Math.PI/180;return [cx+rx*Math.cos(t),cy+ry*Math.sin(t)]});
+  const tri=(a,b,c,col)=>{for(const q of [a,b,c])push(T.at(...q),col)};
+  // 葉や花の小さなかたまり
+  let seed=7;const rand=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  const tuft=(u,h,d,r,col)=>{for(const k of [-1,1])for(let i=0;i<4;i++){const q=j=>[u+r*Math.cos(j*Math.PI/2),h,d+r*Math.sin(j*Math.PI/2)];tri(q(i),q(i+1),[u,h+k*r,d],shade(col,k>0?1:.72))}};
+  // 決勝線を見る鏡。上が奥へ傾く(新潟・福島の写真)。w は枠を含む幅、legs は後ろの支えの高さ
+  const mirror=({w,h0,h1,lean=.3,frame,glass=[.36,.42,.42],legs=0,leg=frame,cap=[.08,.10,.10]})=>{const black=[.06,.08,.09],z=h=>.14-lean*(h-h0)/(h1-h0),slab=(a,b,f,g,col,side=shade(col,.75))=>{const F=(u,h)=>[u,h,z(h)+g],B=(u,h)=>[u,h,z(h)+f];
+      face(F(a,h0),F(b,h0),F(b,h1),F(a,h1),col);face(B(a,h0),B(b,h0),B(b,h1),B(a,h1),shade(col,.85));for(const u of [a,b])face(B(u,h0),F(u,h0),F(u,h1),B(u,h1),side);face(B(a,h1),B(b,h1),F(b,h1),F(a,h1),col)};
+    slab(-w/2+.045,w/2-.045,-.16,0,black);slab(-w/2,-w/2+.055,-.2,.05,frame);slab(w/2-.055,w/2,-.2,.05,frame);
+    face(...[[-w*.24,h0+.06],[w*.18,h0+.06],[w*.18,h1-.1],[-w*.24,h1-.1]].map(([u,h])=>[u,h,z(h)+.008]),glass);box(-w/2-.02,w/2+.02,h1,h1+.05,z(h1)-.2,z(h1)+.06,cap);
+    if(legs)for(const s of [-1,1]){bar([s*(w/2+.06),h0-.1,-.12],[s*(w/2+.06),legs,-.2],.05,leg);bar([s*(w/2+.06),h0-.1,-.5],[s*(w/2+.06),legs,-.2],.05,leg);for(const t of [.35,.7]){const h=h0+(legs-h0)*t;bar([s*(w/2+.06),h,-.15],[s*(w/2+.06),h,-.5+.3*t],.035,leg)}bar([s*(w/2+.06),legs-.04,-.2],[s*w/2.4,legs-.04,z(legs)-.1],.04,leg)}};
+  // 台。中ほどに明るい柱と、カメラの穴
+  const plinth=({w,h,col,mid=[.62,.63,.61],mw=.3,mh=h,hole=[.07,.36]})=>{box(-w/2,w/2,0,h,-.3,.28,col);box(-mw/2,mw/2,0,mh,.28,.31,mid);box(-mw*.33,mw*.33,...hole,.31,.314,[.05,.06,.06])};
+  // 横に並ぶ照明の箱(小倉)
+  const lamps=(h0,h1,d)=>{const c=[.25,.29,.30],W=.55;for(const u of [-W,0,W])for(const k of [-.18,.18])if(u||k<0)bar([u,h0,d+k],[u,h1,d+k],.05,c);for(const h of [h0,h0+(h1-h0)*.24,h0+(h1-h0)*.62,h1]){bar([-W,h,d+.18],[W,h,d+.18],.045,c);bar([-W,h,d-.18],[W,h,d-.18],.045,c);for(const u of [-W,W])bar([u,h,d-.18],[u,h,d+.18],.045,c)}
+    for(const s of [-1,1]){bar([s*.1,h1,d+.18],[s*.5,h0+.05,d+.18],.035,c);for(const t of [.42,.80]){const h=h0+(h1-h0)*t;box(s*.3-.15,s*.3+.15,h-.12,h+.12,d,d+.2,[.12,.14,.14]);box(s*.3-.11,s*.3+.11,h-.08,h+.08,d+.2,d+.205,[.74,.76,.62])}}
+    box(-W-.03,W+.03,h0-.1,h0,d-.25,d+.25,[.42,.44,.42]);box(-.06,.06,.9,h0-.1,d-.06,d+.06,c)};
+  return {...T,plate,bar,limb,bow,rand,tuft,mirror,plinth,lamps,mirrorX};
+}
+// 文字を弧に沿って並べる。at は [横, 高さ, 傾き(度、左回り)]
+function boardText(T,text,at,W,H,w,d,col){[...text].forEach((c,i)=>T.letter(c,at[i][0],at[i][1],W,H,w,d,col,0,at[i][2]||0))}
+function sapporoGoal(p,rail,turf){
+  const T=localBoardTools(p,rail),{box,disc,pipe,plate,bow,rand,tuft,bar,mirror,plinth,railCaps,ribbon}=T,leaf=()=>[.17+.1*rand(),.27+.12*rand(),.18+.06*rand()];
+  if(turf){
+    const iron=[.24,.31,.30],gold=[.93,.82,.36],top=bow(0,3.2,3.4,1.385,71.3,108.7),low=bow(0,2.9,3.4,1.26,72.9,107.1);
+    // 弓なりの看板と、上の飾り
+    ribbon(top,low,-.05,.05,iron);pipe(top,.035,.05,.06,[.40,.47,.44]);pipe(low,.035,.05,.06,[.40,.47,.44]);
+    boardText(T,'SAPPORO',[-3,-2,-1,0,1,2,3].map(i=>[i*.285,4.375-.0145*i*i,-i*2.2]),.20,.27,.045,.062,gold);
+    pipe(bow(0,4.5,.47,.30,0,180),.05,-.03,.03,iron);bar([0,4.55,0],[0,5.2,0],.03,iron);
+    const ring=(u,h,r)=>pipe(bow(u,h,r,r,0,360,16),.022,-.012,.012,iron);
+    for(const s of [-1,1])for(const [u,h,r] of [[.12,4.94,.10],[.33,4.86,.12],[.33,4.86,.06],[.58,4.72,.11],[.58,4.72,.055],[.79,4.62,.08],[.96,4.55,.06]])ring(s*u,h,r);
+    for(const [u,h] of [[0,5.24],[-.22,5.06],[.22,5.06],[-.5,4.92],[.5,4.92]])tuft(u,h,0,.04,iron);
+    // 柱は 2 本組で、間に花を巻く
+    for(const s of [-1,1]){pipe([[s*.62,0],[s*.62,4.14]],.065,-.03,.03,iron);pipe([[s*.88,0],[s*.88,3.72],[s*.84,3.80],[s*.62,3.80]],.065,-.03,.03,iron);
+      box(s*.75-.15,s*.75+.15,.1,3.38,-.09,.09,[.24,.27,.16]);for(let i=0;i<260;i++){const h=.12+3.3*(i+rand())/260,c=h<1?leaf():[[.62,.20,.22],[.80,.42,.42],[.55,.50,.20],[.30,.38,.18],[.72,.58,.30]][Math.floor(rand()*5)];tuft(s*(.75+.19*(rand()*2-1)),h,(i%4?1:-1)*(.08+.06*rand()),.04+.03*rand(),c)}}
+    mirror({w:.32,h0:.95,h1:3.5,frame:[.10,.33,.25],legs:2.3});plinth({w:.86,h:.92,col:[.09,.28,.23],mid:[.66,.68,.66],mw:.28,hole:[.06,.32]});railCaps(.16,.28,[.78,.14,.20]);return}
+  // ダート: 時計台の形。はしごの柱とつたの巻いた弓なり
+  const steel=[.42,.43,.43],cream=[.86,.78,.58],brown=[.50,.30,.24];
+  for(const s of [-1,1]){for(const u of [.45,.63])box(...(s<0?[-u-.03,-u+.03]:[u-.03,u+.03]),0,4.3,-.05,.05,steel);for(let h=1.45;h<2.9;h+=.385)box(s*.54-.09,s*.54+.09,h-.02,h+.02,-.02,.02,steel);box(s*.54-.07,s*.54+.07,2.95,3.03,-.055,.055,brown)}
+  ribbon(bow(0,4.3,.66,.60,0,180),bow(0,4.3,.42,.32,0,180),-.05,.05,[.22,.28,.24]);
+  for(let i=0;i<210;i++){const t=rand()*180,k=.85+.35*rand(),side=i%3?0:rand()<.5?-1:1,[u,h]=side?[side*(.54+.14*(rand()*2-1)),3.85+.6*rand()]:[.56*k*Math.cos(t*Math.PI/180),4.3+.50*k*Math.sin(t*Math.PI/180)];tuft(u,h,.09*(rand()*2-1)-.02,.035+.025*rand(),leaf())}
+  boardText(T,'SAPPORO',[-3,-2,-1,0,1,2,3].map(i=>{const a=i*17;return [.60*Math.sin(a*Math.PI/180),4.27+.53*Math.cos(a*Math.PI/180),-a*.8]}),.135,.19,.034,.13,[.93,.89,.76]);
+  pipe([[-.72,3.45],[0,3.84],[.72,3.45]],.06,.02,.09,brown);
+  for(const s of [-1,1]){pipe([[s*.24,3.72],[s*.17,3.93],[s*.17,4.28]],.04,.0,.05,cream);pipe([[s*.27,4.33],[s*.27,4.50],[s*.1,4.47],[0,4.51]],.035,.0,.06,brown);pipe([[s*.27,4.34],[s*.08,4.36],[0,4.40]],.035,.0,.06,brown)}
+  for(const [h,u] of [[3.92,.21],[4.28,.23]])box(-u,u,h-.02,h+.02,0,.05,cream);pipe(bow(0,4.10,.165,.165,0,360),.025,0,.05,[.70,.66,.54]);
+  mirror({w:.27,h0:1.05,h1:3.48,frame:[.46,.74,.46],glass:[.62,.72,.50],legs:2.5,leg:[.42,.74,.52]});plinth({w:.88,h:.80,col:[.52,.47,.41],mid:[.82,.78,.58],mw:.27,mh:1.0,hole:[.20,.45]});railCaps(.16,.28,[.80,.13,.13]);
+}
+function hakodateGoal(p,rail,turf){
+  const T=localBoardTools(p,rail),{box,pipe,bow,mirror,plinth,railCaps,ribbon,face,shade}=T,blue=[.13,.47,.78],orange=[.90,.32,.15],iu=.33,span=(s,a,b)=>s<0?[-b,-a]:[a,b];
+  // 内側の小さい門(芝・ダートとも)
+  const ih=turf?3.42:3.43;pipe([[iu,.7],[iu,ih],...bow(0,ih,iu,.31,0,180),[-iu,ih],[-iu,.7]],.05,-.025,.025,blue);
+  if(turf){
+    // 前後 2 本の太い管。上の半円はだいだい色で、車輪のように 8 本の棒が出る
+    for(const [r,d] of [[.92,.06],[.85,-.12]]){for(const s of [-1,1])box(...span(s,r-.045,r+.045),0,3.5,d-.045,d+.045,blue);pipe(bow(0,3.5,r,r,0,180,28),.09,d-.045,d+.045,orange)}
+    for(const s of [-1,1]){for(const h of [1.33,1.77,2.2,2.41,2.62,2.83,3.05,3.26,3.47])box(...span(s,iu,.88),h-.015,h+.015,-.03,0,blue);for(const [a,b] of [[[.32,3.58],[1.31,3.95]],[[.25,3.67],[1.07,4.39]],[[.16,3.72],[.69,4.70]],[[.06,3.74],[.235,4.86]]])pipe([[s*a[0],a[1]],[s*b[0],b[1]]],.038,-.02,.02,orange)}
+    boardText(T,'HAKODATE',[[-1.15,3.90,70],[-.93,4.27,50],[-.61,4.54,30],[-.21,4.70,10],[.21,4.70,-10],[.61,4.54,-30],[.93,4.27,-50],[1.15,3.90,-70]],.17,.21,.045,.03,blue);
+  }else{
+    // 細長い三角
+    const top=5.12,at=h=>1.10*(top-h)/top;for(const s of [-1,1]){pipe([[s*at(.7),.7],[0,top]],.06,-.03,.03,blue);for(const h of [1.42,1.99,2.53,3.04,3.45])box(...span(s,iu,at(h)),h-.02,h+.02,-.02,.02,blue)}
+    for(const h of [3.88,4.31])box(-at(h),at(h),h-.02,h+.02,-.02,.02,blue);
+    // 左の辺に沿って、下から上へ読む
+    boardText(T,'HAKODATE',[...'HAKODATE'].map((_,i)=>{const h=2.76+i*.283;return [-at(h)-.075,h,76]}),.21,.22,.052,.034,orange);
+  }
+  const bw=turf?1.0:1.12,bh=turf?.73:.83;for(const s of [-1,1])box(...span(s,.28,bw),0,bh,-.3,.26,blue);
+  // 台の中ほどは、手前へ丸く張り出す
+  for(let i=0;i<12;i++){const q=k=>{const a=(k/12-.5)*Math.PI;return [.29*Math.sin(a),.24+.13*Math.cos(a)]},a=q(i),b=q(i+1),c=Math.abs(i-5.5)<3?[.66,.69,.70]:[.30,.31,.31];face([a[0],0,a[1]],[b[0],0,b[1]],[b[0],bh+.04,b[1]],[a[0],bh+.04,a[1]],shade(c,.8+.2*Math.cos((i-5.5)/12*Math.PI)));face([a[0],bh+.04,a[1]],[b[0],bh+.04,b[1]],[0,bh+.04,-.1],[0,bh+.04,-.1],[.55,.57,.57])}
+  box(-.10,.10,.08,.36,.36,.375,[.05,.06,.06]);
+  mirror({w:.36,h0:.9,h1:3.5,lean:.2,frame:turf?blue:[.10,.36,.62],glass:turf?[.60,.65,.64]:[.30,.35,.35],legs:2.4,leg:blue});railCaps(.14,.26,[.82,.12,.14]);
+}
+function niigataGoal(p,rail,turf){
+  const T=localBoardTools(p,rail),{box,disc,pipe,plate,limb,bow,curve,bar,face,shade,mirror,plinth,railCaps,ribbon}=T,green=[.12,.43,.26];
+  // 溝のある丸い柱と、渦巻きの柱頭
+  const column=(u,h,r,col)=>{for(let i=0;i<16;i++){const q=(k,h)=>[u+r*(h>1?1-.06*(h/4):1)*Math.cos(k*Math.PI/8),h,r*Math.sin(k*Math.PI/8)];face(q(i,.1),q(i+1,.1),q(i+1,h),q(i,h),shade(col,(i%2?1:.86)*(.85+.15*Math.sin((i+.5)*Math.PI/8))))}
+    box(u-r*1.25,u+r*1.25,0,.1,-r*1.25,r*1.25,col);box(u-r*1.12,u+r*1.12,h-.02,h+.04,-r*1.12,r*1.12,col);box(u-r*1.35,u+r*1.35,h+.04,h+.22,-r*1.2,r*1.2,col);box(u-r*1.85,u+r*1.85,h+.22,h+.28,-r*1.5,r*1.5,col);
+    for(const s of [-1,1]){for(const [k,c] of [[1,1],[.62,.75],[.3,1]])disc(u+s*r*1.5,h+.13,r*.75*k,.095*k,r*1.21+.004*(2-k),shade(col,c));box(u+s*r*1.5-r*.55,u+s*r*1.5+r*.55,h+.06,h+.2,-r*1.2,r*1.2,shade(col,.9))}for(const k of [-.6,-.2,.2,.6])box(u+k*r-.008,u+k*r+.008,h+.07,h+.18,r*1.2,r*1.2+.006,shade(col,.7))};
+  if(turf){
+    const white=[.88,.92,.87],roof=[.06,.40,.20],cream=[.86,.90,.78],red=[.76,.13,.20],ochre=[.86,.58,.14];
+    for(const s of [-1,1]){column(s*.735,4.38,.105,white);box(s*.735-.115,s*.735+.115,4.0,4.05,-.115,.115,white)}
+    ribbon([[-.65,4.36],[-.47,4.36],...bow(0,4.30,.47,.30,172,8,16),[.47,4.36],[.65,4.36]],[[-.65,4.08],[-.36,4.08],...bow(0,4.06,.35,.24,176,4,16),[.36,4.08],[.65,4.08]],-.06,.06,white);
+    // 緑の屋根(奥へのびる四角すい)
+    const a=[-.72,4.5,-.02],b=[.72,4.5,-.02],c=[.72,4.5,-.82],d=[-.72,4.5,-.82],t=[0,4.98,-.42];for(const [x,z,k] of [[a,b,.95],[b,c,.8],[c,d,.8],[d,a,1.1]])face(x,z,t,t,shade(roof,k));for(const [x,z] of [[a,b],[b,c],[c,d],[d,a]])face(x,z,[z[0],4.36,z[2]],[x[0],4.36,x[2]],shade(roof,.8));
+    // 飛ぶトキ
+    const D=.13;plate([[-.06,5.02],[0,5.12],[0,5.2],[-.05,5.35],[-.05,5.49],[-.02,5.52],[.06,5.48],[.13,5.38],[.16,5.27],[.13,5.15],[.04,5.05]],D-.05,D-.02,cream);
+    plate([[-.52,5.25],[-.45,5.28],[-.40,5.22],[-.34,5.13],[-.22,5.06],[-.08,5.03],[.05,5.03],[.13,5.10],[.17,5.20],[.18,5.33],[.24,5.40],[.36,5.40],[.50,5.33],[.62,5.24],[.80,5.20],[.79,5.16],[.90,5.09],[.85,5.05],[.91,5.03],[.84,4.98],[.88,4.93],[.78,4.92],[.84,4.82],[.73,4.87],[.71,4.80],[.60,4.86],[.50,4.80],[.42,4.70],[.38,4.58],[.44,4.44],[.51,4.32],[.46,4.26],[.36,4.30],[.25,4.50],[.10,4.60],[-.02,4.70],[-.08,4.82],[-.14,4.95],[-.25,5.0],[-.36,5.06],[-.42,5.15],[-.5,5.18]],D,D+.03,cream);
+    limb(curve([[-.50,5.24],[-.62,5.29],[-.74,5.30],[-.84,5.26]]),.055,.02,D,D+.03,[.12,.12,.18]);disc(-.47,5.22,.07,.055,D+.034,red);disc(-.46,5.24,.012,.012,D+.038,[.1,.1,.1]);
+    limb(curve([[.05,4.96],[.15,5.02],[.19,5.16],[.27,5.31]]),.03,.09,D+.03,D+.036,red);limb(curve([[.24,4.54],[.31,4.42],[.42,4.32]]),.05,.08,D+.03,D+.036,red);
+    plate([[.29,5.34],[.42,5.31],[.58,5.22],[.73,5.12],[.60,5.13],[.76,5.02],[.60,5.05],[.72,4.94],[.52,5.04],[.42,5.14],[.30,5.18]],D+.034,D+.034,ochre);plate([[.10,4.94],[.22,5.12],[.34,5.06],[.33,4.92],[.29,4.88],[.30,4.72],[.26,4.72],[.24,4.90],[.14,4.82]],D+.034,D+.034,ochre);
+    mirror({w:.38,h0:1.0,h1:3.78,lean:.45,frame:green,legs:2.55,leg:[.24,.58,.40]});plinth({w:.92,h:1.0,col:[.09,.20,.16],mid:[.74,.76,.71],mw:.28,hole:[.08,.33]});
+    // 左の白い筒
+    for(let i=0;i<14;i++){const q=(k,h)=>[-.50+.14*Math.cos(k*Math.PI/7),h,-.42+.14*Math.sin(k*Math.PI/7)];face(q(i,0),q(i+1,0),q(i+1,.92),q(i,.92),shade([.80,.78,.68],.85+.15*Math.sin(i*Math.PI/7)));face(q(i,.92),q(i+1,.92),[-.50,1.0,-.42],[-.50,1.0,-.42],[.80,.78,.68])}
+    railCaps(.13,.30,[.42,.10,.16]);return}
+  // ダート: 青い柱と、扇の形の網
+  const blue=[.42,.61,.82],white=[.90,.92,.95],mesh=[.60,.68,.82],top=q=>5.03-.35*(q/1.25)**2,low=q=>4.48-.27*(q/.96)**2;
+  for(const s of [-1,1]){column(s*.85,3.5,.115,blue);pipe([[s*.85,3.75],[s*.85,3.98],[s*.96,4.21],[s*1.25,4.68]],.06,-.03,.03,white)}
+  const arc=(f,w)=>Array.from({length:25},(_,i)=>{const u=-w+2*w*i/24;return [u,f(u)]});pipe(arc(top,1.25),.06,-.03,.03,white);pipe(arc(low,.96),.06,-.03,.03,white);
+  // 網は扇の中だけ。斜めの辺は (0.96,4.21)〜(1.25,4.68)
+  const wide=h=>h<4.21?.96:Math.min(1.25,.96+.29*(h-4.21)/.47);
+  for(let i=-15;i<=15;i++){const u=i*.08,l=Math.abs(u)>.96?4.21+(Math.abs(u)-.96)/.29*.47:low(u);if(top(u)-l>.03)box(u-.009,u+.009,l,top(u),-.008,.008,mesh)}
+  for(let h=4.26;h<5.0;h+=.07){const o=h>4.68?1.25*Math.sqrt((5.03-h)/.35):wide(h),n=h<4.48?.96*Math.sqrt((4.48-h)/.27):0;for(const [a,b] of n?[[-o,-n],[n,o]]:[[-o,o]])box(a,b,h-.009,h+.009,-.008,.008,mesh)}
+  // 真ん中の青い葉と、赤い「新」「潟」
+  for(const t of [-50,-20,15,50]){const a=t*Math.PI/180,x=Math.sin(a),z=Math.cos(a);plate([[0,4.56],[x*.12-z*.045,4.56+z*.16+x*.045],[x*.30,4.56+z*.32],[x*.12+z*.045,4.56+z*.16-x*.045]],.012,.024,[.40,.58,.74])}
+  const red=[.70,.12,.16],kanji=(u,lines)=>{for(const l of lines)pipe(l.map(([x,z])=>[u+(x-.5)*.34,4.72+(z-.5)*.36]),.032,.03,.05,red)};
+  kanji(-.44,[[[.24,1],[.24,.88]],[[.04,.86],[.46,.86]],[[.14,.82],[.18,.68]],[[.36,.82],[.32,.68]],[[.02,.64],[.48,.64]],[[.06,.46],[.46,.46]],[[.25,.64],[.25,0]],[[.23,.42],[.04,.16]],[[.27,.42],[.45,.2]],[[.92,.97],[.60,.84]],[[.62,.84],[.62,.4],[.52,.04]],[[.62,.58],[.98,.58]],[[.82,.58],[.82,0]]]);
+  kanji(.44,[[[.06,.94],[.18,.82]],[[.0,.66],[.13,.56]],[[.02,.06],[.18,.36]],[[.50,1],[.36,.90]],[[.34,.92],[.34,.58]],[[.34,.75],[.54,.75]],[[.66,.92],[.92,.92],[.92,.58]],[[.68,.75],[.92,.75]],[[.34,.58],[.92,.58]],[[.40,.58],[.28,.36]],[[.34,.42],[.96,.42],[.92,.02],[.82,.0]],[[.36,.26],[.30,.08]],[[.50,.28],[.48,.12]],[[.63,.28],[.64,.12]],[[.76,.28],[.80,.12]]]);
+  mirror({w:.42,h0:1.28,h1:4.12,frame:green,glass:[.72,.73,.69],legs:2.95,leg:[.28,.60,.44]});plinth({w:.94,h:1.2,col:[.09,.15,.13],mid:[.62,.61,.58],mw:.28,hole:[.08,.36]});railCaps(.13,.30,[.66,.08,.18]);
+}
+function fukushimaGoal(p,rail,turf){
+  const T=localBoardTools(p,rail),{box,disc,pipe,plate,bow,bar,limb,mirror,plinth}=T;
+  // 三春駒。h は足の下の高さ
+  const horse=(h,{body,front,chest,snout,cloth,mark,hair,saddle,stripe})=>{const P=l=>l.map(([u,z])=>[u,z+h]),D=.17,both=(l,col,k=.004)=>plate(P(l),-D-k,D+k,col),line=(l,w,col)=>{for(const s of [-1,1])pipe(P(l),w,s<0?-D-.012:D+.006,s<0?-D-.006:D+.012,col)};
+    box(-.42,.50,h-.06,h,-.22,.22,[.08,.08,.09]);
+    plate(P([[-.38,0],[-.06,0],[-.06,.34],[.02,.44],[.16,.46],[.25,.34],[.28,0],[.48,0],[.54,.52],[.50,.76],[.10,.76],[.08,.98],[.02,1.28],[-.20,1.30],[-.29,1.12],[-.30,.94],[-.42,.68],[-.44,.55],[-.38,.40]]),-D,D,body);
+    both([[-.38,0],[-.06,0],[-.06,.34],[-.12,.42],[-.38,.40]],front);both([[-.44,.55],[-.38,.40],[-.26,.44],[-.16,.72],[-.20,.94],[-.30,.94],[-.42,.68]],chest);
+    plate(P([[-.44,.98],[-.24,1.0],[-.20,1.30],[-.42,1.30]]),-.13,.13,snout);for(const s of [-1,1])for(const [r,c] of [[.065,[.94,.94,.90]],[.032,[.08,.08,.09]]])disc(-.25,h+1.13,r,r,s*(D+.008+(r<.05?.004:0)),c);
+    both([[.06,.42],[.27,.40],[.30,.76],[.10,.76]],cloth,.008);for(const z of [.45,.53,.61,.69])for(const s of [-1,1])box(.13+z*.05,.21+z*.05,h+z,h+z+.045,s<0?-D-.014:D+.008,s<0?-D-.008:D+.014,mark);
+    for(const l of [[[-.10,.46],[-.02,.92]],[[-.03,.46],[.03,.86]],[[-.16,.95],[-.10,1.24]],[[.34,.14],[.48,.22]],[[.34,.28],[.50,.36]],[[.34,.42],[.52,.50]],[[.36,.56],[.52,.64]]])line(l,.022,stripe);
+    plate(P([[.20,.80],[.40,.80],[.42,.98],[.22,.98]]),-.10,.10,saddle);plate(P([[-.15,1.29],[-.09,1.29],[-.075,1.55],[-.165,1.55]]),-.04,.04,hair);bar([.03,h+1.08,0],[.20,h+1.08,0],.04,hair);
+    plate(P([[.39,.76],[.44,.76],[.47,1.60],[.38,1.60]]),-.04,.04,hair)};
+  if(turf){
+    // 4 本の柱が上で寄って、台を支える
+    const steel=[.60,.60,.55];for(const s of [-1,1])for(const d of [-.36,.36]){bar([s*.72,0,d],[s*.72,4.2,d],.14,steel);bar([s*.72,4.17,d],[s*.30,4.62,d*.45],.13,steel)}box(-.36,.36,4.56,4.66,-.24,.24,steel);
+    horse(4.72,{body:[.78,.16,.10],front:[.10,.09,.10],chest:[.90,.50,.38],snout:[.13,.13,.15],cloth:[.86,.66,.14],mark:[.08,.09,.08],hair:[.12,.13,.15],saddle:[.24,.28,.42],stripe:[.16,.07,.08]});
+    mirror({w:.33,h0:.78,h1:3.56,lean:.45,frame:[.10,.30,.24],legs:2.4,leg:[.28,.55,.42]});plinth({w:.96,h:.70,col:[.45,.48,.44],mid:[.50,.53,.49],mw:.34,hole:[.05,.26]});
+  }else{
+    const blue=[.21,.33,.74];pipe([[.66,0],[.66,3.42],...bow(0,3.42,.66,.46,0,180,18),[-.66,3.42],[-.66,0]],.16,-.08,.08,blue);box(-.40,.45,3.90,3.98,-.2,.2,[.12,.14,.22]);
+    horse(4.03,{body:[.90,.88,.80],front:[.80,.84,.88],chest:[.84,.40,.22],snout:[.88,.88,.80],cloth:[.62,.50,.62],mark:[.30,.28,.46],hair:[.86,.84,.74],saddle:[.18,.30,.38],stripe:[.80,.30,.20]});
+    mirror({w:.33,h0:.8,h1:3.4,frame:[.09,.26,.22],legs:2.3,leg:[.28,.55,.42]});plinth({w:.9,h:.72,col:[.45,.48,.44],mid:[.50,.53,.49],mw:.34,hole:[.05,.26]});
+  }
+}
+function kokuraGoal(p,rail,turf){
+  const T=localBoardTools(p,rail),{box,disc,pipe,plate,curve,limb,mirrorX,mirror,plinth,lamps,railCaps,ribbon}=T;
+  if(turf){
+    const green=[.03,.31,.20],pink=[.64,.29,.43],pale=[.78,.91,.85],dot=[.36,.72,.42];lamps(5.95,7.22,-.42);
+    plate([[-.92,3.86],[.92,3.86],[0,6.02]],-.06,.06,green);pipe([[-.93,3.87],[-.01,6.03]],.025,.06,.066,[.88,.94,.90]);
+    plate([[-.23,4.30],[.23,4.30],[.23,4.85],[.13,5.30],[0,5.68],[-.13,5.30],[-.23,4.85]],.064,.064,pink);for(const s of [-1,1])plate([[s*.33,4.30],[s*.60,4.30],[s*.33,4.88]],.064,.064,pink);
+    boardText(T,'KOKURA',[-2.5,-1.5,-.5,.5,1.5,2.5].map(i=>[i*.245,4.075]),.19,.28,.058,.068,pale);
+    // 電球の付いた弓なりの腕
+    for(const s of [-1,1])for(const l of [[[.20,3.70],[.86,3.70]],curve([[.80,3.68],[.60,3.36],[.41,2.98],[.33,2.55],[.33,2.10],[.42,1.70],[.64,1.28]]),[[.34,2.50],[.84,2.60]]]){const q=s<0?mirrorX(l):l;pipe(q,.15,-.05,.05,green);
+      let next=.06;for(let i=1,t=0;i<q.length;i++){const L=Math.hypot(q[i][0]-q[i-1][0],q[i][1]-q[i-1][1]);for(;next<t+L;next+=.125){const k=(next-t)/L;disc(q[i-1][0]+(q[i][0]-q[i-1][0])*k,q[i-1][1]+(q[i][1]-q[i-1][1])*k,.026,.026,.056,dot)}t+=L}}
+    mirror({w:.36,h0:1.0,h1:3.78,frame:[.40,.68,.52],legs:2.65,leg:[.36,.70,.48]});plinth({w:.96,h:.95,col:[.50,.52,.50],mid:[.58,.59,.57],mw:.40,hole:[.16,.76]});railCaps(.16,.30,[.74,.12,.18]);return}
+  const teal=[.25,.52,.56],white=[.88,.90,.86],horse=[.64,.17,.20],out=[[.96,0],[.96,2.8],[.98,3.2],[1.06,3.6],[1.19,4.1],[1.33,4.48],[1.46,4.75]],inn=[[.81,0],[.81,2.9],[.85,3.3],[.93,3.7],[1.04,4.1],[1.16,4.42],[1.27,4.70]];lamps(5.72,6.95,-.42);
+  // 上へ向けて外へ開く柱。青緑のふちに白い面
+  for(const s of [-1,1]){const m=l=>s<0?mirrorX(l):l;plate(m([[.56,0],...curve(out),[1.10,5.06],[.80,5.34],[.56,5.34]]),-.10,.10,teal);plate(m([[.77,0],...curve(inn),[1.0,4.96],[.77,5.14]]),-.104,.104,white)}
+  // 走る馬
+  const a=.12,b=.26;plate([[-1.42,5.52],[-1.41,5.62],[-1.28,5.83],[-1.20,5.92],[-1.15,5.97],[-1.13,6.04],[-1.09,5.97],[-1.0,5.94],[-.8,5.83],[-.55,5.71],[-.3,5.62],[0,5.60],[.25,5.66],[.5,5.64],[.68,5.58],[.80,5.48],[.78,5.25],[.70,5.10],[.45,5.12],[.25,5.15],[0,5.02],[-.4,5.0],[-.65,5.08],[-.76,5.25],[-.86,5.42],[-1.0,5.62],[-1.1,5.72],[-1.20,5.67],[-1.33,5.52]],a,b,horse);
+  limb(curve([[.72,5.51],[.92,5.52],[1.12,5.48],[1.42,5.51]]),.12,.03,a+.04,b-.03,horse);limb(curve([[-.98,5.92],[-.72,5.78],[-.45,5.68]]),.05,.03,a+.02,b+.006,[.45,.10,.13]);disc(-1.24,5.78,.02,.02,b+.004,[.2,.05,.06]);
+  for(const [l,w,z,n] of [[[[-.66,5.20],[-.98,5.12],[-1.17,4.98],[-1.21,4.76],[-1.27,4.64]],.20,.07,0],[[[-.58,5.14],[-.78,4.92],[-1.0,4.64],[-1.27,4.44]],.24,.06,1],[[[.36,5.24],[.43,4.98],[.56,4.76],[.43,4.60],[.33,4.44]],.32,.07,0],[[[.60,5.26],[.84,5.0],[1.04,4.74],[1.22,4.53]],.34,.06,1]])limb(curve(l),w,z,n?a+.07:a,n?b:b-.07,horse);
+  boardText(T,'KOKURA',[-2.5,-1.5,-.5,.5,1.5,2.5].map(i=>[-.10+i*.18,5.365+.004*i]),.14,.21,.032,b+.006,[.93,.92,.90]);
+  mirror({w:.38,h0:1.05,h1:4.25,frame:[.20,.44,.48],glass:[.34,.42,.46],legs:3.0,leg:[.20,.46,.60]});plinth({w:1.0,h:1.0,col:[.56,.57,.57],mid:[.46,.44,.42],mw:.34,hole:[.40,.80]});railCaps(.12,.28,[.80,.08,.20]);
+}
 function goalModel(p, rail, venue, surface) {
   const [x,z,elevation]=p, y0=(elevation-base)*zScale;
   let best=Infinity,tx=1,tz=0;
@@ -474,6 +642,7 @@ function goalModel(p, rail, venue, surface) {
   if(venue.includes('京都'))return kyotoGoal(p,rail,surface==='turf',word);
   if(venue.includes('阪神'))return hanshinGoal(p,rail,surface==='turf');
   if(venue.includes('中京'))return chukyoGoal(p,rail,surface==='turf');
+  const local={札幌:()=>sapporoGoal,函館:()=>hakodateGoal,新潟:()=>niigataGoal,福島:()=>fukushimaGoal,小倉:()=>kokuraGoal}[venue.slice(0,2)];if(local)return local()(p,rail,surface==='turf');
   equipment();
   if(venue.includes('東京')&&surface==='turf'){
     // Horseshoe made from a continuous band, leaving the centre open.
@@ -768,6 +937,8 @@ function infieldObjects(d,ground,ponds=[]){
  const floor=(x,y)=>{const g=ground(x,y);for(const w of ponds)if(w.level!=null&&inPoly([x,y],w.poly))return Math.max(g,w.level);return g};
  const tri=(a,b,c,col)=>{push(a,col);push(b,col);push(c,col)},quad=(a,b,c,e,col)=>{tri(a,b,c,col);tri(a,c,e,col)},sh=(c,k)=>c.map(v=>Math.min(1,v*k)),V=(p,z)=>[p[0],z,p[1]],mix=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t],dist=(p,q)=>Math.hypot(q[0]-p[0],q[1]-p[1]);
  const heights=P=>P.map(p=>floor(p[0],p[1])),low=P=>Math.min(...heights(P)),high=P=>Math.max(...heights(P)),center=P=>P.reduce((a,p)=>[a[0]+p[0]/P.length,a[1]+p[1]/P.length],[0,0]),lit=(p,q)=>.80+.20*Math.abs(Math.cos(Math.atan2(q[1]-p[1],q[0]-p[0])-.6));
+ // 床の標高 e(m)がある部品は、地面でなくその高さに置く(中山の半地下の棟など)
+ const elev=o=>o.e===undefined?high(o.p):(o.e-(typeof base==='number'?base:0))*(typeof zScale==='number'?zScale:1);
  let seed=97;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
  // 地面に沿わせて敷く(長い辺を 5m まで分ける)
  const drape=(a,b,c,lift,col)=>{const l=[dist(a,b),dist(b,c),dist(c,a)],m=Math.max(...l);if(m<5){for(const p of [a,b,c])push(V(p,floor(p[0],p[1])+lift),col);return}const i=l.indexOf(m),[p,q,r]=[[a,b,c],[b,c,a],[c,a,b]][i],h=mix(p,q,.5);drape(p,h,r,lift,col);drape(h,q,r,lift,col)};
@@ -790,17 +961,25 @@ function infieldObjects(d,ground,ponds=[]){
   path:o=>{const P=o.p,n=P.length,N=P.map((p,i)=>{const a=P[Math.max(0,i-1)],b=P[Math.min(n-1,i+1)],L=dist(a,b)||1;return [-(b[1]-a[1])/L*o.w/2,(b[0]-a[0])/L*o.w/2]}),S=(i,k)=>[P[i][0]+N[i][0]*k,P[i][1]+N[i][1]*k];for(let i=0;i<n-1;i++){drape(S(i,1),S(i+1,1),S(i+1,-1),lift(o),o.c);drape(S(i,1),S(i+1,-1),S(i,-1),lift(o),o.c)}},
   wall:o=>line(o,(a,b)=>wall(a,b,o.h,o.w||.4,o.c)),
   rail:o=>{const c=o.c||[.93,.94,.92],h=o.h||1.1;line(o,(a,b)=>{const m=Math.max(1,Math.round(dist(a,b)/3)),ga=floor(...a),gb=floor(...b);for(const z of [h,h*.55])quad(V(a,ga+z-.09),V(b,gb+z-.09),V(b,gb+z),V(a,ga+z),c);for(let i=0;i<m;i++){const p=mix(a,b,i/m),g=floor(...p);quad([p[0]-.06,g-.1,p[1]],[p[0]+.06,g-.1,p[1]],[p[0]+.06,g+h,p[1]],[p[0]-.06,g+h,p[1]],c);quad([p[0],g-.1,p[1]-.06],[p[0],g-.1,p[1]+.06],[p[0],g+h,p[1]+.06],[p[0],g+h,p[1]-.06],c)}})},
-  hall:o=>{const P=o.p,g=high(P),z=g+o.h,w=o.w||pale,s=Math.sign(P.reduce((t,p,i)=>{const q=P[(i+1)%P.length];return t+p[0]*q[1]-q[0]*p[1]},0));walls(P,low(P)-.4,z+(o.par??.45),w);top(P,z,o.c);
+  hall:o=>{const P=o.p,g=elev(o),z=g+o.h,w=o.w||pale,par=o.par??.45,s=Math.sign(P.reduce((t,p,i)=>{const q=P[(i+1)%P.length];return t+p[0]*q[1]-q[0]*p[1]},0));walls(P,o.float?g:Math.min(low(P)-.4,g),z+(o.float?0:par),w);top(P,z,o.c);if(o.float){top(P,g,sh(o.c,.6));const m=Math.max(...P.map((p,i)=>dist(p,P[(i+1)%P.length])));P.forEach((p,i)=>{const q=P[(i+1)%P.length];if(dist(p,q)>m*.6)quad(V(p,z),V(q,z),V(q,z+par),V(p,z+par),sh(w,lit(p,q)))})}
    // 窓の帯(階の数だけ)。壁から 6cm 外
-   const F=o.fl||0;P.forEach((p,i)=>{const q=P[(i+1)%P.length],L=dist(p,q);if(L<4)return;const x=(q[1]-p[1])/L*s*.06,y=-(q[0]-p[0])/L*s*.06,A=mix(p,q,.8/L),B=mix(p,q,1-.8/L);for(let f=0;f<F;f++){const z0=g+o.h*(f+.28)/F,z1=g+o.h*(f+.78)/F,n=Math.max(1,Math.round((L-1.6)/3.2));for(let k=0;k<n;k++){const a=mix(A,B,(k+.06)/n),b=mix(A,B,(k+.94)/n),O=v=>[v[0]+x,v[1]+y];quad(V(O(a),z0),V(O(b),z0),V(O(b),z1),V(O(a),z1),sh(glass,.9+.2*((k+f)%2)))}}});
+   const F=o.fl||0;P.forEach((p,i)=>{const q=P[(i+1)%P.length],L=dist(p,q);if(L<4&&!o.bands)return;const x=(q[1]-p[1])/L*s*.06,y=-(q[0]-p[0])/L*s*.06;
+    // 壁の帯 [下, 上, 色, 1 枚の幅]。幅があれば窓ガラスのように 1 枚ずつ分ける
+    for(const [b0,b1,bc,pane] of o.bands||[]){const n=pane?Math.max(1,Math.round(L/pane)):1,e=pane?.03:0;for(let k=0;k<n;k++){const a=mix(p,q,(k+e)/n),b=mix(p,q,(k+1-e)/n);quad(V([a[0]+x,a[1]+y],g+b0),V([b[0]+x,b[1]+y],g+b0),V([b[0]+x,b[1]+y],g+b1),V([a[0]+x,a[1]+y],g+b1),sh(bc,(pane?.9+.2*(k%2):1)*lit(p,q)))}}
+    if(L<4||!F)return;const A=mix(p,q,.8/L),B=mix(p,q,1-.8/L);for(let f=0;f<F;f++){const z0=g+o.h*(f+.28)/F,z1=g+o.h*(f+.78)/F,n=Math.max(1,Math.round((L-1.6)/3.2));for(let k=0;k<n;k++){const a=mix(A,B,(k+.06)/n),b=mix(A,B,(k+.94)/n),O=v=>[v[0]+x,v[1]+y];quad(V(O(a),z0),V(O(b),z0),V(O(b),z1),V(O(a),z1),sh(glass,.9+.2*((k+f)%2)))}}});
    for(const [u,v,l,w2,h,a=0,c] of o.units||[])box([u,v],z,l,h,w2,a*Math.PI/180,c||[.62,.65,.66])},
   // 4 隅 p: p0→p1 が長い向き。n 個の切妻(棟は短い向き)か、ridge:'u' で長い向きに 1 本の棟、rise 0 は平らな屋根。solid は壁つき
-  canopy:o=>{const P=o.p,g=high(P),z=g+o.h,c=o.c,r=o.rise||0,S=(u,v,h)=>V(mix(mix(P[0],P[1],u),mix(P[3],P[2],u),v),h),e=z-r,wc=o.w||sh(c,.86);
+  canopy:o=>{const P=o.p,g=elev(o),z=g+o.h,c=o.c,r=o.rise||0,S=(u,v,h)=>V(mix(mix(P[0],P[1],u),mix(P[3],P[2],u),v),h),e=z-r,wc=o.w||sh(c,.86);
    if(o.solid)walls(P,low(P)-.4,e,wc);else edgePosts(P,e,o.pc||[.74,.76,.76],o.gap||5,.18);
    if(!r){walls(P,z-.28,z,sh(c,.9));top(P,z,c);top(P,z-.28,sh(c,.72))}
    else if(o.ridge==='u'){quad(S(0,0,e),S(1,0,e),S(1,.5,z),S(0,.5,z),c);quad(S(0,.5,z),S(1,.5,z),S(1,1,e),S(0,1,e),sh(c,.86));for(const u of [0,1])tri(S(u,0,e),S(u,1,e),S(u,.5,z),wc)}
    else{const n=o.n||1;for(let i=0;i<n;i++){const a=i/n,b=(i+1)/n,m=(a+b)/2;quad(S(a,0,e),S(m,0,z),S(m,1,z),S(a,1,e),c);quad(S(m,0,z),S(b,0,e),S(b,1,e),S(m,1,z),sh(c,.86));for(const v of [0,1])tri(S(a,v,e),S(b,v,e),S(m,v,z),sh(c,.92));if(i&&o.bays)quad(S(a,0,g),S(a,1,g),S(a,1,e),S(a,0,e),wc)}}
    if(o.back)quad(S(0,1,g-.2),S(1,1,g-.2),S(1,1,e),S(0,1,e),wc);if(o.seats){const n=Math.max(2,Math.round(dist(P[0],P[1])/3.4)),a=Math.atan2(P[1][1]-P[0][1],P[1][0]-P[0][0]);for(let i=0;i<n;i++)for(const v of [.3,.7]){const p=S((i+.5)/n,v,0);box([p[0],p[2]],g+.62,1.5,.1,.9,a,[.62,.40,.26]);for(const k of [-.75,.75])box([p[0]-Math.sin(a)*k,p[2]+Math.cos(a)*k],g+.1,1.3,.38,.32,a,[.68,.36,.24])}}},
+  // ひさし。p の前半は壁ぎわの線、後半はその外の線(逆順)。h=[壁ぎわ, 外]の高さ、up は支えの元の高さ
+  awning:o=>{const n=o.p.length/2,g=elev(o),blue=[.20,.50,.66];for(let i=0;i<n-1;i++){const a=o.p[i],b=o.p[i+1],c=o.p[2*n-2-i],e=o.p[2*n-1-i],L=dist(a,b),m=Math.max(1,Math.round(L/1.2));
+   for(let k=0;k<m;k++){const A=mix(a,b,(k+.05)/m),B=mix(a,b,(k+.95)/m),C=mix(e,c,(k+.95)/m),E=mix(e,c,(k+.05)/m);quad(V(A,g+o.h[0]),V(B,g+o.h[0]),V(C,g+o.h[1]),V(E,g+o.h[1]),sh(o.c,.86+.14*(k%2)))}
+   quad(V(e,g+o.h[1]-.22),V(c,g+o.h[1]-.22),V(c,g+o.h[1]+.03),V(e,g+o.h[1]+.03),[.84,.85,.82]);
+   const s=Math.max(1,Math.round(L/4));for(let k=0;k<s;k++){const p=mix(a,b,(k+.5)/s),q=mix(e,c,(k+.5)/s),r=mix(p,q,.8),T=dist(a,b)||1,u=[(b[0]-a[0])/T*.07,(b[1]-a[1])/T*.07];quad([p[0]-u[0],g+o.up,p[1]-u[1]],[p[0]+u[0],g+o.up,p[1]+u[1]],[r[0]+u[0],g+o.h[1]+.2,r[1]+u[1]],[r[0]-u[0],g+o.h[1]+.2,r[1]-u[1]],blue);post(q,g,g+o.h[1]-.1,[.62,.66,.64],.14)}}},
   marquee:o=>{const P=o.p,g=high(P),n=o.n||1,e=g+o.h*.5,S=(u,v)=>mix(mix(P[0],P[1],u),mix(P[3],P[2],u),v);edgePosts(P,e,[.80,.82,.82],6,.14);for(let i=0;i<n;i++){const Q=[S(i/n,0),S((i+1)/n,0),S((i+1)/n,1),S(i/n,1)],m=center(Q),R=5;for(let k=0;k<4;k++){const a=Q[k],b=Q[(k+1)%4];for(let r=0;r<R;r++){const t=r/R,u=(r+1)/R,z=t=>e+(g+o.h-e)*Math.pow(t,1.9);quad(V(mix(a,m,t),z(t)),V(mix(b,m,t),z(t)),V(mix(b,m,u),z(u)),V(mix(a,m,u),z(u)),sh(o.c,[1,.94,.86,.92][k]))}quad(V(a,e-.5),V(b,e-.5),V(b,e),V(a,e),sh(o.c,.9))}}},
   hut:o=>{for(const p of o.at){const s=o.s||4.5,h=o.h||3.2,a=(o.a||0)*Math.PI/180,g=floor(...p),e=g+h*.7,K=pyramid(p,s,e,g+h,a,o.c);if(o.solid)walls(K.map(q=>mix(p,q,.86)),g-.3,e,o.w||pale);else{for(const q of K)post(mix(p,q,.86),g-.3,e,[.50,.42,.34],.18);box(p,g+.6,1.5,.1,1.5,a,[.60,.45,.32]);box(p,g,.3,.6,.3,a,[.4,.34,.28])}}},
   fuwa:o=>{heap(dense(o.p,2),o.h||2.4,o.c||[.95,.96,.96],(t,f)=>Math.pow(Math.max(0,1-Math.pow(t,3.2)),.6)*(1+.13*t*(1-t)*4*Math.cos(3*f+.7)))},
@@ -1393,7 +1572,38 @@ function nakayamaStandBack(y){
  {const c=W([424,1070]),a=41*Math.PI/180;sceneryBox(c[0],c[1],y,22,27.5,9.5,a,white);for(let k=0;k<6;k++)for(let i=-2;i<=2;i++)for(const e of [-1,1]){const t=i*4.2,n=e*4.8;sceneryBox(c[0]+t*Math.cos(a)-n*Math.sin(a),c[1]+t*Math.sin(a)+n*Math.cos(a),y+2.4+k*4.2,3.2,2.6,.12,a,glass)}
   for(const t of [-7.3,0,7.3]){const q=(u,v,h)=>[c[0]+(t+u)*Math.cos(a)-v*Math.sin(a),y+h,c[1]+(t+u)*Math.sin(a)+v*Math.cos(a)],K=[[-3.5,-4.5],[3.5,-4.5],[3.5,4.5],[-3.5,4.5]];for(let i=0;i<4;i++){const p=K[i],r=K[(i+1)%4];for(const [g,h] of [[p,[0,0]],[p,r]]){const z=h===r?27.6:31.4,A=q(g[0],g[1],27.6),B=q(h[0],h[1],z);quad(A,B,[B[0],B[1]+.3,B[2]],[A[0],A[1]+.3,A[2]],[.86,.80,.80])}}}}
 }
+// 新潟のアイビススタンド(小さいほう。12/27 ユーザー「新潟のスタンドの小さいほうなんかが重なってる」)。位置は国土地理院の建物の輪郭、
+// 形は現地の写真(前へ張り出す屋根と席、2〜3 階ぶんのガラス、東の端の吹き抜けのテラスと丸いガラス屋根)と航空写真の屋上。高さは 4 階からの推定。
+// u = 直線に沿う向き(NiLS21 側が 0)、w = コースから離れる向き(前の縁が 0)
+const IBIS={at:[25.74,69.87],to:[119.25,120.68],depth:42.4};
+function ibisStand(d,groundY){
+ const y=(d.goal[2]-base)*zScale,g=Number.isFinite(groundY)?Math.min(0,groundY-y):0,k=standKit([IBIS.at,IBIS.to],y),{at,quad,tri,bar,box,mull,steps,sh}=k,L=k.length,W=IBIS.depth,E=L-13;
+ const wall=[.74,.75,.75],pale=[.84,.85,.85],glass=[.36,.52,.55],dark=[.20,.24,.26],roof=[.55,.54,.50],soffit=[.52,.51,.48],band=[.45,.49,.56];
+ box(0,L,g-.02,0,0,W,[.70,.70,.68]);
+ // 外の段の席、1 階の壁、2〜3 階ぶんのガラス
+ steps(1,E,1,.4,11,4.4,8,(b,i)=>[[.24,.46,.66],[.72,.74,.74]][(b+(i>4?1:0))%2],[.74,.73,.70],15);
+ box(0,E,0,20,14,W,wall);box(.4,E-.4,4.4,10.6,6,14,wall);quad(at(.4,4.6,5.95),at(E-.4,4.6,5.95),at(E-.4,10.6,5.95),at(.4,10.6,5.95),glass);mull(.4,E-.4,2.4,5.9,4.6,10.6,[.66,.74,.76],.12);quad(at(.4,7.5,5.88),at(E-.4,7.5,5.88),at(E-.4,7.8,5.88),at(.4,7.8,5.88),pale);
+ // 張り出す 3 階の席と、前へ張り出す屋根
+ bar(0,E,2,14,11.4,13.2,10.4,13.2,[.62,.62,.60],pale,soffit);box(.4,E-.4,13.2,17,13.9,14,dark);steps(1,E-1,3,13.3,11,16,5,[.44,.48,.52],[.62,.62,.60],15);
+ bar(0,E,0,14,18.6,20.1,16.8,20.4,[.86,.89,.90],pale,soffit);box(0,E,20,20.5,14,W,wall,roof);
+ for(const [a,b,c,e] of [[0,E,W-.4,W],[0,.4,14,W]])box(a,b,20.5,21.1,c,e,pale);
+ for(let u=1.5;u<E;u+=2.4)box(u,u+.35,20.1,20.7,.1,.6,[.90,.91,.91]);
+ for(const u of [E*.33,E*.6,E*.85])box(u,u+.3,20.5,20.75,6,22,pale);
+ // 屋上: 機械の置き場をはさむ 2 つの塔屋と、四角い明かり取り
+ for(const [a,b] of [[25,39],[70,85]])box(a,b,20.5,23.6,22,30,pale,[.46,.49,.51]);box(39,70,20.5,22.6,21.6,22,pale);box(39,70,20.5,22.6,35.4,35.8,pale);
+ for(let i=0;i<10;i++)for(let j=0;j<4;j++)box(40+i*3,42.2+i*3,20.5,21.6+.5*((i*3+j)%3),23+j*3.1,25.2+j*3.1,[[.62,.64,.64],[.48,.51,.52],[.72,.73,.72]][(i+j*2)%3]);
+ box(11,18,20.5,20.9,22.5,29.5,[.80,.84,.86]);for(const [a,b] of [[[12.5,24],[16.5,24]],[[16.5,24],[16.5,28]],[[16.5,28],[12.5,28]],[[12.5,28],[12.5,24]]])tri(at(a[0],20.95,a[1]),at(b[0],20.95,b[1]),at(14.5,22.6,26),a[1]===b[1]?glass:sh(glass,.8));
+ // 裏と西の面の窓の帯
+ for(const h of [5.4,9.8,14.2]){quad(at(3,h,W+.06),at(E-2,h,W+.06),at(E-2,h+1.5,W+.06),at(3,h+1.5,W+.06),band);quad(at(-.06,h,17),at(-.06,h,W-3),at(-.06,h+1.5,W-3),at(-.06,h+1.5,17),band)}
+ // 東の端: 奥は壁、手前は柱と床だけのテラス。上に丸いガラス屋根が 2 つ
+ box(E,L,0,18,15,W,wall);for(const h of [9.6,15.6])quad(at(L+.06,h,17),at(L+.06,h,W-1),at(L+.06,h+1,W-1),at(L+.06,h+1,17),band);
+ for(const h of [4.6,9.2,13.4]){box(E,L-1.5,h,h+.6,3,15,[.70,.70,.68]);box(E,L-1.5,h+.6,h+1.7,3,3.15,pale);box(L-1.65,L-1.5,h+.6,h+1.7,3,15,pale)}
+ for(const u of [E+.6,E+6,L-2.6])for(const w of [4,13.4])box(u,u+.9,0,17.6,w,w+.9,[.80,.80,.79]);box(E,L-1.2,17.4,18.4,1,15,pale);
+ const vault=(u0,u1,w0,w1,h,r)=>{const n=10,p=i=>{const t=Math.PI*i/n;return [(u0+u1)/2-(u1-u0)/2*Math.cos(t),h+r*Math.sin(t)]};for(let i=0;i<n;i++){const [a,ha]=p(i),[b,hb]=p(i+1);quad(at(a,ha,w0),at(b,hb,w0),at(b,hb,w1),at(a,ha,w1),sh([.62,.74,.76],.82+.18*Math.sin(Math.PI*(i+.5)/n)));for(const w of [w0,w1])tri(at(a,ha,w),at(b,hb,w),at((u0+u1)/2,h,w),[.52,.62,.65])}};
+ vault(E+.3,L-3,16,W-.5,18,4);vault(E+.6,L-1.4,1.2,13.6,18.4,4.4);
+}
 function grandstand(d,rail,groundY){if(!d.goal||!rail?.length)return;if(d.name==='阪神競馬場'){hanshinStand(d,groundY);return}if(d.name==='中京競馬場'){chukyoStand(d,groundY);return}const spec=standSpec(d),{cx,cy,tx,ty,length,depth,height}=spec,near=rail.reduce((b,p)=>Math.hypot(p[0]-cx,p[1]-cy)<Math.hypot(b[0]-cx,b[1]-cy)?p:b,rail[0]),F=((near[0]-cx)*-ty+(near[1]-cy)*tx)<0?1:-1,nx=-ty*F,ny=tx*F,baseY=(d.goal[2]-base)*zScale,L=length/2,D=depth/2;const vertex=(x,y,z)=>[cx+tx*x+nx*z,baseY+y,cy+ty*x+ny*z];function box(x0,x1,y0,y1,z0,z1,color){const q=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]].map(p=>vertex(...p));for(const j of [0,1,2,0,2,3,5,4,7,5,7,6,4,0,3,4,3,7,1,5,6,1,6,2,3,2,6,3,6,7])push(q[j],color)}if(Number.isFinite(groundY)&&groundY<baseY)box(-L,L,groundY-baseY-.02,0,-D,D,[.71,.73,.72]);// 形を作ったスタンド(中山と同じく、箱の中の輪郭の建物は立てない)
+ const ibis=d.name==='新潟競馬場';if(ibis)ibisStand(d,groundY);
  const made=d.name?.includes('東京')?fujiViewStand:d.name==='京都競馬場'?kyotoStand:d.name==='小倉競馬場'?kokuraStand:null;made?.(d,groundY);
  // 12/23: -z がコース側(F で向きをそろえる)。1 階の台、外の段の客席(8 段、席の色を交互)、ガラスの階(4 層、白い床の帯)、コース側へ張り出す屋根と柱。
  const nakayama=d.name==='中山競馬場';if(nakayama){nakayamaStand(L,D,vertex,box);nakayamaStandBack(baseY)}const H=height,front=nakayama||made?D-1:-D*.38,seat0=H*.12,seat1=H*.4;if(!made&&!nakayama){box(-L,L,0,seat0,-D,D,[.71,.72,.69]);
@@ -1414,8 +1624,11 @@ function grandstand(d,rail,groundY){if(!d.goal||!rail?.length)return;if(d.name==
  const onCut=(p,q,loc)=>{if(![[1,zb],[1,zf],[0,-AL],[0,AL]].some(([i,v])=>Math.abs(p[i]-v)<1e-6&&Math.abs(q[i]-v)<1e-6))return false;const l=Math.hypot(q[0]-p[0],q[1]-p[1]),m=[(p[0]+q[0])/2,(p[1]+q[1])/2],n=[-(q[1]-p[1])/l*.3,(q[0]-p[0])/l*.3],a=[m[0]+n[0],m[1]+n[1]],b=[m[0]-n[0],m[1]-n[1]],across=inPl(a,loc)?b:a;return drawnAt(across)};
  const y0=Number.isFinite(groundY)?Math.min(0,groundY-baseY)-.3:-.3;
  const inPl=(p,pl)=>{let c=false;for(let i=0,j=pl.length-1;i<pl.length;j=i++){const a=pl[i],b=pl[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
+ // 別に作ったスタンド(新潟のアイビス)の中は、輪郭の建物を立てない
+ let apart=pl=>[pl];if(ibis){const lc=([x,y])=>{const dx=x-cx,dy=y-cy;return [dx*tx+dy*ty,dx*nx+dy*ny]},[ax,ay]=IBIS.at,[bx,by]=IBIS.to,l=Math.hypot(bx-ax,by-ay),v=[-(by-ay)/l*IBIS.depth,(bx-ax)/l*IBIS.depth],Q=[[ax,ay],[bx,by],[bx+v[0],by+v[1]],[ax+v[0],ay+v[1]]].map(lc),s=Math.sign(cr(Q[0],Q[1],Q[2])),f=Q.map((a,i)=>p=>s*cr(a,Q[(i+1)%4],p)/Math.hypot(Q[(i+1)%4][0]-a[0],Q[(i+1)%4][1]-a[1])+.3);
+  apart=pl=>{const out=[];let rest=pl;for(const g of f){out.push(hp(rest,p=>-g(p)));rest=hp(rest,g)}return out}}
  for(const o of d.scenery?.stand_blocks||[]){const lp=o.polys.map(pl=>pl.map(([x,y])=>{const dx=x-cx,dy=y-cy;return [dx*tx+dy*ty,dx*nx+dy*ny]})),outside=(p,q)=>{const l=Math.hypot(q[0]-p[0],q[1]-p[1]),m=[(p[0]+q[0])/2,(p[1]+q[1])/2],n=[-(q[1]-p[1])/l*.3,(q[0]-p[0])/l*.3];return !lp.some(r=>inPl([m[0]+n[0],m[1]+n[1]],r))&&!lp.some(r=>inPl([m[0]-n[0],m[1]-n[1]],r))};
- for(const pl of lp)for(const loc of pieces(pl)){if(loc.length<3)continue;
+ for(const pl of lp)for(const loc of pieces(pl).flatMap(apart)){if(loc.length<3)continue;
   const h=Math.max(4,o.h),wall=[.74,.75,.74],glass=[.36,.45,.50],fl=Math.max(1,Math.round(h/4.2)),fh=h/fl;
   for(let i=0;i<loc.length;i++){const p=loc[i],q=loc[(i+1)%loc.length];if(Math.hypot(q[0]-p[0],q[1]-p[1])<.05||onCut(p,q,loc)||outside(p,q))continue;qd(vertex(p[0],y0,p[1]),vertex(q[0],y0,q[1]),vertex(q[0],.0001,q[1]),vertex(p[0],.0001,p[1]),wall);
    for(let k=0;k<fl;k++){const a=k*fh,b=a+fh*.62,c=(k+1)*fh;qd(vertex(p[0],a,p[1]),vertex(q[0],a,q[1]),vertex(q[0],b,q[1]),vertex(p[0],b,p[1]),wall);qd(vertex(p[0],b,p[1]),vertex(q[0],b,q[1]),vertex(q[0],c,q[1]),vertex(p[0],c,p[1]),k===fl-1?wall:glass)}}

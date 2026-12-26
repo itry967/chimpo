@@ -3213,7 +3213,7 @@ function nobiasCard(rid, rows) {
   for (const x of list) {
     const c0 = curOf.get(String(+x.r.umaban)) || {}, cur = c0.p ?? null, ck = c0.k ?? null, d = cur != null ? cur - x.p : null;
     h += `<tr><td class="n"><b>${x.k}</b></td><td class="n">${ck ?? "-"}${ck != null && ck !== x.k ? ` <span class="${ck < x.k ? "hi" : "dim"}">${ck < x.k ? "↑" : "↓"}${Math.abs(ck - x.k)}</span>` : ""}</td>` +
-      `<td>${umaBadge(x.r.umaban, rows.length)}</td><td>${esc(x.r.horse_name || "")}</td><td class="n">${pct(x.p)}</td><td class="n">${cur != null ? pct(cur) : "-"}</td>` +
+      `<td>${umaBadge(x.r.umaban, maxUma(rows))}</td><td>${esc(x.r.horse_name || "")}</td><td class="n">${pct(x.p)}</td><td class="n">${cur != null ? pct(cur) : "-"}</td>` +
       `<td class="n">${d == null ? "" : `<span class="${d >= 0.005 ? "hi" : d <= -0.005 ? "dim" : ""}">${d >= 0 ? "+" : "−"}${(Math.abs(d) * 100).toFixed(1)}</span>`}</td><td class="n">${x.t3 != null ? pct(x.t3) : "-"}</td></tr>`;
   }
   return h + `</table></div><div class="note">馬場傾向の特徴量(当日・前の開催日・この開催・過去の同じ週の内外と前後)を、そのコースのふだん(同じ競馬場・芝ダの前日までの3年の平均)に置き換えて、同じモデルで予想し直したもの。` +
@@ -4065,6 +4065,8 @@ function wakuOf(uma, n) {
   for (let w = 1; w <= 8; w++) { end += base + (w > 8 - extra ? 1 : 0); if (uma <= end) return w; }
   return 8;
 }
+// 枠の色に使う頭数。取消の馬の行が抜けていても枠がずれないように、行数でなく一番大きい馬番を使う(12/26)
+function maxUma(rows) { return Math.max(rows.length, ...rows.map(r => +r.umaban || 0)); }
 function umaBadge(uma, n) {
   const w = wakuOf(+uma, n), [bg, fg] = WAKU_COLORS[w] || ["", ""];
   return `<span class="uma" style="background:${bg};color:${fg};border-color:${w === 1 ? "var(--line)" : bg}" title="${w}枠">${esc(uma)}</span>`;
@@ -4423,7 +4425,7 @@ function renderViz(rid, rows, favBox = "") {
   for (const { r, b, k, o, nk } of items) {
     const [lo, hi, p10, p90, mean] = b, inB = k != null && k >= lo && k <= hi;
     h += `<div class="viz-row" title="${esc(r.horse_name)}: 着順の見込み ${bandStr(b)}(80% の範囲 ${p10}〜${p90}、平均 ${mean.toFixed(1)}着)${k != null ? `・結果 ${k}着` : ""}">` +
-      `<div class="viz-mark">${markSelect(rid, r.umaban)}</div><div class="viz-name">${umaBadge(r.umaban, n)} ${esc(r.horse_name)}</div><div class="viz-jk">${jkLink(rid, r)}</div>` +
+      `<div class="viz-mark">${markSelect(rid, r.umaban)}</div><div class="viz-name">${umaBadge(r.umaban, maxUma(rows))} ${esc(r.horse_name)}</div><div class="viz-jk">${jkLink(rid, r)}</div>` +
       `<div class="viz-n">${nk ?? `<span class="dim">-</span>`}</div><div class="viz-n">${o != null ? fix(o) : `<span class="dim">-</span>`}</div><div class="viz-n">${num(r[pre ? "枠順時_順位" : "平均_順位"]) ?? "-"}${cdot(r, "予想")}</div>` +
       `<div class="viz-n">${k != null ? `<b class="${inB ? "hi" : ""}">${k}</b>` : `<span class="dim">-</span>`}</div><div class="viz-track">` +
       gridTicks.map(t => `<span class="viz-grid" style="left:${x(t)}"></span>`).join("") +
@@ -4492,7 +4494,7 @@ function renderVizSec(rid, rows, secs, favBox) {
   for (const { r, v, k, o, nk } of items) {
     const inB = k != null && v.b1 != null && k >= v.b1 - 1e-9 && k <= v.b2 + 1e-9;
     h += `<div class="viz-row" title="${esc(r.horse_name)}: 予想 ${tm(v.s)}(50% ${tm(v.b1)}〜${tm(v.b2)}・80% ${tm(v.w1)}〜${tm(v.w2)})${k != null ? `・結果 ${tm(k)}` : ""}">` +
-      `<div class="viz-mark">${markSelect(rid, r.umaban)}</div><div class="viz-name">${umaBadge(r.umaban, n)} ${esc(r.horse_name)}</div><div class="viz-jk">${jkLink(rid, r)}</div>` +
+      `<div class="viz-mark">${markSelect(rid, r.umaban)}</div><div class="viz-name">${umaBadge(r.umaban, maxUma(rows))} ${esc(r.horse_name)}</div><div class="viz-jk">${jkLink(rid, r)}</div>` +
       `<div class="viz-n">${nk ?? `<span class="dim">-</span>`}</div><div class="viz-n">${o != null ? fix(o) : `<span class="dim">-</span>`}</div>` +
       `<div class="viz-n">${prk(r) ?? `<span class="dim">-</span>`}${cdot(r, "予想")}</div><div class="viz-n">${tm(v.s)}</div>${anyRes ? `<div class="viz-n">${k != null ? `<b class="${inB ? "hi" : ""}">${tm(k)}</b>` : `<span class="dim">-</span>`}</div>` : ""}<div class="viz-track">` +
       ticks.map(t => `<span class="viz-grid" style="left:${x(t)}${t === 0 ? ";opacity:.9;border-left-style:solid" : ""}"></span>`).join("") +

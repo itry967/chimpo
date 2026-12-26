@@ -214,6 +214,13 @@ async function readFile(file, path, modifiedTime) {
       t: num(r["予想タイム"]), tl: num(r["タイム_下"]), th: num(r["タイム_上"]) }])));
     return 1;
   }
+  if (cols.includes("race_id") && cols.includes("毛色") && cols.includes("騎手_前に行く度合い")) {   // 展開図_….csv(展開予想図の枠・毛色・出遅れ率・騎手の傾向。表示だけ。12/26)
+    const rid = rows[0].race_id;
+    if (!rid || rows.some(r => r.race_id !== rid)) return 0;
+    state.formation = state.formation || new Map();
+    state.formation.set(rid, new Map(rows.map(r => [String(+r.umaban), r])));
+    return 1;
+  }
   if (cols.includes("race_id") && cols.includes("項目") && cols.includes("区分") && cols.includes("血統の値")) {   // 適性_….csv(芝ダ・距離・競馬場・馬場の適性。表示だけ)
     const rid = rows[0].race_id;
     if (!rid || rows.some(r => r.race_id !== rid)) return 0;
@@ -388,7 +395,7 @@ function loadTimer() {
     if (label === "total") console.info("viewer (ms)", times);
   };
 }
-const tableKeys = "races combos plans odds oddsKind info results pays secs review paceEst fileUpdated fileTime training babaCmp blockBias clockCmp decor goingEst goingRace history jraRate aptitude level nobias people peopleConditions predTravel stateBias times timesPre travel".split(" ");
+const tableKeys = "races combos plans odds oddsKind info results pays secs review paceEst fileUpdated fileTime training babaCmp blockBias clockCmp decor goingEst goingRace history jraRate aptitude formation level nobias people peopleConditions predTravel stateBias times timesPre travel".split(" ");
 function resetTables() {
   for (const key of tableKeys) {
     state[key]?.clear();
@@ -1733,6 +1740,24 @@ function firstCorner(jyo, turf, dist, outer) {
 }
 // 先頭から最後方までの長さ ÷ (頭数 − 1)。上の尺度での中央値(2023年1〜6月)。[9頭以下, 13頭以下, 14頭以上]
 const CORNER_SPREAD = { "芝": [[.84, .68, .60], [.61, .54, .53]], "ダート": [[.90, .77, .68], [.88, .71, .67]] };
+// 展開予想図(12/26 ユーザーの指示。置き場所は展開予想のカードの中)。図は sim/formation_view.js、値が無い日も枠番だけで出す
+function setupFormation(rid, rows) {
+  const el = document.getElementById("formationView"), view = window.FormationView;
+  if (!el) return;
+  if (!view) { el.remove(); return; }
+  try {
+    const list = activeRows(rows), extra = state.formation?.get(rid);
+    const race = view.fromRows(rid, list, state.info.get(rid), list.map(r => ({ ...extra?.get(String(+r.umaban)), umaban: r.umaban, "枠番": frameOf(rid, r.umaban, rows) })));
+    if (!race) { el.remove(); return; }
+    view.mount(el, race, title(rid));
+    // 自動の読み直しで作り直しても、見ていた場面のままにする
+    if (state.formationScene?.rid === rid) {
+      el.querySelector(`button[data-s="${state.formationScene.s}"]`)?.click();
+      el.querySelectorAll(".fv-h").forEach(g => { g.style.transition = "none"; });   // 読み直しのたびに馬を動かさない
+    }
+    el.addEventListener("click", e => { const b = e.target.closest?.("button[data-s]"); if (b) state.formationScene = { rid, s: b.dataset.s }; });
+  } catch (e) { console.error("展開予想図", e); el.remove(); }
+}
 // 展開予想: 最初のコーナーと4コーナーの位置の予想(0 = 先頭、1 = 最後方)を、その頭数でふつうの隊列の長さに広げて並べる。間のコーナーは2つの間をとる
 function predictedCornersHTML(rid, rows) {
   const info = state.info.get(rid) || {}, surf = info["芝ダ"] || rows[0]?.["芝ダ"], sp = CORNER_SPREAD[surf];
@@ -2840,7 +2865,7 @@ function renderRace(rid, refreshing = false) {
   const bias = bItems.length ? biasPanel(bItems, bNorm, ra && (ra.inner != null || ra.front != null) ? { ...ra, name: "このRの結果" } : null, [...todayPt, ...stateBiasPts(rid)],
     "馬場傾向マップ", blockTrail(rid.slice(0, 8), rid.slice(8, 10), rSurf)) : "";
   const tenkaiCard = `<div class="card" data-pop="展開予想" data-fold="baba-tenkai"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">展開予想${updTag("予想", rid)}</h3>${favBox}</div>${favNote}` +
-    `${pace || `<span class="muted">列がありません</span>`}` + predictedCornersHTML(rid, rows) +
+    `${pace || `<span class="muted">列がありません</span>`}<div id="formationView"></div>` + predictedCornersHTML(rid, rows) +
     (pace ? `<div class="note">目安(札)は検証期間(2019〜2023年)の同じ芝ダのレースと比べたもの。ペース予想の数字はコースの基準タイムとの差で、ふつうのレースでも前に行く馬は基準より少し速い(平均は下の行のとおり)ので、札はそれと比べた速さ。逃げ・先行馬が多くペースが速いと差しが届きやすく、少なく遅いと前が残りやすい。</div>` : "") +
     `</div>`;
   const today = todayBiasRows(r0, rid);
@@ -2936,6 +2961,7 @@ function renderRace(rid, refreshing = false) {
   }
   setupCardFolds(document.getElementById("main"), ".card", true);   // 個別レース: 概要・出走馬・ビジュアライズ予想のほかは最初たたむ
   setupJumpBar(document.getElementById("main"));   // O2: 欄へ飛ぶ帯
+  setupFormation(rid, rows);
   setupHelpButtons(document.getElementById("main"));
   setupLapBase(document.getElementById("main"));
   setupHorseSort(document.getElementById("main"), rid);

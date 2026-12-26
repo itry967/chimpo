@@ -103,7 +103,7 @@ body.nav-closed nav { visibility: hidden; border: 0; }
 #navToggle { font-size: 16px; line-height: 1; padding: 4px 9px; }
 #app[hidden] { display: none; }
 /* レース一覧の右端をつかんで幅を変える(2026-12-13 ユーザーの指示「レース一覧の端っこをつかんで左右の領域を調節できるように」)。ダブルクリックで元の幅 */
-#navResize { position: fixed; top: 50px; bottom: 0; left: calc(var(--nav-w, 250px) - 2px); width: 7px; cursor: col-resize; z-index: 6; touch-action: none; }
+#navResize { position: fixed; top: 50px; bottom: 0; left: calc(var(--nav-w, 250px) - 2px); width: 7px; cursor: col-resize; z-index: 4; touch-action: none; }
 #navResize:hover, #navResize.drag { background: var(--accent-soft); box-shadow: inset -2px 0 0 var(--accent); }
 body.nav-closed #navResize, #app[hidden] ~ #navResize { display: none; }
 body.nav-resizing { cursor: col-resize; user-select: none; }

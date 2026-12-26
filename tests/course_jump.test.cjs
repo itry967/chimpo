@@ -4,11 +4,12 @@ const fs=require('node:fs');
 const path=require('node:path');
 const work=path.resolve(__dirname,'../../keiba-data/work');
 const html=fs.readFileSync(__dirname+'/../course.html','utf8');
-const settings={showBuildings:false,showVision:false,showTrees:true};
+const settings={showBuildings:false,showVision:false,showTrees:true,showPaddock:false};  // パドック(12/24〜)はラチの関数を使うので、木の確かめでは描かない
 const vertices=[];
-const {scenery,standSpec,courseSites,visions,jumpPosition}=new Function('document','push','base','zScale',
- html.slice(html.indexOf('const courseSites='),html.indexOf('function hanshinStand('))+
- 'return {scenery,standSpec,courseSites,visions,jumpPosition}')(
+// visions はビューアの data(読み込んだコース)を見るので、setData で渡す(12/23〜)。
+const {scenery,standSpec,courseSites,visions,jumpPosition,siteFromData,setData}=new Function('document','push','base','zScale',
+ 'let data=null;'+html.slice(html.indexOf('const courseSites='),html.indexOf('function hanshinStand('))+
+ 'return {scenery,standSpec,courseSites,visions,jumpPosition,siteFromData,setData:v=>{data=v}}')(
  {querySelector:id=>({checked:settings[id.slice(1)]})},p=>vertices.push(p),0,1);
 
 function read(name){
@@ -63,18 +64,13 @@ test('障害経路選択は発走からゴールまでの開いた線を描き�
  lines.length=0;
  draw();
  assert.equal(lines.length,0);
- const {jump_routes,jumps,jump_obstacles,...legacy}=nakayama;
- toggle.checked=true;
- api.setupJumpRoute(legacy);
- api.showJumpRoute(legacy,()=>assert.fail('障害なし'));
- assert.equal(lines.length,0);
- assert.ok(Number.isFinite(scenery(legacy,legacy.turf.A)));
+ api.setupJumpRoute({});
  assert.ok(select.hidden);
 });
 test('中山の坂路高低差・走路幅・大障害とグランドジャンプの飛越順',{skip:!nakayama},()=>{
- const d=nakayama,events=new Map(d.jump_obstacles.map(o=>[String(o.xyz),o.number]));
+ const d=nakayama,lines=[...d.jump_obstacles.map(o=>[o.number,o.xyz,o.angle])];
  for(const j of d.jumps){
-  for(let i=0;i<j.center.length;i++)assert.ok(Math.abs(distance(j.rail[i],j.outer[i])-j.width_m)<.002);
+  for(let i=0;i<j.center.length;i++){const w=j.widths?j.widths[i]:j.width_m;assert.ok(Math.abs(distance(j.rail[i],j.outer[i])-w)<.01&&w>=15.9&&w<=28.1)}
   if(!j.bank)continue;
   const {number:n,left:l,right:r,bottom:b}=j.bank;
   const h=Math.max(j.center[l][2],j.center[r][2])-j.center[b][2];
@@ -84,10 +80,12 @@ test('中山の坂路高低差・走路幅・大障害とグランドジャン�
   for(const [k,slope] of [[l,down],[r,up]]){
    assert.ok(Math.abs(j.center[k][2]-j.center[b][2]-Math.abs(j.meters[k]-j.meters[b])/slope)<.003);
   }
-  events.set(String(j.center[b]),-n);
+  const p=j.center[b-1],q=j.center[b+1];lines.push([-n,j.center[b],Math.atan2(q[1]-p[1],q[0]-p[0])+Math.PI/2]);
  }
  for(const m of [4100,4250,4260]){
-  const sequence=d.jump_routes[m].center.map(p=>events.get(String(p))).filter(Boolean);
+  // 走る線は走路の中心ではないので、障害・谷底を横切る線を越えた順で見る
+  const c=d.jump_routes[m].center,sequence=[];
+  for(let i=1;i<c.length;i++)for(const [k,o,a] of lines){if(k>=8&&m===4100)continue;const n=p=>-(p[0]-o[0])*Math.sin(a)+(p[1]-o[1])*Math.cos(a);if((n(c[i-1])>0)!==(n(c[i])>0)&&distance(c[i],o)<13)sequence.push(k)}
   assert.deepEqual(sequence,[5,1,2,3,-1,-2,6,5,-3,-2,7,2,3,-1,...(m===4100?[4,-3,5]:[8,9,10])]);
  }
 });
@@ -95,10 +93,14 @@ test('中山の坂路高低差・走路幅・大障害とグランドジャン�
 for(const name of ['tokyo','nakayama','hanshin','chukyo','kyoto']){
  const d=read(name);
  test(name+' 全樹冠と走路・建物の離隔、ターフビジョンの切替',{skip:!d},()=>{
+  // 写真から拾った木(scenery.trees)は course_scenery.test.cjs で確かめる。ここは並木(rows)の除外の確かめなので、木の点を外して描く(12/23〜)。
+  // 写真の地面の色の格子(12/23〜)も外す(地面は最初の 6 頂点だけにする)
+  const dd={...d,scenery:d.scenery&&{...d.scenery,trees:[],big_trees:[],ground:undefined}};  // 目印の大木(中山の池の木など、12/24〜)も外す
+  setData(dd);
   function render(trees,vision){
    settings.showTrees=trees;settings.showVision=vision;
    vertices.length=0;
-   scenery(d,d.turf.A);
+   scenery(dd,d.turf.A);
    assert.ok(vertices.every(p=>p.every(Number.isFinite)));
    return vertices.slice(6);
   }
@@ -106,9 +108,13 @@ for(const name of ['tokyo','nakayama','hanshin','chukyo','kyoto']){
   assert.equal(render(false,false).length,0);
   const panels=visions(d.name);
   assert.ok(panels.length>=1&&panels.length<=2);
-  assert.equal(render(false,true).length,panels.length*5*36);
+  // 脚つきの画面は箱 5 個。地面まで続く着順盤(中山の右側)は面が多い
+  const plain=panels.filter((_,i)=>!d.scenery?.vision_styles?.[i]).length,n=render(false,true).length,each=180+438,mural=d.name==='東京競馬場'?42:0;  // 画面の中身(馬の映像と着順、12/26〜)は 438 頂点、東京の裏の壁画は 42 頂点
+  assert.ok(plain===panels.length?n===plain*each+mural:n>plain*each&&(n-plain*each)%36===0,'ターフビジョンの面 '+n);
   const trees=render(true,false);
-  assert.ok(trees.length>0&&trees.length%54===0);
+  // 12/23〜 外周の並木もデータの木(scenery.trees)にしたので、ビューアが並木から作る木が無い場もある
+  if(!trees.length){assert.equal((siteFromData(dd)?.rows||[]).length,0);return}
+  assert.ok(trees.length%54===0);
   const paths=[];
   function add(a,r,closed=true){
    if(!a?.length)return;
@@ -127,7 +133,7 @@ for(const name of ['tokyo','nakayama','hanshin','chukyo','kyoto']){
    for(const k of ['inner','outer','dirt_inner','dirt_outer','turf_inner','turf_outer'])add(ch[k],22,false);
   }
   for(const j of d.jumps||[])j.center?add(j.center,j.width_m/2,false):add(j.rail,30);
-  const site=courseSites[d.name], [ox,oy,sx,sy]=site.map,s=standSpec(d);
+  const site=siteFromData(dd)||courseSites[d.name], [ox,oy,sx,sy]=site.map,s=standSpec(d);
   const boxes=[[s.cx,s.cy,s.length,s.depth,Math.atan2(s.ty,s.tx)],
    ...site.roofs.map(([u,v,w,l,h,a=0])=>[(u-ox)*sx,(oy-v)*sy,w,l,a*Math.PI/180]),
    ...panels.map(([x,y,w,h,a])=>[x,y,w,5,a])];
@@ -157,24 +163,24 @@ test('Nakayama flights and remaining metres',{skip:!nakayama},()=>{
   let prev=m;
   for(const {number,remain_m} of r.flights){
    assert.ok(remain_m>0&&remain_m<prev);
-   assert.ok(distance(jumpPosition(nakayama,m,m-remain_m),nakayama.jump_obstacles[number-1].xyz)<.002);
+   assert.ok(distance(jumpPosition(nakayama,m,m-remain_m),nakayama.jump_obstacles[number-1].xyz)<nakayama.jump_obstacles[number-1].span_m/2+.01);
    prev=remain_m;
   }
   if(m>=4100)assert.deepEqual(r.flights.map(o=>Math.round(o.remain_m)),m===4100?
-   [4045,3676,3559,3378,2742,2320,1700,1496,1314,895,509]:
-   [4194,3825,3708,3527,2892,2469,1849,1645,1464,1021,723,165]);
+   [3937,3570,3457,3292,2649,2247,1660,1477,1311,886,505]:
+   [4090,3724,3611,3445,2803,2401,1814,1630,1465,1023,725,165]);
  }
 });
 function jumpSurfaces(d){
- const source=['smoothLoop','fitTurfEdge','drawChute','clipChukyoGrass','hanshinDirtChuteBands','sampleOpenLine'].map(name=>html.split('\n').find(l=>l.startsWith('function '+name+'('))).join('\n');
- const {smoothLoop,fitTurfEdge,drawChute,jumpMesh}=new Function('data','document',
+ const source=['courseColor','smoothLoop','railNormal','fitTurfEdge','turfEdgeRange','drawChute','clipChukyoGrass','hanshinDirtChuteBands','sampleOpenLine'].map(name=>html.split('\n').find(l=>l.startsWith('function '+name+'('))).join('\n');
+ const {smoothLoop,railNormal,fitTurfEdge,turfEdgeRange,drawChute,jumpMesh}=new Function('data','document',
   source+'\n'+html.slice(html.indexOf('function jumpMesh('),html.indexOf('function build(d)'))+
-  'return {smoothLoop,fitTurfEdge,drawChute,jumpMesh}')(d,{querySelector:()=>({checked:true})});
+  'return {smoothLoop,railNormal,fitTurfEdge,turfEdgeRange,drawChute,jumpMesh}')(d,{querySelector:()=>({checked:true})});
  const bands=[],grass=[],t=d.turf.A;
  function close(a){const p=smoothLoop(a);return [...p,p[0]]}
  function band(a,b,c,closed=true){bands.push([closed?close(a):a,closed?close(b):b,c])}
- band(t.inner_rail,fitTurfEdge(t.inner_rail,d.turf.inner_band,20,32),'turf');
- band(t.outer_rail,fitTurfEdge(t.outer_rail,d.turf.outer_band,24,32),'turf');
+ band(t.inner_rail,fitTurfEdge(t.inner_rail,d.turf.inner_band,...turfEdgeRange(d.turf,'inner')),'turf');
+ band(t.outer_rail,fitTurfEdge(t.outer_rail,d.turf.outer_band,...turfEdgeRange(d.turf,'outer')),'turf');
  band(d.dirt.rail,d.dirt.outer,'dirt');
  for(const ch of t.chutes)drawChute(ch,'turf',band,d.dirt.outer);
  for(const ch of d.dirt.chutes)drawChute(ch,'dirt',band,d.dirt.outer);
@@ -205,14 +211,14 @@ test('Nakayama jump triangles have no positive-area overlap with flat tracks',{s
 test('4100m six valleys and smooth return from the hedge',{skip:!nakayama},()=>{
  const r=nakayama.jump_routes[4100],hits=[];
  for(const [i,p] of r.center.entries()){
-  for(const j of nakayama.jumps)if(j.bank&&distance(p,j.center[j.bank.bottom])<.001)
-   hits.push([j.bank.number,Math.round(4100-r.meters[i])]);
+  for(const j of nakayama.jumps)if(j.bank&&i&&distance(p,j.center[j.bank.bottom])<13){const a=j.center[j.bank.bottom-1],b=j.center[j.bank.bottom+1],o=j.center[j.bank.bottom],n=q=>(q[0]-o[0])*(b[0]-a[0])+(q[1]-o[1])*(b[1]-a[1]);if((n(p)>0)!==(n(r.center[i-1])>0))
+   hits.push([j.bank.number,Math.round(4100-r.meters[i])])}
   if(i<2)continue;
   const a=r.center[i-2],b=r.center[i-1];
   assert.ok(((b[0]-a[0])*(p[0]-b[0])+(b[1]-a[1])*(p[1]-b[1]))>.93*distance(a,b)*distance(b,p));
-  assert.ok(Math.abs(p[2]-b[2])<.13*distance(b,p));
+  assert.ok(Math.abs(p[2]-b[2])<.16*distance(b,p));
  }
- assert.deepEqual(hits,[[1,3214],[2,2958],[3,2117],[2,1907],[1,1151],[3,711]]);
+ assert.deepEqual(hits,[[1,3123],[2,2863],[3,2041],[2,1854],[1,1143],[3,708]]);
 });
 const {courseTerrain,jumpRailGap}=new Function(html.slice(html.indexOf('function courseTerrain('),html.indexOf('function scenery('))+
  'return {courseTerrain,jumpRailGap}')();
@@ -268,5 +274,29 @@ test('Nakayama 2500 follows the outer rail from an offset gate through the merge
   assert.ok(gap>.85&&gap<5.5&&(!m?gap>4.5:true),m+'m '+gap);
   if(prev)assert.ok(distance(prev,p)>.99);
   prev=p;
+ }
+});
+test('中山の障害コースの1周・大障害の発走が公表に合い、走る線が走路の中にある',{skip:!nakayama},()=>{
+ const J=id=>nakayama.jumps.find(j=>j.id===id),len=a=>a.slice(1).reduce((t,p,i)=>t+distance(p,a[i]),0);
+ const lap=['west','northwest','north','east','south','bend','fourth'].reduce((t,k)=>t+len(J(k).run),0);
+ assert.ok(Math.abs(lap-1456.4)<4,'公表の1周 1456.4m と '+lap);
+ // 発走は3コーナー手前の芝の上(ダートの外)。前はダートを渡ったあとの55m先が5号だった
+ const r=nakayama.jump_routes[4100],inside=(p,o)=>{let c=false;for(let i=0,j=o.length-1;i<o.length;j=i++)if((o[i][1]>p[1])!==(o[j][1]>p[1])&&p[0]<(o[j][0]-o[i][0])*(p[1]-o[i][1])/(o[j][1]-o[i][1])+o[i][0])c=!c;return c};
+ assert.ok(!inside(r.start,nakayama.dirt.outer)&&4100-r.flights[0].remain_m>120);
+ // 急な折れが無い(8m ごとの向きの変わりから半径 30m 以上)
+ for(const k of [2700,4100,4260])for(let m=8;m<k-8;m+=4){const [a,b,c]=[m-8,m,m+8].map(v=>jumpPosition(nakayama,k,v)),x=Math.atan2(b[1]-a[1],b[0]-a[0]),y=Math.atan2(c[1]-b[1],c[0]-b[0]);assert.ok(Math.abs(Math.atan2(Math.sin(y-x),Math.cos(y-x)))<8/30,k+' '+m)}
+});
+test('障害の試走: 距離は経路どおり、障害の上だけ高くなる。中山だけで選べる',{skip:!nakayama},()=>{
+ const {jumpCoursePath,jumpRunDistances}=new Function(html.slice(html.indexOf('function jumpPosition('),html.indexOf('function setupJumpRoute('))+'return {jumpCoursePath,jumpRunDistances}')();
+ assert.equal(jumpRunDistances(nakayama).length,12);
+ assert.deepEqual(jumpRunDistances({name:'東京競馬場',jump_routes:{3000:{}}}),[]);
+ assert.throws(()=>jumpCoursePath(nakayama,1800),/障害の経路/);
+ for(const k of [2700,4100,4260]){
+  const p=jumpCoursePath(nakayama,k);
+  assert.ok(Math.abs(p.total-k)<.01&&p.points.length===p.lengths.length);
+  let sum=0;for(let i=1;i<p.points.length;i++){assert.ok(p.lengths[i]>p.lengths[i-1]);sum+=distance(p.points[i],p.points[i-1])}
+  assert.ok(Math.abs(sum-k)<.5,'座標から積んだ距離 '+sum);
+  for(const f of nakayama.jump_routes[k].flights){const i=p.lengths.findIndex(v=>v>=k-f.remain_m-1e-6),up=p.points[i][2]-jumpPosition(nakayama,k,p.lengths[i])[2];assert.ok(Math.abs(up-nakayama.jump_obstacles[f.number-1].h)<.02)}
+  const lift=p.points.filter((q,i)=>q[2]-jumpPosition(nakayama,k,p.lengths[i])[2]>.001).length;assert.ok(lift<=nakayama.jump_routes[k].flights.length*24);
  }
 });

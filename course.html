@@ -1035,6 +1035,38 @@ function visionPicture(x,y,w,h,a,side,bottom,back){
  // 裏の壁画(東京。空・虹・芝。現地写真の配色)
  if(back==='mural')for(const [z0,z1,col] of [[.02,.34,[.36,.62,.27]],[.34,.44,[.55,.74,.36]],[.44,.62,[.42,.68,.84]],[.62,.67,[.88,.82,.40]],[.67,.72,[.93,.60,.35]],[.72,.77,[.86,.45,.45]],[.77,.98,[.47,.72,.88]]])face(-w/2+.4,w/2-.4,h*z0,h*z1,col,-1.7);
 }
+// 高架の道路(scenery.highways、東京の中央自動車道)。rows=[北の縁x,y,南の縁x,y,路面の標高,印(1=橋脚、2=盛り土、4=北の遮音壁、8=伸縮継ぎ目)]。
+// 路面・車線・中央分離帯、桁と橋脚、壁の高欄・遮音壁、照明、東の端の盛り土を描く。割合 f は北の縁 0〜南の縁 1
+function drawHighways(d,floor){
+ for(const h of d.scenery?.highways||[]){const R=h.rows,n=R.length;if(n<2)continue;
+  const tri=(a,b,c,col)=>{push(a,col);push(b,col);push(c,col)},quad=(a,b,c,e,col)=>{tri(a,b,c,col);tri(a,c,e,col)};
+  const top=r=>(r[4]-base)*zScale,at=(s,f,dy=0)=>{const i=Math.max(0,Math.min(n-2,Math.floor(s))),t=Math.min(1,s-i),a=R[i],b=R[i+1],m=k=>a[k]+(b[k]-a[k])*t;return [m(0)+(m(2)-m(0))*f,top(a)+(top(b)-top(a))*t+dy,m(1)+(m(3)-m(1))*f]};
+  const band=(s0,s1,f0,f1,dy,col)=>quad(at(s0,f0,dy),at(s0,f1,dy),at(s1,f1,dy),at(s1,f0,dy),col),face=(s0,s1,f,y0,y1,col)=>quad(at(s0,f,y0),at(s1,f,y0),at(s1,f,y1),at(s0,f,y1),col);
+  const width=r=>Math.hypot(r[2]-r[0],r[3]-r[1]),asphalt=[.43,.45,.47],shoulder=[.53,.54,.54],white=[.93,.94,.92],concrete=[.70,.71,.70],girder=[.60,.62,.63],under=[.40,.41,.42],glass=[.62,.70,.75],post=[.44,.48,.50],grass=[.33,.45,.28];
+  for(let i=0;i<n-1;i++){const r=R[i],q=R[i+1],m=1/width(r),step=Math.hypot(q[0]-r[0],q[1]-r[1])||1,bank=r[5]&2;
+   for(const [a,b,c] of [[0,.145,shoulder],[.145,.43,asphalt],[.43,.555,[.50,.49,.47]],[.555,.855,asphalt],[.855,1,shoulder]])band(i,i+1,a,b,0,c);
+   band(i,i+1,.47,.515,.05,bank?[.42,.50,.30]:[.52,.40,.33]);
+   for(const f of [.145,.43,.555,.855])band(i,i+1,f-.15*m,f+.15*m,.05,white);
+   for(const f of [.45,.535]){face(i,i+1,f,.35,.8,[.80,.81,.80]);for(let k=0;k<3;k++){const p=at(i+k/3,f);sceneryBox(p[0],p[2],p[1],.14,.8,.14,0,[.62,.64,.64])}}
+   // 高欄(厚さ 0.35m・高さ 1m)と遮音壁(南は全長、北は 3 コーナー寄りから東)
+   for(const [f,g,wall] of [[0,.35*m,r[5]&4],[1,1-.35*m,1]]){face(i,i+1,f,bank?-.3:-.5,1,concrete);face(i,i+1,g,0,1,[.63,.64,.63]);band(i,i+1,f,g,1,[.78,.79,.77]);
+    if(wall){const w=(f+g)/2;face(i,i+1,w,1,2.8,glass);band(i,i+1,w-.08*m,w+.08*m,2.8,[.80,.83,.84]);for(let k=0;k<4;k++){const p=at(i+k/4,w,1);sceneryBox(p[0],p[2],p[1],.18,1.85,.18,0,post)}}}
+   if(bank){for(const [f,e] of [[0,-1],[1,1]]){const s=k=>{const a=at(k,f,-.05),b=at(k,1-f),L=Math.hypot(a[0]-b[0],a[2]-b[2]),o=9,x=a[0]+(a[0]-b[0])/L*o,y=a[2]+(a[2]-b[2])/L*o;return [a,[x,floor(x,y)-.1,y]]},[a,b]=s(i),[c,g]=s(i+1);quad(a,c,g,b,e<0?grass:grass.map(v=>v*.86))}continue}
+   // 桁: 張り出しの裏・側面・底。橋の下の地面は、写真に写った路面を隠す日陰の色
+   const k0=2.6*m;face(i,i+1,k0,-2.1,-.5,girder);face(i,i+1,1-k0,-2.1,-.5,girder);band(i,i+1,0,k0,-.5,girder.map(v=>v*.8));band(i,i+1,1-k0,1,-.5,girder.map(v=>v*.8));band(i,i+1,k0,1-k0,-2.1,under);
+   {const G=(k,f)=>{const p=at(k,f);return [p[0],floor(p[0],p[2])+.07,p[2]]};for(let f=0;f<4;f++)quad(G(i,f/4),G(i,(f+1)/4),G(i+1,(f+1)/4),G(i+1,f/4),[.31,.32,.32])}
+   if(r[5]&8)band(i,i+1.5/step,.012,.988,.07,[.66,.65,.60]);
+   // 橋脚: 横の梁と 2 本の柱
+   if(r[5]&1){const a=Math.atan2(r[1]-r[3],r[0]-r[2]),c=at(i,.5),W=width(r);sceneryBox(c[0],c[2],c[1]-3.3,W-6.5,1.2,1.5,a,girder.map(v=>v*.93));for(const f of [.27,.73]){const p=at(i,f),g=floor(p[0],p[2])-.3;if(p[1]-3.3>g)sceneryBox(p[0],p[2],g,2.6,p[1]-3.3-g,1.4,a,[.64,.65,.64])}}
+   // 橋台: 盛り土に変わる所の壁
+   if(!bank&&q[5]&2){const L=at(i+1,0),S=at(i+1,1),g=p=>[p[0],floor(p[0],p[2])-.3,p[2]];quad(g(L),g(S),S,L,concrete)}
+  }
+  // 車線の破線(8m の線を 20m おき)
+  {let run=0;const S=[0];for(let i=1;i<n;i++){run+=Math.hypot(R[i][0]-R[i-1][0],R[i][1]-R[i-1][1]);S.push(run)}const row=v=>{let i=0;while(i<n-2&&v>S[i+1])i++;return i+(v-S[i])/(S[i+1]-S[i])},w=.15/width(R[0]);for(let v=4;v+8<run;v+=20)for(const f of [.287,.705])band(row(v),row(v+8),f-w,f+w,.05,white)}
+  // 照明(約 48m おき、北と南)
+  for(let i=2;i<n-1;i+=4)for(const [f,e] of [[.004,1],[.996,-1]]){const p=at(i,f,1),q=at(i,.5),L=Math.hypot(q[0]-p[0],q[2]-p[2]),a=Math.atan2(q[2]-p[2],q[0]-p[0]),x=(q[0]-p[0])/L,y=(q[2]-p[2])/L;sceneryBox(p[0],p[2],p[1],.2,9,.2,a,[.70,.72,.72]);sceneryBox(p[0]+x*1.1,p[2]+y*1.1,p[1]+8.9,2.4,.14,.14,a,[.70,.72,.72]);sceneryBox(p[0]+x*2.3,p[2]+y*2.3,p[1]+8.8,.9,.2,.35,a,[.90,.91,.88])}
+ }
+}
 function scenery(d,selected,terrain=null){
  const floor=(x,y)=>terrain?terrain.at(x,y):ground;
  const points=[];const collect=x=>{if(!Array.isArray(x))return;if(x.length>=3&&x.slice(0,3).every(Number.isFinite)){points.push(x);return}for(const v of x)collect(v)};
@@ -1100,7 +1132,7 @@ function scenery(d,selected,terrain=null){
  if(!site)return ground;
  const [ox,oy,sx,sy]=site.map;
  const point=([u,v])=>[(u-ox)*sx,(oy-v)*sy];
- if(document.querySelector('#showBuildings').checked){if(d.name==='中山競馬場')nakayamaSaddling(floor);
+ if(document.querySelector('#showBuildings').checked){if(d.name==='中山競馬場')nakayamaSaddling(floor);drawHighways(d,floor);
   // 外周の家並み(7 番目の値 style が 1〜24)は、落ち着いた屋根 6 色 × 壁 4 色の切妻屋根で描く(12/23 ユーザーの指摘: 白い箱が並んでツブツブに見えた)。
   const roofColors=[[.34,.36,.39],[.38,.45,.53],[.48,.35,.28],[.56,.32,.27],[.36,.45,.39],[.60,.61,.60]],wallColors=[[.84,.81,.73],[.88,.88,.86],[.76,.71,.62],[.66,.67,.66]];
   const shade=(c,k)=>c.map(v=>v*k);

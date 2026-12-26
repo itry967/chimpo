@@ -169,6 +169,23 @@ table.res tr.in td { background: var(--accent-soft); }
 .review .lapsec { margin-bottom: 10px; }
 .review .rvgrid { align-items: start; }
 .review h4 { margin: 4px 0 6px; font-size: 13px; color: var(--muted); }
+/* コーナー通過順位(レース回顧=推定・展開予想=予想。12/26) */
+.review .card > h3 { margin: 0 0 4px; font-size: 14px; }
+.cnr { margin: 8px 0 10px; }
+.cnr h4 { margin: 4px 0 6px; font-size: 13px; color: var(--muted); }
+.cnr table { width: auto; max-width: 100%; border-collapse: collapse; }
+.cnr th, .cnr td { border: 1px solid var(--line); padding: 5px 10px; text-align: left; vertical-align: middle; }
+.cnr th { background: var(--accent-soft); color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; position: static; }
+.cnr td { white-space: normal; overflow-wrap: anywhere; font-weight: 600; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.cnr .p1, .cnr .p2, .cnr .p3 { display: inline-block; min-width: 1.7em; padding: 0 4px; border-radius: 4px; text-align: center; letter-spacing: 0; }
+.cnr .p1 { background: var(--accent); color: var(--panel); }
+.cnr .p2 { background: var(--accent-soft); color: var(--accent); }
+.cnr .p3 { color: var(--accent); box-shadow: inset 0 0 0 1px var(--line); }
+.cnr details { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.cnr summary { cursor: pointer; }
+.cnr details dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 6px 0; }
+.cnr details dt { font-weight: 700; color: var(--text); }
+.cnr details dd { margin: 0; }
 .quality { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 2px 0 12px; }
 .quality .ql { color: var(--muted); font-size: 13px; }
 .quality .qs { font-size: 26px; }

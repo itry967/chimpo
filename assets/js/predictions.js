@@ -1671,6 +1671,77 @@ function travelTd(v, min) {
   const d = min != null ? v - min : null;
   return `${Math.round(v).toLocaleString()}m${d != null && d >= 0.5 ? ` <span class="dim" title="このレースでいちばん短い馬(${Math.round(min).toLocaleString()}m)より何m長く走るか">+${Math.round(d)}</span>` : ""}`;
 }
+// コーナー通過順位(12/26 ユーザーの指示「レース回顧には推定、展開予想には予想のコーナー通過順位を」)。書き方は JRA の表記に合わせる:
+// 「,」1馬身以上2馬身未満・「-」2〜5馬身・「=」5馬身以上・( ) は1馬身未満で並んだ馬群(内側の馬番から)・* は馬群の先頭。
+// 差の数字は各馬のペースの CSV の目安(並び 0.2・「,」0.7・「-」2・「=」5。ml/pace_est.py)の尺度で、間の値で区切る
+const CORNER_CUT = [0.45, 1.35, 3.5];
+// list: [{u: 馬番, gap: 先頭からの差}]。star: 先頭の馬群に付ける * の馬番(無ければ付けない)。inner: 馬群の中を馬番の順に並べる(予想)。cls: 馬番 → p1〜p3
+function cornerLine(list, { star = null, inner = false, cls = () => "" } = {}) {
+  const s = [...list].sort((a, b) => a.gap - b.gap || a.u - b.u), groups = [];
+  s.forEach((x, i) => {
+    const d = i ? x.gap - s[i - 1].gap : 0;
+    const g = groups[groups.length - 1];
+    if (i && d < CORNER_CUT[0] && (!inner || x.gap - g.top < 0.9)) g.h.push(x.u);   // 予想は細かい差が続くので、1つの馬群の幅に上限を付ける
+    else groups.push({ sep: !i ? "" : d < CORNER_CUT[1] ? "," : d < CORNER_CUT[2] ? "-" : "=", h: [x.u], top: x.gap });
+  });
+  const one = u => { const c = cls(u); return c ? `<span class="${c}">${u}</span>` : String(u); };
+  return groups.map((g, i) => {
+    if (inner) g.h.sort((a, b) => a - b);
+    const pack = g.h.length > 1, prevPack = i > 0 && groups[i - 1].h.length > 1;
+    const sep = g.sep === "," && (pack || prevPack) ? "" : g.sep;      // JRA の表記と同じく、( ) の隣の「,」は書かない
+    return sep + (i ? "<wbr>" : "") + (pack ? `(${g.h.map(u => (i === 0 && u === star ? "*" : "") + one(u)).join(",")})` : one(g.h[0]));
+  }).join("");
+}
+function cornerTable(head, lines, names, note) {
+  if (!lines.length) return "";
+  return `<div class="cnr"><h4>${head}</h4><table>${lines.map(([k, t]) => `<tr><th>${k}コーナー</th><td>${t}</td></tr>`).join("")}</table>` +
+    `<details><summary>${names.map((n, i) => `<span class="p${i + 1}">${n}</span>`).join(" ")}　記号の見方</summary><dl>` +
+    `<dt>,</dt><dd>前の馬との間が1馬身以上2馬身未満(馬群の( )の隣では省く)</dd><dt>-</dt><dd>2馬身以上5馬身未満</dd><dt>=</dt><dd>5馬身以上</dd>` +
+    `<dt>( )</dt><dd>1馬身未満の間隔で並んだ馬群。内側の馬番から</dd><dt>*</dt><dd>先頭の馬群の中で、先頭の馬</dd></dl>${note}</details></div>`;
+}
+// レース回顧: 各馬のペースの CSV にある「コーナーごとの先頭からの差」から並びを組み直す
+function reviewCornersHTML(rid, res) {
+  const pe = state.paceEst.get(rid);
+  if (!pe?.length) return "";
+  const by = new Map(res.map(r => [+r["馬番"], r]));
+  const ks = [1, 2, 3, 4].filter(k => pe.some(r => num(r[`${k}角の差_馬身`]) != null));
+  const lines = ks.map((k, i) => {
+    const list = pe.map(r => ({ u: +r["馬番"], gap: num(r[`${k}角の差_馬身`]) })).filter(x => x.gap != null);
+    // 先頭の馬: 結果の「通過」(終わりが4コーナー)でこのコーナーが1番手の馬が1頭だけなら、その馬
+    const top = list.filter(x => { const v = String(by.get(x.u)?.["通過"] || "").split("-").filter(Boolean); return +v[v.length - ks.length + i] === 1; });
+    return [k, cornerLine(list, { star: top.length === 1 ? top[0].u : null, cls: u => { const j = num(by.get(u)?.["着順"]); return j >= 1 && j <= 3 ? `p${j}` : ""; } })];
+  });
+  return cornerTable("コーナー通過順位(推定)", lines, ["1着", "2着", "3着"], `<div class="note">レースの通過順位の区切りから出した目安の差を並べ直したもの。</div>`);
+}
+// 最初に通過順位が付くコーナー(2019〜2023年の成績で確かめた。新潟の芝1000mは直線だけなので無い)
+function firstCorner(jyo, turf, dist, outer) {
+  if (!dist || (turf && jyo === "04" && dist === 1000)) return null;
+  if (!turf) return dist <= 1600 ? 3 : 1;
+  if (dist === 1500 || (dist === 1600 && (jyo === "06" || jyo === "07")) || (jyo === "05" && (dist === 1800 || dist === 2000))) return 2;
+  if (dist <= 1600 || (dist === 1800 && ["04", "08", "09"].includes(jyo)) || (jyo === "04" && dist === 2000 && outer)) return 3;
+  return 1;
+}
+// 先頭から最後方までの長さ ÷ (頭数 − 1)。上の尺度での中央値(2023年1〜6月)。[9頭以下, 13頭以下, 14頭以上]
+const CORNER_SPREAD = { "芝": [[.84, .68, .60], [.61, .54, .53]], "ダート": [[.90, .77, .68], [.88, .71, .67]] };
+// 展開予想: 最初のコーナーと4コーナーの位置の予想(0 = 先頭、1 = 最後方)を、その頭数でふつうの隊列の長さに広げて並べる。間のコーナーは2つの間をとる
+function predictedCornersHTML(rid, rows) {
+  const info = state.info.get(rid) || {}, surf = info["芝ダ"] || rows[0]?.["芝ダ"], sp = CORNER_SPREAD[surf];
+  const k0 = sp && firstCorner(rid.slice(8, 10), surf === "芝", num(info["距離"]), info["内外"] === "外");
+  const h = activeRows(rows).map(r => ({ u: +r.umaban, a: num(r["前半の位置の予想"]), b: num(r["4角の位置の予想"]), rank: num(r["平均_順位"]) })).filter(x => x.a != null && x.b != null);
+  if (!k0 || h.length < 2) return "";
+  const size = h.length <= 9 ? 0 : h.length <= 13 ? 1 : 2;
+  const stretch = (key, per) => { const v = h.map(x => x[key]), lo = Math.min(...v), w = Math.max(...v) - lo; return v.map(x => w > 0 ? (x - lo) / w * per * (h.length - 1) : 0); };
+  const A = stretch("a", sp[0][size]), B = stretch("b", sp[1][size]);
+  const lines = [];
+  for (let k = k0; k <= 4; k++) {
+    const t = (k - k0) / (4 - k0), list = h.map((x, i) => ({ u: x.u, gap: A[i] * (1 - t) + B[i] * t }));
+    const lo = Math.min(...list.map(x => x.gap));
+    list.forEach(x => { x.gap -= lo; });
+    lines.push([k, cornerLine(list, { inner: true, star: list.find(x => x.gap === 0).u, cls: u => { const j = h.find(x => x.u === u).rank; return j >= 1 && j <= 3 ? `p${j}` : ""; } })]);
+  }
+  return cornerTable("コーナー通過順位(予想)", lines, ["予想1位", "予想2位", "予想3位"],
+    `<div class="note">各馬の最初のコーナーと4コーナーの位置の予想を並べたもの。間のコーナーは2つの間をとった目安。馬の間隔は、同じくらいの頭数のレースのふつうの隊列の長さに合わせた目安で、馬群の中は馬番の順。</div>`);
+}
 function paceEstHTML(rid, res) {
   const pe = state.paceEst.get(rid);
   if (!pe?.length) return "";
@@ -1691,7 +1762,7 @@ function paceEstHTML(rid, res) {
     return x => x == null ? null : 1 + v.filter(y => y < x - 1e-9).length; };
   const rk = Object.fromEntries(["前半_残り600まで", "推定_1000m通過", "推定_600m通過", "上がり3F", ...[1, 2, 3, 4].map(k => `${k}角の差_馬身`)].map(c => [c, rankOf(c)]));
   const withRank = (col, text, r) => { const n = rk[col](num(r[col])); return n == null ? text : `${text} <span class="dim" title="その時の順位(推定)">(${n})</span>`; };
-  let h = `<div class="card" data-pop="各馬のペース" style="margin-top:8px"><h4 style="margin:0 0 4px">各馬のペース(推測)</h4>` +
+  let h = `<div class="card" data-shut="1" style="margin-top:8px"><h3>各馬のペース(推測)</h3>` +
     `<div class="kpis">` + kpi(lead != null ? lead.toFixed(1) : "-", `先頭の${label}`) + kpi(second != null ? second.toFixed(1) : "-", `2番目に速い馬の${label}`) +
     kpi(med != null ? med.toFixed(1) : "-", `真ん中の馬の${label}`) +
     kpi(lead != null && med != null ? `+${(med - lead).toFixed(1)}秒` : "-", "先頭と真ん中の差") + `</div>` +
@@ -1788,6 +1859,7 @@ function renderReview(rid, rows) {
     if (x.pending) h += `<dt>${label}の精算待ち</dt><dd>${x.pending}点</dd>`;
   }
   h += `</dl></div></div>`;
+  h += reviewCornersHTML(rid, res);
   h += paceEstHTML(rid, res);
   // 馬ごとの予想と結果
   h += `<div class="scroll"><table class="rvt domsort"><tr><th class="n">着</th><th class="n mark-col" title="出走馬の表などで自分で付けた印(◎ 〇 ▲ △ ★ ✓ 消)。印の順で並べられる">印</th><th class="n">馬番</th><th>馬名</th><th class="n">予想</th><th class="n" title="予想順位 − 着順。プラスは予想より上">差</th>` +
@@ -2520,7 +2592,7 @@ function readSavedPopouts() {
 function writeSavedPopouts(names) {
   try { names.length ? sessionStorage.setItem("keiba-viewer:popouts", JSON.stringify(names)) : sessionStorage.removeItem("keiba-viewer:popouts"); } catch (e) {}
 }
-let racePopoutPending = readSavedPopouts();   // 読み込んだときに一度だけ読む
+let racePopoutPending = readSavedPopouts().filter(n => n !== "各馬のペース");   // 各馬のペースは開閉だけにした(12/26)。   // 読み込んだときに一度だけ読む
 window.addEventListener("pagehide", () => {
   writeSavedPopouts([...new Set([...racePopouts.keys(), ...racePopoutPending])]);
   closeRacePopouts();
@@ -2641,7 +2713,7 @@ function mountRacePopouts(rid, refreshing) {
     bar.append(x);
     document.getElementById("main").prepend(bar);
   }
-  // 回顧の中のレースレベル・各馬のペースも、親カードを移動した後で参照できる。
+  // 回顧の中のレースレベルも、親カードを移動した後で参照できる。
   for (const [name, p] of racePopouts) {
     if (p.win.closed) restoreRacePopout(name);
     else showRacePopout(p, cards.get(name), rid, refreshing);
@@ -2759,7 +2831,7 @@ function renderRace(rid, refreshing = false) {
   const bias = bItems.length ? biasPanel(bItems, bNorm, ra && (ra.inner != null || ra.front != null) ? { ...ra, name: "このRの結果" } : null, [...todayPt, ...stateBiasPts(rid)],
     "馬場傾向マップ", blockTrail(rid.slice(0, 8), rid.slice(8, 10), rSurf)) : "";
   const tenkaiCard = `<div class="card" data-pop="展開予想" data-fold="baba-tenkai"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">展開予想${updTag("予想", rid)}</h3>${favBox}</div>${favNote}` +
-    `${pace || `<span class="muted">列がありません</span>`}` +
+    `${pace || `<span class="muted">列がありません</span>`}` + predictedCornersHTML(rid, rows) +
     (pace ? `<div class="note">目安(札)は検証期間(2019〜2023年)の同じ芝ダのレースと比べたもの。ペース予想の数字はコースの基準タイムとの差で、ふつうのレースでも前に行く馬は基準より少し速い(平均は下の行のとおり)ので、札はそれと比べた速さ。逃げ・先行馬が多くペースが速いと差しが届きやすく、少なく遅いと前が残りやすい。</div>` : "") +
     `</div>`;
   const today = todayBiasRows(r0, rid);

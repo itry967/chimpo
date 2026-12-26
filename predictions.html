@@ -118,7 +118,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListe
           <li>ページを開いたとき・再読み込み(F5)したとき</li>
           <li>開催日は、開いている間5分おきと、ほかのアプリから戻ったとき</li>
         </ul>
-        <p>更新があれば、開催日は自動で取り込みます(それ以外の日は取り込むか聞きます)。Google のログインは1時間ほどで切れるので、切れたら「再ログイン」を押してください。</p>
+        <p>更新があれば、開催日は自動で取り込みます(それ以外の日は取り込むか聞きます)。Google のログインは1時間ほどで切れるので、切れたら「再ログイン」を押してください。「ログインだけ」を選ぶと、日付を選ばずに自動更新を続けられます。</p>
       </div>
     </section>
     <section class="timing-section">
@@ -227,6 +227,6 @@ async function loadNotices(table, url) {
 </div>
 <div id="navResize" title="つかんで左右に動かすと、レース一覧の幅を変えられる(ダブルクリックで元の幅)"></div>
 <script src="./sim/race_sim.js?v=20261218-modes"></script>
-<script src="./assets/js/predictions.js?v=20261226-lap"></script>
+<script src="./assets/js/predictions.js?v=20261226-login"></script>
 </body>
 </html>

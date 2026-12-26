@@ -6,6 +6,7 @@ const DRIVE_API = "https://www.googleapis.com/drive/v3/files";
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/userinfo.email";
 const statusEl = document.getElementById("status");
 const loginButton = document.getElementById("login");
+const loginModeBox = document.getElementById("loginMode");
 const selectionPanel = document.getElementById("selection");
 const dateSelect = document.getElementById("date");
 if (window.parent !== window && new URLSearchParams(location.search).get("embedded") === "1") document.body.classList.add("embedded");   // ビューアのダイアログの中
@@ -26,6 +27,7 @@ const targetedRaceUpdate = /^\d{8}$/.test(targetDate) && /^.+_\d{2}R$/.test(targ
 const checkMode = requestParams.get("check") === "1";
 const autoMode = requestParams.get("auto") === "1";
 const SESSION_KEY = "drive-session";       // sessionStorage: タブを閉じると消える。トークンの期限は約1時間
+const LOGIN_MODE_KEY = "drive-login-mode"; // localStorage: ログインのあとの前回の選び方(fetch = データを取得する・login = ログインだけ)
 const SCOPE_KEY = "drive-last-scope";      // localStorage: 前回まとめて取得した日付と種類
 
 function status(message, loading=false) {
@@ -50,6 +52,7 @@ function waitForGoogleIdentity() {
       error_callback: error => {
         busy=false;
         loginButton.disabled=false;
+        loginModeBox.disabled=false;
         status("Googleログインを完了できませんでした: " + (error?.message || error?.type || "不明なエラー"));
       }
     });
@@ -59,10 +62,38 @@ function waitForGoogleIdentity() {
     setTimeout(waitForGoogleIdentity, 150);
   }
 }
+// ログインの前に「データを取得する」か「ログインだけ(自動更新の延長)」を選ぶ(2026-12-26 ユーザーの指示)
+// 最初の選択: 「再ログイン」から(login=1)は ログインだけ、日付の指定があるときは 取得、それ以外は前回の選び方
+function loginMode() {
+  return loginModeBox.querySelector("input:checked")?.value === "login" ? "login" : "fetch";
+}
+function setupLoginMode() {
+  let mode = "";
+  try { mode = localStorage.getItem(LOGIN_MODE_KEY) || ""; } catch (_) {}
+  if (requestParams.get("login") === "1") mode = "login";
+  else if (/^\d{8}$/.test(targetDate)) mode = "fetch";
+  loginModeBox.querySelector('input[value="' + (mode === "login" ? "login" : "fetch") + '"]').checked = true;
+  loginModeBox.addEventListener("change", () => {
+    try { localStorage.setItem(LOGIN_MODE_KEY, loginMode()); } catch (_) {}
+  });
+}
+setupLoginMode();
+// ログインだけ: 日付は聞かずに、ビューアへ戻る。続きの更新の確認はビューアがする
+function finishLoginOnly() {
+  if (!loadSession()) throw new Error("ログインの情報をこのブラウザに保存できませんでした。「データを取得する」を選んでください。");
+  if (window.parent !== window && requestParams.get("embedded") === "1") {
+    status("ログインしました。ビューアに戻ります…", true);
+    window.parent.postMessage({type:"drive-login-complete"}, location.origin);
+  } else {
+    status("ログインしました。ビューアを開いています…", true);
+    location.href = "./predictions.html";
+  }
+}
 loginButton.addEventListener("click", () => {
   if (!tokenClient || busy) return;
   busy = true;
   loginButton.disabled = true;
+  loginModeBox.disabled = true;   // ログインの途中で選び方が変わらないように
   status("Googleログインを待っています…", true);
   // 通常の取得では既存のGoogleセッションを利用する。アカウント変更時だけ選択画面を出す。
   if (accountSelectionRequested) tokenClient.requestAccessToken({prompt:"select_account"});
@@ -73,6 +104,7 @@ async function handleTokenResponse(response) {
   if (response.error || !response.access_token) {
     busy=false;
     loginButton.disabled=false;
+    loginModeBox.disabled=false;
     status("Google認証に失敗しました: " + (response.error_description || response.error || "アクセストークンを取得できませんでした"));
     return;
   }
@@ -80,11 +112,13 @@ async function handleTokenResponse(response) {
     accessToken = response.access_token;
     accountEmail = await getAccountEmail(accessToken);
     saveSession(accessToken, accountEmail, response.expires_in);
+    if (loginMode() === "login") { finishLoginOnly(); return; }
     status("日付データを確認中…", true);
     await loadDateFolders();
     if (!dateFolders.length) throw new Error("predictions直下にYYYYMMDD形式の日付フォルダが見つかりません。");
     renderDateFolders();
     selectionPanel.hidden = false;
+    loginModeBox.hidden = true;    // もうログインは済んだので、選ぶのは日付だけ
     // 種類を選ぶ欄は使わない(1日分をまとめて取るので。2026-11-15)
     document.querySelector(".selection-heading").hidden = true;
     categoryList.hidden = true;
@@ -101,10 +135,12 @@ async function handleTokenResponse(response) {
     status("取得する日付を選んでください。");
   } catch (error) {
     console.error(error);
-    status("データ一覧情報を取得できませんでした。\n" + (error?.message || error) + "\n\n共有設定を確認してください。");
+    if (loginMode() === "login") status("ログインを完了できませんでした。\n" + (error?.message || error));
+    else status("データ一覧情報を取得できませんでした。\n" + (error?.message || error) + "\n\n共有設定を確認してください。");
   } finally {
     busy=false;
     loginButton.disabled=false;
+    loginModeBox.disabled=false;
     // 初期チェック状態のままでも、認証処理完了後に取得ボタンを有効化する。
     updateDownloadButton();
   }

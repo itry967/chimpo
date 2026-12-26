@@ -7,6 +7,12 @@ button{cursor:pointer;background:#8ab4f8;color:#102039}
 button:disabled{opacity:.55;cursor:wait}
 .status{margin-top:16px;padding:12px;border-radius:9px;background:#111b2b;white-space:pre-wrap;overflow-wrap:anywhere;min-height:48px;font-size:14px}
 .small{font-size:12px;color:#9eacc0}.spinner{display:inline-block;width:14px;height:14px;border:2px solid #ffffff55;border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px;margin-right:7px}
+.login-mode{display:grid;gap:8px;margin:0 0 16px;padding:0;border:0;min-width:0}.login-mode[hidden]{display:none}
+.login-mode legend{padding:0 0 6px;font-size:13px;color:#c5cfdd}
+.login-mode label{display:flex;align-items:center;gap:11px;padding:11px 13px;border:1px solid #43536b;border-radius:10px;cursor:pointer}
+.login-mode label:has(input:checked){border-color:#8ab4f8;background:#233b5c}
+.login-mode input{width:18px;height:18px;margin:0;flex:none;accent-color:#8ab4f8}
+.login-mode b{display:block;font-size:15px}.login-mode small{display:block;margin-top:2px;font-size:12px;line-height:1.5;color:#c5cfdd}
 .field-label{display:block;font-size:13px;color:#c5cfdd;margin:0 0 6px}
 select{background:#111b2b;color:#f4f6fb;border:1px solid #43536b}
 .selection-heading{display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px;font-size:14px}

@@ -13,12 +13,17 @@
   <meta name="theme-color" content="#d81e1e">
   <script>/* Web アプリ(PWA)。sw.js を参照 */ if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));</script>
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-  <link rel="stylesheet" href="./assets/css/login.css?v=20261117b">
+  <link rel="stylesheet" href="./assets/css/login.css?v=20261226-login">
 </head>
 <body>
 <main>
   <h1>Predictions Viewer</h1>
-  <p>Googleアカウントでログインし、取得する日付とデータの種類を選択してください。選択した範囲だけを差分取得します。</p>
+  <p>Googleアカウントでログインします。ログインのあとにすることを選んでください。</p>
+  <fieldset id="loginMode" class="login-mode">
+    <legend>ログインのあと</legend>
+    <label><input type="radio" name="loginMode" value="fetch" checked><span><b>データを取得する</b><small>日付を選んで、その日のデータを取得・更新します</small></span></label>
+    <label><input type="radio" name="loginMode" value="login"><span><b>ログインだけ（自動更新の延長）</b><small>日付は選ばずにビューアへ戻り、自動更新を続けます</small></span></label>
+  </fieldset>
   <button id="login" disabled>Googleでログイン</button>
   <section id="selection" hidden>
     <h2>取得するデータ</h2>
@@ -35,6 +40,6 @@
   <div id="status" class="status" role="status" aria-live="polite">Google認証の準備中…</div>
   <p class="small">データの取得には、管理者から承認されたGoogleアカウントを使用してください。取得したデータはこのブラウザ内で処理します。取得済みの別の日付やレースのデータは保持されます。</p>
 </main>
-<script src="./assets/js/login.js?v=20261223a"></script>
+<script src="./assets/js/login.js?v=20261226-login"></script>
 </body>
 </html>

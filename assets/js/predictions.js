@@ -3975,7 +3975,11 @@ function setupHorseSort(root, rid) {
   root.querySelectorAll("th.sortable").forEach(th => th.onclick = () => {
     const i = +th.dataset.sort, cur = horseSortState(rid);
     state.horseSort = { i, dir: cur.i === i ? -cur.dir : horseCols(rid)[i][2], resultsVisible: hasHorseResults(rid), jump: isJumpRace(rid) };
-    renderRace(rid);
+    // 並べ替えても、表の左右の位置(とページの位置)は押したときのまま(12/26 ユーザーの指示)。別ウインドウに出しているときも同じ
+    const x = th.closest(".scroll")?.scrollLeft || 0;
+    keepScroll(() => renderRace(rid));
+    const box = raceOne(".horse-table")?.closest(".scroll");
+    if (box) box.scrollLeft = x;
   });
 }
 // 枠の色(JRA の枠番: 8頭以下は馬番 = 枠番。9頭以上は外の枠から1頭ずつ多くなる)
@@ -7421,7 +7425,7 @@ function handleDriveCheck(check) {
   driveCheckPeriodic = false;
   if (check.result === "login") {
     driveNeedsLogin = true;
-    if (state.races.size) showDriveToast("更新の確認には再ログインが必要です", {button:"再ログイン", onButton:() => openDriveUpdate()});
+    if (state.races.size) showDriveToast("更新の確認には再ログインが必要です", {button:"再ログイン", onButton:() => openDriveUpdate(new URLSearchParams({login:"1"}))});
     return;
   }
   if (check.result !== "update") return;
@@ -7458,7 +7462,8 @@ function openDriveUpdate(params = new URLSearchParams()) {
   stopBackgroundFrame();
   driveToastEl.hidden = true;
   params.set("embedded", "1");
-  driveUpdateFrame.src = "./index.html?" + params.toString();
+  document.getElementById("driveUpdateTitle").textContent = params.get("login") === "1" ? "再ログイン" : "データを更新";
+  driveUpdateFrame.src = "./index.html?" + params.toString();   // login=1 は「ログインだけ」を最初に選んでおく印。トークンなどは付けない
   driveUpdateDialog.showModal();
 }
 document.getElementById("driveUpdateClose").onclick = () => driveUpdateDialog.close();
@@ -7478,6 +7483,13 @@ window.addEventListener("message", async event => {
   } else if (type === "drive-update-failed" && fromBackground) {
     stopBackgroundFrame();
     showDriveToast("自動更新できませんでした。前のデータを表示しています", {hideAfter:8000});
+  } else if (type === "drive-login-complete" && fromDialog) {
+    // 「ログインだけ」が済んだ(12/26 ユーザーの指示): データは取らずに自動更新を再開し、更新の確認を1回だけする
+    driveNeedsLogin = false;
+    driveUpdateDialog.close();
+    updateAutoLamp();
+    showDriveToast("ログインしました。自動更新を続けます", {hideAfter:5000});
+    checkDriveUpdate();
   } else if (type === "drive-update-complete") {
     driveNeedsLogin = false;
     driveLastCheck = Date.now();
@@ -7519,7 +7531,7 @@ async function applyDriveUpdate() {
   }
 }
 document.getElementById("driveReload").onclick = () => {
-  if (window.confirm("その日のデータを Google Drive から取得・更新します。よろしいですか？")) openDriveUpdate();
+  if (window.confirm("Google にログインします。次の画面で「データを取得する」か「ログインだけ」を選べます。よろしいですか？")) openDriveUpdate();
 };
 document.getElementById("bandOpen").onclick = () => {
   if (!state.band) return;

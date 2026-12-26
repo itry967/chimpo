@@ -1708,7 +1708,8 @@ function reviewCornersHTML(rid, res) {
   const lines = ks.map((k, i) => {
     const list = pe.map(r => ({ u: +r["馬番"], gap: num(r[`${k}角の差_馬身`]) })).filter(x => x.gap != null);
     // 先頭の馬: 結果の「通過」(終わりが4コーナー)でこのコーナーが1番手の馬が1頭だけなら、その馬
-    const top = list.filter(x => { const v = String(by.get(x.u)?.["通過"] || "").split("-").filter(Boolean); return +v[v.length - ks.length + i] === 1; });
+    // 競走中止の馬は通過が途中までなので、頭から数える
+    const top = list.filter(x => { const v = String(by.get(x.u)?.["通過"] || "").split("-").filter(Boolean); return +v[Math.max(0, v.length - ks.length) + i] === 1; });
     return [k, cornerLine(list, { star: top.length === 1 ? top[0].u : null, cls: u => { const j = num(by.get(u)?.["着順"]); return j >= 1 && j <= 3 ? `p${j}` : ""; } })];
   });
   return cornerTable("コーナー通過順位(推定)", lines, ["1着", "2着", "3着"], `<div class="note">レースの通過順位の区切りから出した目安の差を並べ直したもの。</div>`);
@@ -2622,9 +2623,9 @@ function openRacePopout(card, rid) {
   css.textContent = `
     body { display:block; margin:0; height:auto; overflow:auto }
     main#main { padding:8px; margin:0; width:auto; overflow:visible }
-    #main > [data-pop] > .fold-card, #main > [data-pop] > div > .fold-card { pointer-events:none }
+    #main > [data-pop] > .fold-card, #main > [data-pop] > div:not(.card) > .fold-card { pointer-events:none }
     #main .fold-card > * { pointer-events:auto }
-    #main > [data-pop] > .fold-card > .fold-mark, #main > [data-pop] > div > .fold-card > .fold-mark,
+    #main > [data-pop] > .fold-card > .fold-mark, #main > [data-pop] > div:not(.card) > .fold-card > .fold-mark,
     #main > [data-pop] .pop-btn { display:none }
     #main > [data-pop] [data-pop] .pop-btn { display:inline-block }
   `;

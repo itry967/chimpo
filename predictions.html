@@ -41,6 +41,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListe
   <button id="navToggle" title="レース一覧を開く・たたむ" aria-label="レース一覧を開く・たたむ">レース一覧</button>
   <h1>予想ビューア</h1>
   <a href="./course.html" target="_blank" rel="opener" style="order:2;display:inline-block;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 9px;text-decoration:none">コース模型</a>
+  <a href="./ratings.html" target="_blank" rel="opener" style="order:2;display:inline-block;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 9px;text-decoration:none">レーティング一覧</a>
   <button id="cautionOpen" title="予想をご利用いただく際の注意点">⚠️ 注意点</button>
   <button id="noticeOpen" title="お知らせ(更新の連絡など)">📢 お知らせ<span class="notice-new" hidden></span></button>
   <button id="bandOpen" title="自信の区分ごとの回収率を表示" hidden><span class="lbl-l">自信の区分ごとの回収率</span><span class="lbl-s">回収率</span></button>
@@ -228,6 +229,6 @@ async function loadNotices(table, url) {
 <div id="navResize" title="つかんで左右に動かすと、レース一覧の幅を変えられる(ダブルクリックで元の幅)"></div>
 <script src="./sim/race_sim.js?v=20261218-modes"></script>
 <script src="./sim/formation_view.js?v=20261226-4"></script>
-<script src="./assets/js/predictions.js?v=20261226-form"></script>
+<script src="./assets/js/predictions.js?v=20261226-rate"></script>
 </body>
 </html>

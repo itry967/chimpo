@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>レーティング一覧 | 予想ビューア</title>
+<!-- レーティング一覧(2026-12-26 ユーザーの指示)。keiba-data の analysis/viewer/ratings.html と公開用の ratings.html は同じ中身。
+     データは keiba_analysis.ml.rating_list が作る。ローカルはサーバから、公開用は Google Drive(ログインした人だけ)から読む。表示だけ -->
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--text:#1d2330;--muted:#687385;--line:#dbe0e8;--accent:#2f6fde;--accent-soft:#e5eefc;--hi:#177a42;--mid:#8a5a00;--low:#7b8494}
+@media(prefers-color-scheme:dark){:root{--bg:#14171d;--panel:#1c2028;--text:#e4e7ee;--muted:#9098a9;--line:#2c323d;--accent:#6d9cf0;--accent-soft:#23314b;--hi:#5cc98a;--mid:#f0c870;--low:#8d96a8}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 system-ui,-apple-system,"Segoe UI","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif}
+header{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:16px}h2{margin:0 0 4px;font-size:17px}h3{margin:14px 0 4px;font-size:14px}.sp{flex:1}
+a{color:var(--accent)}button,select,input{font:inherit;color:var(--text)}
+button,.btn{display:inline-block;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer;text-decoration:none}
+.btn{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:700}button:hover{border-color:var(--accent)}
+button[aria-pressed=true],button[aria-selected=true]{border-color:var(--accent);background:var(--accent);color:#fff}@media(prefers-color-scheme:dark){button[aria-pressed=true],button[aria-selected=true]{color:#10141b}}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+select,input{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 7px;max-width:100%}
+main{max-width:1280px;margin:12px auto;padding:0 12px 40px}
+.card{margin-bottom:12px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.row{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;margin:8px 0 0}.row label{display:inline-flex;align-items:center;gap:5px}.seg{display:inline-flex;gap:4px}
+.muted,.note{color:var(--muted)}.note{font-size:12.5px;margin:6px 0 0}
+#q{width:210px}#raceSel{max-width:250px}#picked{background:var(--accent-soft);border-radius:8px;padding:6px 10px;margin-top:8px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}table{border-collapse:separate;border-spacing:0;width:100%}
+th,td{padding:5px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;background:var(--panel)}
+th{font-size:12px;color:var(--muted);font-weight:600;vertical-align:bottom}th button{border:0;padding:2px 0;background:none;color:inherit;font:inherit;font-weight:600}th.on,th.on button{color:var(--accent)}
+.l{text-align:left}td small,th small{color:var(--muted);font-weight:400}td b{font-size:15px}
+#list th:nth-child(1),#list td:nth-child(1){position:sticky;left:0;z-index:1;width:46px;min-width:46px;max-width:46px;padding:5px 6px}#list th:nth-child(2),#list td:nth-child(2){position:sticky;left:46px;z-index:1;border-right:1px solid var(--line)}
+.nm{border:0;padding:0;background:none;color:var(--accent);font-weight:700;text-align:left}.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px;font-weight:400}
+.dot{font-size:11px;margin-left:3px}.d高{color:var(--hi)}.d中{color:var(--mid)}.d低{color:var(--low)}
+.more{text-align:center;margin-top:10px}dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);width:min(720px,calc(100vw - 20px));max-height:88vh;padding:16px;overflow:auto}dialog::backdrop{background:#0008}
+dialog .close{float:right}.chart text{fill:var(--muted);font-size:11px}.chart .ln{fill:none;stroke:var(--accent);stroke-width:2}.chart circle{fill:var(--accent);stroke:var(--panel);stroke-width:2}.chart .ax{stroke:var(--line)}
+@media(max-width:640px){header{padding:8px 12px}main{padding:0 8px 30px}.card{padding:10px}th,td{padding:5px 7px}#q{width:100%}.q{width:100%}#list td:nth-child(2){min-width:140px;max-width:42vw;white-space:normal;line-height:1.3}#raceSel,#daySel{max-width:72vw}label.q{white-space:nowrap}}
+</style></head><body>
+<header><h1>レーティング一覧</h1><span class="muted" id="asof"></span><span class="sp"></span><button id="login" hidden>Googleでログイン</button><a class="btn" id="back" href="/viewer/">予想ビューアへ</a></header>
+<main>
+<section class="card">
+<div class="seg" role="tablist" id="tabs" style="flex-wrap:wrap"></div>
+<div class="row"><label class="q">名前で検索 <input id="q" type="search" placeholder="馬・騎手・調教師・馬主の名前" autocomplete="off"></label>
+<label>日付 <select id="daySel"><option value="">指定なし</option></select></label><label>レース <select id="raceSel" disabled><option value="">日付を選んでください</option></select></label></div>
+<div id="picked" hidden></div>
+<div class="row" id="filters"></div>
+<p class="note" id="status" aria-live="polite">データを読み込んでいます…</p></section>
+<section class="card" id="listCard" hidden><div class="scroll"><table id="list"></table></div><div class="more"><button id="more">もっと見る</button></div></section>
+<section class="card"><p class="note" style="margin:0">値は推定で、JRA の公式レーティングではありません。馬の値は芝とダートで別に計算し、ポンド換算の目安です。騎手・調教師・馬主は、馬の強さから見込まれる着順よりどれだけ上に来たかを、50点を真ん中にして表した点数です(前日までの3年)。確度は走数の目安で、<span class="dot d高">●</span>高 <span class="dot d中">◐</span>中 <span class="dot d低">○</span>低。馬は2走以上で中・5走以上で高、人は40走以上で中・120走以上で高です。</p></section>
+</main>
+<dialog id="dlg" aria-label="馬の値の動き"></dialog>
+<script>
+"use strict";
+const $ = s => document.querySelector(s), esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const JYO = { "01": "札幌", "02": "函館", "03": "福島", "04": "新潟", "05": "東京", "06": "中山", "07": "中京", "08": "京都", "09": "阪神", "10": "小倉" };
+const LOCAL = location.pathname.startsWith("/viewer/"), TABS = ["馬", "騎手", "調教師", "馬主"], PAGE = 100;
+const DATA = {}, st = { tab: "馬", sf: 1, sort: "", desc: true, show: PAGE, day: "", race: "", q: "", conf: "中", dist: "", age: "", sex: "", area: "", cond: "", gone: false };
+const norm = s => String(s ?? "").normalize("NFKC").replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 96)).replace(/[\s・.．]/g, "").toLowerCase();
+const day = d => d ? `${+d.slice(4, 6)}/${+d.slice(6, 8)}` : "", dayY = d => d ? `${d.slice(0, 4)}/${day(d)}` : "";
+const score = v => v == null ? null : Math.max(0, 50 + v * 100), level = n => n >= 120 ? "高" : n >= 40 ? "中" : "低";
+const dot = (lv, tip) => `<span class="dot d${lv}" title="確度 ${lv}${tip ? "(" + tip + ")" : ""}">${{ 高: "●", 中: "◐", 低: "○" }[lv]}</span>`;
+const raceName = r => `${JYO[r[0].slice(8, 10)] || ""}${+r[0].slice(14, 16)}R`;
+
+/* ---- データの読み込み ---- */
+const DRIVE = "https://www.googleapis.com/drive/v3/files", ROOT = "10mpZ9x81Q5I1FOyWS3NF9ojLsIDSTMHT";
+function session() { try { const s = JSON.parse(sessionStorage.getItem("drive-session") || "null"); return s?.token && s.expiresAt - Date.now() > 60000 ? s : null; } catch (_) { return null; } }
+class NeedLogin extends Error {}
+async function driveGet(url) {
+  const s = session(); if (!s) throw new NeedLogin();
+  const r = await fetch(url, { headers: { Authorization: "Bearer " + s.token }, cache: "no-store" });
+  if (r.status === 401) { sessionStorage.removeItem("drive-session"); throw new NeedLogin(); }
+  if (!r.ok) throw Error("Google Drive から読めません (" + r.status + ")");
+  return r;
+}
+async function driveFind(parent, name) {
+  const p = new URLSearchParams({ q: `'${parent}' in parents and name = '${name}' and trashed = false`, fields: "files(id,name)", pageSize: "10", supportsAllDrives: "true", includeItemsFromAllDrives: "true", corpora: "allDrives" });
+  const f = (await (await driveGet(DRIVE + "?" + p)).json()).files || [];
+  if (f.length !== 1) throw Error("レーティング一覧のデータがまだ置かれていません");
+  return f[0].id;
+}
+let folderId = null; const wait = {};
+async function read(name) {
+  if (LOCAL) { const r = await fetch("/viewer/ratings/data/" + name, { cache: "no-cache" }); if (!r.ok) throw Error("レーティング一覧のデータがまだ作られていません"); return r.json(); }
+  if (typeof DecompressionStream === "undefined") throw Error("このブラウザでは圧縮したデータを開けません。iPhone は iOS 16.4 以降でお試しください");
+  folderId = folderId || await driveFind(ROOT, "ratings");
+  const res = await driveGet(`${DRIVE}/${encodeURIComponent(await driveFind(folderId, name + ".gz"))}?alt=media&supportsAllDrives=true`);
+  return JSON.parse(await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).text());
+}
+const load = name => wait[name] = wait[name] || read(name).then(d => DATA[name] = d).catch(e => { delete wait[name]; throw e; });
+const toRows = t => t.rows.map(r => Object.fromEntries(t.cols.map((c, i) => [c, r[i]])));
+
+/* ---- 日付とレースの指定 ---- */
+const racesOf = d => DATA["races.json"]?.日[d] || [];
+const pickedRaces = () => racesOf(st.day).filter(r => !st.race || r[0] === st.race);
+// 指定したレースに出る馬・人: コード → [{r: レース, e: 出走の行}]
+function related() {
+  if (!st.day) return null;
+  const at = { 馬: 1, 騎手: 2, 調教師: 3, 馬主: 4 }[st.tab], m = new Map();
+  for (const r of pickedRaces()) for (const e of r[4]) {
+    if (!e[at] || /^0+$/.test(e[at])) continue;
+    if (st.tab === "馬" && !st.q && !st.race && r[2] !== "障害" && r[2] !== (st.sf === 1 ? "芝" : "ダート")) continue;   // 1日分は、その芝ダのレースに出る馬だけ(障害は両方に出す)
+    if (!m.has(e[at])) m.set(e[at], []); m.get(e[at]).push({ r, e });
+  }
+  return m;
+}
+const horseOf = e => `${e[0] ? e[0] + "番 " : ""}${e[5]}`;
+function outing(list) {   // 出走の列の文字
+  if (st.tab === "馬") return list.map(x => (st.race ? "" : raceName(x.r) + " ") + (x.e[0] ? x.e[0] + "番" : "")).join("・");
+  return st.race ? list.map(x => horseOf(x.e)).join("・") : `${list.length}頭`;
+}
+
+/* ---- 列 ---- */
+const f1 = v => v == null ? '<span class="muted">-</span>' : v.toFixed(1);
+const DIST = { S: "短距離", M: "マイル", I: "中距離", L: "長距離", E: "超長距離" }, DIST_M = { S: "〜1300m", M: "〜1899m", I: "〜2100m", L: "〜2700m", E: "2701m〜" };
+function horseCols() {
+  const c = [["今", "今の強さ", "前日までの走から見た今の値"], ["年", "近1年<br>の最高", "近1年の走でいちばん高かった値と、その距離"], ["前走", "前走"]].map(([k, l, t]) => ({ k, l, t, v: r => r[k],
+    h: r => k === "今" ? `<b>${f1(r.今)}</b>${r.今 == null ? "" : dot(r.確度, `${r.走数 || 0}走${r.地方走数 ? "・地方の走りで補完" : ""}`)}` : k === "年" && r.年 != null ? `${f1(r.年)} <small>${r.年距離}m</small>` : f1(r[k]) }));
+  for (const k of "SMILE") c.push({ k, l: DIST[k] + "<br><small>" + DIST_M[k] + "</small>", t: "この距離の走でいちばん高かった値(全期間)", v: r => r[k], h: r => f1(r[k]) });
+  const d = c.find(x => x.k === st.dist); if (d) { c.splice(c.indexOf(d), 1); c.unshift(d); }
+  return c.concat({ k: "走数", l: "走数", v: r => r.走数, h: r => r.走数 || (r.地方走数 ? `<small>地方${r.地方走数}</small>` : "0") }, { k: "最終", l: "最後に<br>走った日", v: r => r.最終, h: r => dayY(r.最終) },
+    { k: "調教師", l: "調教師", s: 1, v: r => r.調教師, h: r => esc(r.調教師) });
+}
+const LABEL = { "3年": "点数<br><small>3年</small>", "1年": "1年", "通算": "通算", "芝": "芝", "ダート": "ダート", "〜1400": "〜1400m", "〜1800": "〜1800m", "〜2200": "〜2200m", "2201〜": "2201m〜", "障害": "障害" };
+const condName = k => /^場\d\d/.test(k) ? JYO[k.slice(1, 3)] + (k.slice(3) || "（芝ダとも）") : k === "〜1400" || k === "〜1800" || k === "〜2200" || k === "2201〜" ? k + "m" : k;
+function personCols() {
+  const has = new Set(DATA["list.json"][st.tab].cols), ks = ["3年", "1年", "通算", "芝", "ダート", "〜1400", "〜1800", "〜2200", "2201〜", "障害"].filter(k => has.has(k));
+  if (st.cond) { const i = ks.indexOf(st.cond); if (i >= 0) ks.splice(i, 1); ks.unshift(st.cond); }
+  return ks.map((k, i) => ({ k, l: LABEL[k] || condName(k), t: k === "1年" || k === "通算" || k === "障害通算" ? "" : "前日までの3年", v: r => r[k],
+    h: r => { const n = r[k + "_走数"]; if (r[k] == null) return f1(null); const s = f1(score(r[k])); return `${i ? s : `<b>${s}</b>`}${dot(level(n), n + "走")}`; } }))
+    .concat({ k: "走数", l: `走数<br><small>${st.cond ? "この条件" : "3年"}</small>`, v: r => r[(st.cond || "3年") + "_走数"], h: r => (r[(st.cond || "3年") + "_走数"] ?? 0).toLocaleString("ja-JP") });
+}
+const mainKey = () => st.tab === "馬" ? st.dist || "今" : st.cond || "3年";
+const cols = () => { const c = st.tab === "馬" ? horseCols() : personCols(); if (st.day) c.unshift({ k: "出走", l: "出走", s: 1, v: r => r._out, h: r => `<span title="${esc(r._full)}">${esc(r._out)}</span>` }); return c; };
+
+/* ---- 絞り込み ---- */
+function base(tab) { return DATA["rows"][tab]; }
+function rows() {
+  const rel = related(), q = norm(st.q), horse = st.tab === "馬";
+  let r = base(st.tab); if (horse && !q) r = r.filter(x => x.芝ダ === st.sf);   // 名前で探すときは、芝とダートの両方から
+  if (rel) {
+    const seen = new Set();
+    r = r.filter(x => rel.has(x.id)).map(x => { seen.add(x.id); return { ...x, _out: outing(rel.get(x.id)), _full: rel.get(x.id).map(y => raceName(y.r) + " " + horseOf(y.e)).join("、"), _u: rel.get(x.id)[0].e[0] ?? 99 }; });
+    // 値の無い馬(初出走など)も、指定したレースの一覧には出す
+    if (horse) for (const [id, l] of rel) if (!seen.has(id)) { const other = base("馬").find(x => x.id === id) || {}; r.push({ id, 芝ダ: st.sf, 名前: l[0].e[5], 性: other.性 || "", 齢: other.齢 ?? null, 所属: other.所属 || "", 調教師: other.調教師 || "", 最終: other.最終 || "", 走数: 0, 地方走数: 0, 確度: "低", 抹消: 0, _out: outing(l), _full: l.map(y => raceName(y.r)).join("、"), _u: l[0].e[0] ?? 99 }); }
+    if (!horse) for (const [id, l] of rel) if (!seen.has(id)) r.push({ id, 名前: DATA["list.json"].値の無い人?.[st.tab]?.[id] || "(名前なし)", _out: outing(l), _full: l.map(y => raceName(y.r) + " " + horseOf(y.e)).join("、"), _u: l[0].e[0] ?? 99 });
+  }
+  if (q) r = r.filter(x => norm(x.名前).includes(q) || (x.かな && norm(x.かな).includes(q)));
+  if (!q && !rel) {     // 名前・レースで探しているときは、確度が低い馬や引退した人も隠さない
+    if (!st.gone) r = r.filter(x => !(horse ? x.抹消 : x.引退));
+    const ok = st.conf === "高" ? ["高"] : st.conf === "中" ? ["高", "中"] : null;
+    if (ok) r = r.filter(x => ok.includes(horse ? x.確度 : level(x[mainKey() + "_走数"] || 0)));
+  }
+  if (horse) {
+    if (st.dist) r = r.filter(x => rel || x[st.dist] != null);
+    if (st.age) r = r.filter(x => st.age === "6" ? x.齢 >= 6 : x.齢 === +st.age);
+    if (st.sex) r = r.filter(x => x.性 === st.sex);
+    if (st.area) r = r.filter(x => x.所属 === st.area);
+  } else if (st.cond && !rel && !q) r = r.filter(x => x[st.cond] != null);
+  const key = st.sort || mainKey(), col = cols().find(c => c.k === key) || { v: x => x[key] }, dir = st.desc ? -1 : 1;
+  if (key === "出走") return r.sort((a, b) => dir * (st.race ? a._u - b._u : String(a._out).localeCompare(b._out, "ja", { numeric: true })));
+  const empty = v => v == null || v === "";
+  return r.sort((a, b) => { const x = col.v(a), y = col.v(b); if (empty(x) || empty(y)) return empty(x) - empty(y); return dir * (typeof x === "string" ? x.localeCompare(y, "ja") : x - y); });
+}
+
+/* ---- 表示 ---- */
+const opt = (v, l, cur) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(l)}</option>`;
+const sel = (id, label, list) => `<label>${label} <select data-f="${id}">${list.map(([v, l]) => opt(v, l, st[id])).join("")}</select></label>`;
+function drawFilters() {
+  const horse = st.tab === "馬", conf = sel("conf", "確度", [["中", "中以上"], ["高", "高だけ"], ["", "すべて"]]), gone = `<label><input type="checkbox" data-f="gone"${st.gone ? " checked" : ""}> ${horse ? "抹消された馬" : "引退した人"}も出す</label>`;
+  if (horse) {
+    $("#filters").innerHTML = `<span class="seg" role="group" aria-label="芝・ダート">${[[1, "芝"], [2, "ダート"]].map(([v, l]) => `<button data-sf="${v}" aria-pressed="${st.sf === v}">${l}</button>`).join("")}</span>` +
+      sel("dist", "距離", [["", "すべて"], ...[..."SMILE"].map(k => [k, `${DIST[k]}(${DIST_M[k]})`])]) + sel("age", "年齢", [["", "すべて"], ["2", "2歳"], ["3", "3歳"], ["4", "4歳"], ["5", "5歳"], ["6", "6歳以上"]]) +
+      sel("sex", "性別", [["", "すべて"], ["牡", "牡"], ["牝", "牝"], ["セ", "せん"]]) + sel("area", "所属", [["", "すべて"], ["東", "美浦(東)"], ["西", "栗東(西)"], ["地方", "地方"], ["外国", "外国"]]) + conf + gone;
+  } else {
+    const has = DATA["list.json"][st.tab].cols.filter(c => !/_走数$/.test(c)), g = (l, f) => { const o = has.filter(f); return o.length ? `<optgroup label="${l}">${o.map(k => opt(k, condName(k), st.cond)).join("")}</optgroup>` : ""; };
+    const band = k => /^〜|〜$/.test(k), known = ["id", "名前", "かな", "引退", "3年", "1年", "通算", "芝", "ダート"];
+    $("#filters").innerHTML = `<label>条件 <select data-f="cond">${opt("", "指定なし(3年全体)", st.cond)}${g("芝・ダート", k => k === "芝" || k === "ダート")}${g("競馬場", k => /^場\d\d$/.test(k))}${g("競馬場と芝・ダート", k => /^場\d\d./.test(k))}${g("距離", band)}${g("そのほか", k => !known.includes(k) && !band(k) && !/^場/.test(k))}</select></label>` + conf + (st.tab === "馬主" ? "" : gone);
+  }
+}
+function draw() {
+  if (!DATA["list.json"]) return;
+  const c = cols(), key = st.sort || mainKey(), r = rows(), horse = st.tab === "馬", q = norm(st.q);
+  drawFilters();
+  $("#tabs").innerHTML = TABS.map(t => { let n = ""; if (q) { const cur = st.tab; st.tab = t; n = ` <small>${new Set(rows().map(x => x.id)).size}</small>`; st.tab = cur; } return `<button role="tab" data-tab="${t}" aria-selected="${t === st.tab}">${t}${n}</button>`; }).join("");
+  $("#list").innerHTML = `<thead><tr><th>順位</th><th class="l">名前</th>${c.map(x => `<th class="${x.k === key ? "on" : ""}${x.s ? " l" : ""}" aria-sort="${x.k === key ? st.desc ? "descending" : "ascending" : "none"}"><button data-sort="${esc(x.k)}" title="${esc((x.t ? x.t + "。" : "") + "押すと並べ替え")}">${x.l}${x.k === key ? st.desc ? " ▼" : " ▲" : ""}</button></th>`).join("")}</tr></thead><tbody>` +
+    r.slice(0, st.show).map((x, i) => `<tr><td>${i + 1}</td><td class="l">${horse ? `<button class="nm" data-id="${esc(x.id)}">${esc(x.名前)}</button> <small>${esc(x.性)}${x.齢 ?? ""}${x.所属 ? "・" + esc(x.所属) : ""}</small>${q ? `<span class="tag">${x.芝ダ === 1 ? "芝" : "ダート"}</span>` : ""}` : `<b>${esc(x.名前)}</b>`}${x.抹消 ? '<span class="tag">抹消</span>' : x.引退 ? '<span class="tag">引退</span>' : ""}</td>${c.map(y => `<td class="${y.s ? "l" : ""}">${y.h(x)}</td>`).join("")}</tr>`).join("") + "</tbody>";
+  $("#listCard").hidden = !r.length; $("#more").hidden = r.length <= st.show; $("#more").textContent = `もっと見る(残り ${(r.length - st.show).toLocaleString("ja-JP")})`;
+  $("#status").textContent = r.length ? `${(horse && q ? new Set(r.map(x => x.id)).size : r.length).toLocaleString("ja-JP")}${horse ? "頭" : "人"}${horse ? `(${q ? "芝とダート" : st.sf === 1 ? "芝" : "ダート"}の値)` : ""}` + (r.length > st.show ? `。上位 ${st.show} を表示中` : "") : "当てはまるものがありません。絞り込みか名前を変えてください。";
+  const p = $("#picked"); p.hidden = !st.day;
+  if (st.day) {
+    const one = st.race && pickedRaces()[0], past = st.day < DATA["list.json"].基準日;
+    p.innerHTML = `<b>${dayY(st.day)} ${one ? `${raceName(one)} ${esc(one[1])} ${one[2]}${one[3]}m` : "の全レース"}</b> に関係する${st.tab}だけを出しています。 <button id="unpick">指定をやめる</button>${past ? '<div class="note">値はそのレースの時点ではなく、今の値です。</div>' : ""}${one && one[2] === "障害" && st.tab === "馬" ? '<div class="note">障害の値は無いので、平地の値です。</div>' : ""}`;
+  }
+}
+
+/* ---- 馬の値の動き ---- */
+async function openHorse(id) {
+  const dlg = $("#dlg"), h = base("馬").filter(x => x.id === id), one = h[0];
+  const name = one?.名前 || rows().find(x => x.id === id)?.名前 || "", close = '<button class="close" data-close>閉じる</button>';
+  dlg.innerHTML = `${close}<h2>${esc(name)}</h2><p class="muted">走ごとの値を読み込んでいます…</p>`; if (!dlg.open) dlg.showModal();
+  let runs; try { runs = (await load("runs.json")).馬; } catch (e) { dlg.innerHTML = `${close}<h2>${esc(name)}</h2><p>${esc(e instanceof NeedLogin ? (askLogin(), "ログインの期限が切れました。閉じて、上の「Googleでログイン」を押してください。") : e.message)}</p>`; return; }
+  const part = s => {
+    const x = h.find(v => v.芝ダ === s), l = runs[`${id}_${s}`] || []; if (!x) return "";
+    return `<h3>${s === 1 ? "芝" : "ダート"}　今の強さ ${f1(x.今)}${dot(x.確度, `${x.走数 || 0}走`)}</h3>` + (l.length ? chart(l) + `<div class="scroll"><table><thead><tr><th class="l">日付</th><th class="l">競馬場</th><th>距離</th><th>着順</th><th>値</th></tr></thead><tbody>${l.slice(-10).reverse().map(r =>
+      `<tr><td class="l">${dayY(r[0])}</td><td class="l">${JYO[r[1]] || ""}</td><td>${r[2]}m</td><td>${r[3] ?? "-"}</td><td><b>${r[4].toFixed(1)}</b></td></tr>`).join("")}</tbody></table></div>${l.length > 10 ? '<p class="note">表は新しい10走です。</p>' : ""}` : '<p class="muted">地方の走りから出した値のため、JRA の走ごとの値はありません。</p>');
+  };
+  dlg.innerHTML = `${close}<h2>${esc(name)} <small class="muted">${esc(one?.性 || "")}${one?.齢 ?? ""}${one?.調教師 ? "・" + esc(one.調教師) : ""}</small></h2>` + (one ? part(st.sf) + part(3 - st.sf) : "<p>まだ値がありません。</p>");
+}
+function chart(l) {
+  const W = 660, H = 190, L = 34, R = 14, T = 14, B = 24, v = l.map(r => r[4]), lo = Math.floor((Math.min(...v) - 2) / 10) * 10, hi = Math.ceil((Math.max(...v) + 2) / 10) * 10;
+  const X = i => l.length < 2 ? (L + W - R) / 2 : L + 8 + i * (W - L - R - 16) / (l.length - 1), Y = x => T + (hi - x) / (hi - lo) * (H - T - B);
+  let s = ""; for (let g = lo; g <= hi; g += Math.max(10, Math.ceil((hi - lo) / 50) * 10)) s += `<path class="ax" d="M${L} ${Y(g)}H${W - R}"/><text x="${L - 6}" y="${Y(g) + 4}" text-anchor="end">${g}</text>`;
+  s += `<path class="ln" d="M${l.map((r, i) => `${X(i).toFixed(1)} ${Y(r[4]).toFixed(1)}`).join("L")}"/>` + l.map((r, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(r[4]).toFixed(1)}" r="5"><title>${dayY(r[0])} ${JYO[r[1]] || ""}${r[2]}m ${r[3] ?? "-"}着 ${r[4].toFixed(1)}</title></circle>`).join("");
+  s += `<text x="${X(0)}" y="${H - 6}" text-anchor="${l.length < 2 ? "middle" : "start"}">${dayY(l[0][0])}</text>` + (l.length > 1 ? `<text x="${X(l.length - 1)}" y="${H - 6}" text-anchor="end">${dayY(l.at(-1)[0])}</text>` : "");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="走ごとの値の動き">${s}</svg>`;
+}
+
+/* ---- 操作 ---- */
+const askLogin = () => { $("#login").hidden = false; };
+const redraw = o => { Object.assign(st, { show: PAGE }, o); draw(); };
+$("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) { redraw({ tab: b.dataset.tab, sort: "", desc: true, cond: "" }); } };
+$("#filters").onclick = e => { const b = e.target.closest("[data-sf]"); if (b) redraw({ sf: +b.dataset.sf }); };
+$("#filters").onchange = e => { const f = e.target.dataset.f; if (f) redraw({ [f]: f === "gone" ? e.target.checked : e.target.value, ...(f === "dist" || f === "cond" ? { sort: "", desc: true } : {}) }); };
+$("#list").onclick = e => {
+  const s = e.target.closest("[data-sort]"), n = e.target.closest("[data-id]"); if (n) return openHorse(n.dataset.id);
+  if (s) { const k = s.dataset.sort, cur = st.sort || mainKey(); redraw({ sort: k, desc: k === cur ? !st.desc : !(k === "調教師" || k === "出走") }); }
+};
+$("#more").onclick = () => { st.show += PAGE; draw(); };
+let timer; $("#q").oninput = e => { clearTimeout(timer); timer = setTimeout(() => redraw({ q: e.target.value }), 150); };
+$("#dlg").onclick = e => { if (e.target === $("#dlg") || e.target.closest("[data-close]")) $("#dlg").close(); };
+function setDay(d, race = "") {
+  $("#daySel").value = d;
+  $("#raceSel").disabled = !d;
+  $("#raceSel").innerHTML = d ? opt("", "この日の全レース", race) + Object.entries(Object.groupBy ? Object.groupBy(racesOf(d), r => r[0].slice(8, 10)) : racesOf(d).reduce((m, r) => ((m[r[0].slice(8, 10)] ||= []).push(r), m), {})).sort()
+    .map(([j, l]) => `<optgroup label="${JYO[j] || j}">${l.map(r => opt(r[0], `${raceName(r)} ${r[1]} ${r[2]}${r[3]}m`, race)).join("")}</optgroup>`).join("") : '<option value="">日付を選んでください</option>';
+  pick(d, race);
+}
+function pick(d, race) {
+  const r = race && racesOf(d).find(x => x[0] === race), sf = r ? { 芝: 1, ダート: 2 }[r[2]] : null;
+  redraw({ day: d, race, sort: "", desc: true, ...(sf ? { sf } : {}) });
+}
+$("#daySel").onchange = e => setDay(e.target.value); $("#raceSel").onchange = e => pick(st.day, e.target.value);
+$("#picked").onclick = e => { if (e.target.id === "unpick") setDay(""); };
+
+$("#back").href = LOCAL ? "/viewer/" : "./predictions.html";
+async function start() {
+  $("#login").hidden = true;
+  try {
+    const d = await load("list.json"); DATA.rows = Object.fromEntries(TABS.map(t => [t, toRows(d[t])]));
+    $("#asof").textContent = `${dayY(d.基準日)} の前日までの走で計算`; draw();
+  } catch (e) {
+    const need = e instanceof NeedLogin; $("#login").hidden = !need;
+    $("#status").textContent = need ? "一覧を見るには、予想ビューアで使っている Google アカウントでログインしてください。" : `読み込めませんでした: ${e.message}`; return;
+  }
+  try {
+    const r = await load("races.json"), next = DATA["list.json"].基準日, ds = Object.keys(r.日), up = ds.filter(d => d >= next), past = ds.filter(d => d < next).reverse();
+    const o = l => l.map(d => opt(d, `${dayY(d)}(${"日月火水木金土"[new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6)).getDay()]})`, "")).join("");
+    $("#daySel").innerHTML = '<option value="">指定なし</option>' + (up.length ? `<optgroup label="これから">${o(up)}</optgroup>` : "") + `<optgroup label="済んだ開催">${o(past)}</optgroup>`;
+    const p = new URLSearchParams(location.search), rid = p.get("race") || "", d = p.get("day") || rid.slice(0, 8); if (r.日[d]) setDay(d, rid);
+  } catch (e) { if (e instanceof NeedLogin) askLogin(); $("#daySel").innerHTML = '<option value="">読み込めませんでした</option>'; }
+}
+$("#login").onclick = () => {
+  if (!window.google?.accounts?.oauth2) { $("#status").textContent = "Google のログインを準備しています。少し待ってからもう一度押してください。"; return; }
+  google.accounts.oauth2.initTokenClient({ client_id: "585615498103-i5804umtma380k2jp4o631uu5mmj1nsb.apps.googleusercontent.com", scope: "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/userinfo.email",
+    error_callback: () => { $("#status").textContent = "ログインを完了できませんでした。もう一度お試しください。"; },
+    callback: async a => {
+      if (a.error || !a.access_token) { $("#status").textContent = "ログインに失敗しました。もう一度お試しください。"; return; }
+      try {
+        const r = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: "Bearer " + a.access_token } }), u = r.ok ? await r.json() : {};
+        if (!u.email) throw Error("アカウントを確認できません");
+        sessionStorage.setItem("drive-session", JSON.stringify({ token: a.access_token, email: u.email.toLowerCase(), expiresAt: Date.now() + (Number(a.expires_in) || 3600) * 1000 })); start();
+      } catch (e) { $("#status").textContent = e.message; }
+    } }).requestAccessToken();
+};
+if (!LOCAL) { const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true; document.head.append(s); }
+start();
+</script></body></html>

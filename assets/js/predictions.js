@@ -2443,7 +2443,7 @@ function openRaceSimulation(event, link) {
   return false;
 }
 // 同じ理由で、ヘッダの「コース模型」も携帯の幅では同じタブで開く(12/23)
-document.querySelector('header a[href="./course.html"]')?.addEventListener("click", e => {
+for (const a of document.querySelectorAll('header a[href="./course.html"], header a[href="./ratings.html"]')) a.addEventListener("click", e => {
   if (!window.matchMedia("(max-width: 760px)").matches || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   location.href = e.currentTarget.href;

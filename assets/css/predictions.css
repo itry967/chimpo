@@ -383,6 +383,16 @@ input.odds { width: 64px; font: inherit; text-align: right; padding: 2px 6px; bo
 .gap.gd1 { color: var(--down); } .gap.gd2 { color: var(--down); font-weight: 800; }
 .cdot { font-size: 11px; margin-left: 4px; cursor: help; vertical-align: 1px; }
 .cdot.ch { color: var(--up); } .cdot.cm { color: var(--muted); } .cdot.cl { color: var(--warn); }
+.apt-table { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
+.apt-table th { text-align: left; width: 4.5em; padding: 3px 5px; white-space: nowrap; vertical-align: top; }
+.apt-table td { padding: 3px 5px; vertical-align: top; border-top: 1px solid var(--line, #ddd); }
+.apt-table tr:first-child td { border-top: 0; }
+.apt-table td.apt-now { width: 14em; white-space: nowrap; background: var(--accent-soft); }
+.apt { display: inline-block; margin: 0 10px 2px 0; white-space: nowrap; cursor: help; }
+.apt small { margin-left: 3px; color: var(--muted); }
+.apt.apt-up b { color: var(--up); } .apt.apt-down b { color: var(--down, var(--warn)); }
+@media (max-width: 600px) { .apt-table, .apt-table tbody, .apt-table tr, .apt-table th, .apt-table td { display: block; width: auto; }
+  .apt-table th { padding-top: 6px; } .apt-table td { border-top: 0; } }
 .ninki { margin-left: 4px; font-size: 11px; }
 th.sortable { cursor: pointer; user-select: none; }
 th.sortable:hover { color: var(--accent); }

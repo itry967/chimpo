@@ -214,6 +214,15 @@ async function readFile(file, path, modifiedTime) {
       t: num(r["予想タイム"]), tl: num(r["タイム_下"]), th: num(r["タイム_上"]) }])));
     return 1;
   }
+  if (cols.includes("race_id") && cols.includes("項目") && cols.includes("区分") && cols.includes("血統の値")) {   // 適性_….csv(芝ダ・距離・競馬場・馬場の適性。表示だけ)
+    const rid = rows[0].race_id;
+    if (!rid || rows.some(r => r.race_id !== rid)) return 0;
+    const m = new Map();
+    for (const r of rows) { const k = String(+r.umaban); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+    state.aptitude = state.aptitude || new Map();
+    state.aptitude.set(rid, m);
+    return 1;
+  }
   if (cols.includes("race_id") && cols.includes("JRA風_前日まで")) {   // レーティング_….csv(JRA風。地方の走りからの値は 12/13 から)
     const rid = rows[0].race_id;
     if (!rid || rows.some(r => r.race_id !== rid)) return 0;
@@ -379,7 +388,7 @@ function loadTimer() {
     if (label === "total") console.info("viewer (ms)", times);
   };
 }
-const tableKeys = "races combos plans odds oddsKind info results pays secs review paceEst fileUpdated fileTime training babaCmp blockBias clockCmp decor goingEst goingRace history jraRate level nobias people peopleConditions predTravel stateBias times timesPre travel".split(" ");
+const tableKeys = "races combos plans odds oddsKind info results pays secs review paceEst fileUpdated fileTime training babaCmp blockBias clockCmp decor goingEst goingRace history jraRate aptitude level nobias people peopleConditions predTravel stateBias times timesPre travel".split(" ");
 function resetTables() {
   for (const key of tableKeys) {
     state[key]?.clear();
@@ -3930,11 +3939,43 @@ function showRatingModal(title, content, trigger) {
   dialog.showModal();
 }
 
+// 適性(12/26 ユーザーの指示「血統や戦歴から芝ダ・距離適性＆向いている競馬場・馬場状態を確度付きで」「モーダルの上部に」)。
+// 適性_….csv の値は「強さから見込んだ着順より何頭ぶん上に来やすいか」(16頭立て)。CSV が無い日は出さない
+const aptWord = v => v >= 0.5 ? "向く" : v >= 0.2 ? "やや向く" : v > -0.2 ? "ふつう" : v > -0.5 ? "やや不向き" : "不向き";
+function aptCell(a, {label = true} = {}) {
+  const v = num(a["値"]), level = a["確度"], pedOnly = a["項目"] === "馬場" || (num(a["自分の走数"]) ?? 0) === 0;   // 馬場は血統だけで出す
+  const own = num(a["自分の走数"]) ?? 0, sire = num(a["父の産駒の走数"]) ?? 0, bms = num(a["母父の産駒の走数"]) ?? 0;
+  const why = `${a["区分"]}：自分 ${own}走・父の産駒 ${sire.toLocaleString("ja-JP")}走・母父の産駒 ${bms.toLocaleString("ja-JP")}走${pedOnly ? "（血統だけ）" : ""}`;
+  const name = label ? `${esc(a["区分"])} ` : "";
+  if (level === "わからない" || v == null) return `<span class="apt dim" title="${esc(why + "。データが足りないのでわからない")}">${name}わからない</span>`;
+  const cls = v >= 0.2 ? "apt-up" : v <= -0.2 ? "apt-down" : "";
+  const sv = Math.abs(v) < 0.05 ? "0.0" : `${v > 0 ? "+" : ""}${v.toFixed(1)}`;
+  return `<span class="apt ${cls}" title="${esc(`${why}。強さから見込んだ着順より ${sv}頭ぶん（16頭立て）`)}">${name}<b>${aptWord(v)}</b>` +
+    `<small>${sv}</small>${ratingDot(level, `確度 ${level}：${why}`)}${pedOnly ? `<small class="dim">血統</small>` : ""}</span>`;
+}
+function horseAptitude(r) {
+  const rows = state.aptitude?.get(r.race_id)?.get(String(+r.umaban));
+  if (!rows?.length) return "";
+  const items = [...new Set(rows.map(a => a["項目"]))];
+  let body = "";
+  for (const item of items) {
+    const g = rows.filter(a => a["項目"] === item);
+    const now = g.find(a => +a["今回"] === 1);
+    let others = g.filter(a => a !== now);
+    // 競馬場は 10 場あるので、自分が走ったことのある場だけ(値の大きい順)
+    if (item === "競馬場") others = others.filter(a => (num(a["自分の走数"]) ?? 0) > 0).sort((x, y) => (num(y["値"]) ?? -99) - (num(x["値"]) ?? -99));
+    body += `<tr><th>${esc(item)}</th><td class="apt-now">${now ? `<small class="dim">今回</small> ${aptCell(now)}` : `<span class="dim">${item === "馬場" ? "今回は発表前" : "-"}</span>`}</td>` +
+      `<td class="apt-others">${others.length ? others.map(a => aptCell(a)).join("") : `<span class="dim">ほかの区分の走りなし</span>`}</td></tr>`;
+  }
+  return `<h3>適性</h3><table class="apt-table"><tbody>${body}</tbody></table>` +
+    `<p class="note">馬の強さから見込んだ着順より、その条件で何頭ぶん上（＋）・下（−）に来やすいか（16頭立てに直した見込み）。前日までの戦歴と、父・母父の産駒の成績を、走数が少ないほど血統寄りに混ぜています。距離・競馬場・馬場は今回と同じ芝ダの中で比べた値。「血統」は血統だけから出した値（馬場はその馬自身の戦歴では当たらなかったので、いつも血統だけ）。確度は2019〜2023年の確かめで決めた ● 高・◐ 中・○ 低で、芝ダの向き不向きがいちばん当たります（初めての芝ダや走数の少ないとき）。同じ条件を何走も走っている馬は、その分がもう強さに入っているので値は小さくなります。表示用で、予想や買い目には使っていません。</p>`;
+}
+
 function horseRatingModal(r, trigger) {
   const x = state.jraRate?.get(r.race_id)?.get(String(+r.umaban));
   const {jockey_cd: _stale, ...xs} = x || {};   // 馬の CSV の騎手コードは前日のもの。予想の行の値を上書きさせない
   const entry = {...r, ...xs};
-  let content = `<h3>馬のレーティング</h3>${horseRatings(x, r)}`;
+  let content = `${horseAptitude(r)}<h3>馬のレーティング</h3>${horseRatings(x, r)}`;
   for (const [kind, key] of [["調教師", "trainer"], ["馬主", "owner"]]) {
     content += personRatings(entry, kind, entry[key + "_name"] || entry[kind + "名"] || entry[kind], entry[key + "_cd"] || entry[kind + "コード"]);
   }

@@ -14,15 +14,16 @@
   const START_RATE = 0.7;     // スタート後の隊列の長さ(最初のコーナーに対する割合)。測った値ではなく、見た目の目安
   const LATE_BASE = 0.1;      // 出遅れ率のふつう(jockey_start.P0_LATE)
   const LATE_BACK = 0.45;     // 出遅れたときに下がる幅(頭数の割合。2019〜2023年の平均。formation_view.py の late_back)
-  const BODY = 1.15;          // 同じ列に並べる馬どうしの間隔(馬身)
+  const BODY = 1.15;          // 列を選ぶとき、同じ列に続けて入れる間隔の下限(馬身)
   const MAX_LANES = 6;        // これより外には広げず、一番すいている列に重ねる
   const LANE_M = 1.3;         // 1列ぶんの幅(m)。race_sim.js の laneGap と同じ
   // 絵の寸法。広い絵は幅 1000 を枠に合わせて縮める。狭い枠では、枠の幅そのもの(1単位 = 画面の 1px)で描き、文字を 11px より小さくしない
-  const WIDE = { w: 1000, top: 62, lane: 116, horse: 104, name: 100, side: 75, r: 25, num: 29, font: 28, small: 18, foot: 24 };
-  const NARROW = { top: 30, lane: 58, horse: 54, name: 40, side: 32, r: 12.5, num: 14, font: 12, small: 11, foot: 11 };
+  // name = 同じ列でこれより近づけない幅、room = 列を選ぶときに空けたい幅(絵を小さく、列に余裕を持たせて、間隔の差が見えるように。12/26 ユーザーの指示)、step = 1馬身の幅の上限
+  const WIDE = { w: 1000, top: 50, lane: 84, horse: 72, name: 66, note: 100, room: 112, step: 99, side: 52, r: 17.5, num: 21, font: 20, small: 18, foot: 22 };
+  const NARROW = { top: 26, lane: 47, horse: 40, name: 36, note: 38, room: 52, step: 51, side: 24, r: 10, num: 12, font: 11, small: 11, foot: 11 };
   const NARROW_MAX = 640, NARROW_MIN = 240;
   const sizeOf = width => (width > 0 && width < NARROW_MAX ? { ...NARROW, w: Math.max(NARROW_MIN, Math.floor(width)) } : WIDE);
-  const stepOf = (z, length) => Math.min(z.horse / 1.05, (z.w - 2 * z.side) / Math.max(length, 1));   // 1馬身ぶんの幅
+  const stepOf = (z, length) => Math.min(z.step, (z.w - 2 * z.side) / Math.max(length, 1));   // 1馬身ぶんの幅
   const WAKU = { 1: ['#ffffff', '#1f3f9a'], 2: ['#222222', '#fff'], 3: ['#d9403a', '#fff'], 4: ['#2f55a8', '#fff'], 5: ['#e8c93f', '#222'], 6: ['#4fa35a', '#fff'], 7: ['#e08a35', '#222'], 8: ['#e58aa5', '#222'] };
   // 毛色: [体, たてがみ・尾, 脚の先]
   const COAT = { '栗': ['#a8663a', '#b9773f', '#a8663a'], '鹿': ['#7f4a30', '#2b211f', '#33251f'], '黒鹿': ['#4d3530', '#211a1a', '#2a1f1e'], '青': ['#3a363f', '#1f1d24', '#29262d'], '芦': ['#c3c3c8', '#85858c', '#a5a5ab'], '白': ['#f1eee8', '#dcd6cb', '#e6e1d8'] };
@@ -112,9 +113,9 @@
     const order = scene === 'start' ? [...list].sort((x, y) => x.u - y.u) : front;
     let length = Math.max(...list.map(x => x.gap));
     for (let turn = 0; turn < 12; turn++) {
-      const need = Math.max(BODY, z.name / stepOf(z, length)), done = [], last = [];
+      const one = stepOf(z, length), need = (opts.late || opts.jockey ? z.note : z.name) / one, roomy = Math.max(BODY, z.room / one), done = [], last = [];
       for (const x of order) {
-        const room = Array.from({ length: MAX_LANES }, (_, lane) => Math.min(need, ...done.filter(q => q.lane === lane).map(q => Math.abs(base.get(q.u) - base.get(x.u)))));
+        const room = Array.from({ length: MAX_LANES }, (_, lane) => Math.min(roomy, ...done.filter(q => q.lane === lane).map(q => Math.abs(base.get(q.u) - base.get(x.u)))));
         x.lane = room.indexOf(Math.max(...room)); done.push(x);
       }
       let prev = 0;
@@ -132,7 +133,7 @@
   // 1場面の SVG(文字列)。向きによらず文字は反転しない
   function svg(race, scene, opts) {
     opts = opts || {};
-    const L = layout(race, scene, opts), z = L.size, W = z.w, TOP = z.top, HW = z.horse, two = z !== WIDE && opts.late && opts.jockey, LANE_H = z.lane + (opts.late || opts.jockey ? (z === WIDE ? 0 : two ? 22 : 10) : 0);
+    const L = layout(race, scene, opts), z = L.size, W = z.w, TOP = z.top, HW = z.horse, two = z !== WIDE && opts.late && opts.jockey, LANE_H = z.lane + (opts.late || opts.jockey ? (z === WIDE ? 16 : two ? 22 : 10) : 0);
     const rows = opts.rows || rowsFor(race, opts), Ht = Math.ceil(TOP + rows * LANE_H + (opts.bias ? z.foot * 1.7 : z.foot * .6)), left = race.dir === '左';
     const step = stepOf(z, L.length), sc = Math.min(1, Math.max(.8, step * BODY / HW));
     const X = gap => { const x = z.side + gap * step; return left ? x : W - x; }, mark = chevrons(race.horses), by = new Map(race.horses.map(h => [h.u, h]));
@@ -157,7 +158,7 @@
       if (scene === 'c4') for (let i = 0; i < mark.get(h.u); i++) { const q = -f * (z.r + 6 * m + i * 11 * m); s += `<path class="fv-spd" d="M${q} ${43 * m}L${q - f * 8 * m} ${55 * m}L${q} ${67 * m}" fill="none" stroke="#cf3a33" stroke-width="${4.5 * m}"/>`; }
       const ny = 55 * m + z.r + z.font * (notes.length ? .88 : 1);
       s += `<circle cy="${55 * m}" r="${z.r}" fill="${bg}" stroke="${h.waku === 1 ? '#b9b9b9' : '#fff'}" stroke-width="${3 * m}"/><text y="${55 * m + z.num * .35}" text-anchor="middle" font-size="${z.num}" font-weight="700" fill="${fg}">${h.u}</text>` +
-        `<text class="fv-name" y="${ny}" text-anchor="middle" font-size="${notes.length && z === WIDE ? 25 : z.font}" font-weight="700" fill="#33331f">${esc([...h.name].slice(0, 3).join(''))}</text>` +
+        `<text class="fv-name" y="${ny}" text-anchor="middle" font-size="${z.font}" font-weight="700" fill="#33331f">${esc([...h.name].slice(0, 3).join(''))}</text>` +
         (two ? notes : notes.length ? [notes.join(' ')] : []).map((t, i) => `<text y="${ny + z.small * (1.02 + i)}" text-anchor="middle" font-size="${z.small}" font-weight="700">${t}</text>`).join('') + '</g>';
     }
     return s + '</svg>';

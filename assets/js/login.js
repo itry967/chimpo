@@ -95,6 +95,12 @@ async function finishLoginOnly() {
   if (window.parent !== window && requestParams.get("embedded") === "1") {
     status("ログインしました。ビューアに戻ります…", true);
     window.parent.postMessage({type:"drive-login-complete"}, location.origin);
+    // ビューアが受け取れば、この画面はすぐ閉じられる。更新前から開いたままの古いビューアは合図を知らず止まるので、
+    // 読み込み直して新しい版で続ける。ログインと取得済みのデータはブラウザに残る(12/26 ユーザーの指摘「戻らない」)
+    setTimeout(() => {
+      status("ビューアを新しい版に読み込み直しています…", true);
+      window.parent.location.reload();
+    }, 2000);
   } else {
     status("ログインしました。ビューアを開いています…", true);
     location.href = "./predictions.html";

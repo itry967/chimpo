@@ -8,14 +8,16 @@ const GSI = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
 (async () => {
   const browser = await chromium.launch({ channel: "msedge" });
   const shot = async (p, n) => { if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, n + ".png") }); };
-  async function open(url, { width = 1280, store = {}, folders = ["20180106", "20180107"] } = {}) {
+  async function open(url, { width = 1280, store = {}, folders = ["20180106", "20180107"], old = () => false } = {}) {
     const ctx = await browser.newContext({ viewport: { width, height: 800 }, serviceWorkers: "block" }), page = await ctx.newPage();
     page.setDefaultTimeout(8000);
-    const log = { urls: [], drive: 0, errors: [], console: [] };
+    const log = { urls: [], drive: 0, errors: [], console: [] };   // old: 更新前から開いたままのビューア(ログインの合図を知らない版)のまね
     page.on("pageerror", e => log.errors.push(e.message)); page.on("console", m => log.console.push(m.text()));
     await ctx.route("**/*", r => {
       const u = new URL(r.request().url()); log.urls.push(u.href);
-      if (u.origin === ORIGIN) { const f = path.join(ROOT, decodeURIComponent(u.pathname)); return fs.existsSync(f) && fs.statSync(f).isFile() ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: "" }); }
+      if (u.origin === ORIGIN) { const f = path.join(ROOT, decodeURIComponent(u.pathname));
+        if (/predictions\.js$/.test(u.pathname) && old()) return r.fulfill({ contentType: "text/javascript", body: fs.readFileSync(f, "utf8").replace('"drive-login-complete"', '"unknown"') });
+        return fs.existsSync(f) && fs.statSync(f).isFile() ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: "" }); }
       const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
       if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers });
       if (u.pathname === "/gsi/client") return r.fulfill({ contentType: "text/javascript", body: GSI });
@@ -84,6 +86,15 @@ const GSI = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
         await fr.locator('#loginMode input[value="fetch"]').check(); await fr.locator("#login").click(); await fr.locator("#download:not([disabled])").waitFor();
         await page.click("#driveUpdateClose"); await page.waitForFunction(() => !driveNeedsLogin && driveToastEl.hidden && !driveBgFrame);
       }
+      clean(log); await ctx.close(); }
+    // 3c. 更新前から開いたままの古いビューアでも、読み込み直して戻る(ログインは残り、もう一度は聞かない)。今の版では読み込み直さない
+    for (const isOld of [true, false]) {
+      let n = 0; const { ctx, page, log } = await open("/predictions.html", { old: () => isOld && n++ === 0 });
+      await page.waitForFunction(() => !driveBgFrame && driveNeedsLogin);
+      await page.evaluate(() => { window.__same = true; document.getElementById("app").hidden = false; state.races.set("2018010106010101", []); handleDriveCheck({ result: "login" }); });
+      await page.click("#driveToast button"); const fr = page.frameLocator("#driveUpdateFrame"); await fr.locator("#login:not([disabled])").waitFor(); await fr.locator("#login").click();
+      if (isOld) await page.waitForFunction(() => !window.__same && typeof driveUpdateDialog !== "undefined" && !driveUpdateDialog.open && driveSessionAlive() && !driveNeedsLogin);
+      else { await page.waitForFunction(() => !driveUpdateDialog.open); await page.waitForTimeout(2600); assert.equal(await page.evaluate(() => window.__same), true); }
       clean(log); await ctx.close(); }
     // 4. 並べ替えても表の横の位置とページの位置はそのまま(PC・携帯)
     for (const width of [1000, 375]) {

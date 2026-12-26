@@ -224,11 +224,15 @@
       const fit = box => { o.width = box.clientWidth || 340; o.rows = rowsFor(race, o); };         // 閉じたカードの中(幅 0)はスマホの幅で描き、開いたら描き直す
       if (st.all) {
         view.className = 'fv-view fv-all'; view.innerHTML = SCENES.map(([, n]) => `<figure><figcaption>${n}</figcaption><div></div></figure>`).join('');
-        const boxes = [...view.querySelectorAll('figure div')]; fit(boxes[0]); boxes.forEach((b, i) => { b.innerHTML = svg(race, SCENES[i][0], o); }); shown = 0; return;
+        const boxes = [...view.querySelectorAll('figure div')]; const paint = () => { fit(boxes[0]); boxes.forEach((b, i) => { b.innerHTML = svg(race, SCENES[i][0], o); }); };
+        paint(); if ((boxes[0].clientWidth || 340) !== o.width) paint();        // 描いたことで縦のスクロールバーが出て、幅が変わったとき
+        shown = 0; return;
       }
       view.className = 'fv-view'; fit(view);
       const old = shown === o.width ? new Map([...view.querySelectorAll('.fv-h')].map(g => [g.dataset.u, g.style.transform])) : new Map();
-      view.innerHTML = svg(race, scene, o); shown = o.width;
+      view.innerHTML = svg(race, scene, o);
+      if ((view.clientWidth || 340) !== o.width) { fit(view); view.innerHTML = svg(race, scene, o); }
+      shown = o.width;
       const gs = [...view.querySelectorAll('.fv-h')], to = gs.map(g => g.style.transform);       // 前の場面の位置から動かす
       gs.forEach(g => { if (old.has(g.dataset.u)) { g.style.transition = 'none'; g.style.transform = old.get(g.dataset.u); } });
       if (old.size) { view.getBoundingClientRect(); gs.forEach((g, i) => { g.style.transition = ''; g.style.transform = to[i]; }); }
@@ -239,8 +243,18 @@
       const msg = el.querySelector('.fv-msg'), name = title || race.rid;
       try { await savePng(sheet(race, st.all ? SCENES.map(x => x[0]) : [scene], opts(), title), `展開予想図_${name}_${st.all ? '3場面' : SCENES.find(x => x[0] === scene)[1]}.png`); msg.textContent = ' 保存しました。'; } catch (e) { msg.textContent = ' ' + e.message; }
     });
-    let width = 0;
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { const w = view.clientWidth; if (w && w !== width) { width = w; draw(); } }).observe(view);
+    // 枠の幅が変わったら描き直す。カードが別の窓へ移ると、元の窓の ResizeObserver は移った先の幅の変化を拾い続けないので、移った先の窓でも見張る
+    let width = 0, away = null, awayWin = null;
+    const watch = win => { const o = new win.ResizeObserver(resized); o.observe(view); return o; };
+    function resized() {
+      const win = view.ownerDocument.defaultView;
+      if (win && win !== awayWin) { away?.disconnect(); awayWin = win; away = win !== window && win.ResizeObserver ? watch(win) : null; }
+      const w = view.clientWidth; if (!w || w === width) return;
+      width = w; draw();
+      // 元の窓に戻ったとき、同じ幅でも必ず呼ばれるように付け直す。幅が変わったときだけにする(付け直すとまた呼ばれるので、毎回だと別の窓にある間ずっと呼び続ける)
+      if (away && home) { home.unobserve(view); home.observe(view); }
+    }
+    const home = typeof ResizeObserver !== 'undefined' ? watch(window) : null;
     draw();
   }
   return { SCENES, fromRows, layout, chevrons, biasOf, notesOf, svg, sheet, mount, horse, COAT, LATE_BACK };

@@ -1747,7 +1747,6 @@ function paceEstHTML(rid, res) {
   const pe = state.paceEst.get(rid);
   if (!pe?.length) return "";
   const name = new Map(res.map(r => [String(+r["馬番"]), r["馬名"]]));
-  const nUma = Math.max(...res.map(r => +r["馬番"] || 0));   // 枠の色は出走馬の表と同じく一番大きい馬番から
   const rows = [...pe].sort((a, b) => (num(a["前半_残り600まで"]) ?? 999) - (num(b["前半_残り600まで"]) ?? 999));
   const t1 = rows.map(r => num(r["推定_1000m通過"])).filter(v => v != null);
   const has1000 = t1.length > 0, key = has1000 ? "推定_1000m通過" : "前半_残り600まで";
@@ -1771,7 +1770,7 @@ function paceEstHTML(rid, res) {
     `<th class="n" title="先頭の前半との差(秒)">先頭との差</th>${has1000 ? `<th class="n">1000m通過(推定)</th>` : ""}<th class="n">600m通過(推定)</th><th class="n">上がり3F</th>` +
     corners.map(k => `<th class="n" title="コーナー通過順位の区切りから出した、先頭からのおおよその馬身">${k}角の差</th>`).join("") + `<th class="nosort">推定ラップ</th></tr>`;
   for (const r of rows) {
-    h += `<tr><td class="n">${esc(r["着順"] ?? "")}</td>${rvMarkTd(rid, r["馬番"])}<td class="n">${umaBadge(r["馬番"], nUma)}</td><td style="white-space:nowrap">${esc(name.get(String(+r["馬番"])) || "")}</td>` +
+    h += `<tr><td class="n">${esc(r["着順"] ?? "")}</td>${rvMarkTd(rid, r["馬番"])}<td class="n">${umaBadge(r["馬番"], rid, res)}</td><td style="white-space:nowrap">${esc(name.get(String(+r["馬番"])) || "")}</td>` +
       `<td class="n" data-sort="${tv?.get(String(+r["馬番"])) ?? ""}">${travelTd(tv?.get(String(+r["馬番"])), tvMin)}</td>` +
       `<td class="n">${withRank("前半_残り600まで", fix(num(r["前半_残り600まで"])), r)}</td><td class="n">${num(r["先頭との前半の差"]) != null ? "+" + num(r["先頭との前半の差"]).toFixed(1) : "-"}</td>` +
       (has1000 ? `<td class="n">${withRank("推定_1000m通過", `<b>${fix(num(r["推定_1000m通過"]))}</b>`, r)}</td>` : "") +
@@ -1791,7 +1790,7 @@ function renderReview(rid, rows) {
   const rv = state.review.get(rid) || {}, r0 = rows[0];
   const pred = new Map(rows.map(r => [String(+r.umaban), r]));
   const fin = res.filter(r => num(r["着順"]) != null);
-  const n = res.length, nUma = Math.max(...res.map(r => +r["馬番"] || 0));
+  const n = res.length;
   // --- レース内容 ---
   const laps = String(rv["ラップ"] || "").split(",").filter(Boolean).map(Number);
   const f3 = num(rv["前半3F"]), l3 = num(rv["後半3F"]), bf3 = num(rv["基準_前半3F"]), bl3 = num(rv["基準_後半3F"]);
@@ -1871,7 +1870,7 @@ function renderReview(rid, rows) {
     const d = k != null && rank != null ? rank - k : null;
     const cls = d == null ? "" : d >= 5 ? "up" : d <= -5 ? "down" : "";
     const l3p = num(pr["上がり3Fの予想"]), l3r = num(r["上がり3F"]);
-    h += `<tr><td class="n"><b>${k ?? "-"}</b></td>${rvMarkTd(rid, r["馬番"])}<td class="n">${r["馬番"] != null && r["馬番"] !== "" ? umaBadge(r["馬番"], nUma) : ""}</td><td>${esc(r["馬名"])}</td><td class="n">${rank ?? "-"}</td>` +
+    h += `<tr><td class="n"><b>${k ?? "-"}</b></td>${rvMarkTd(rid, r["馬番"])}<td class="n">${r["馬番"] != null && r["馬番"] !== "" ? umaBadge(r["馬番"], rid, res) : ""}</td><td>${esc(r["馬名"])}</td><td class="n">${rank ?? "-"}</td>` +
       `<td class="n"><span class="${cls}">${d == null ? "" : (d > 0 ? "+" : "") + d}</span></td>` +
       `<td class="n" data-sort="${num(r["単勝オッズ"]) ?? ""}">${esc(r["人気"] || "-")}人気${num(r["単勝オッズ"]) != null ? ` / ${fix(num(r["単勝オッズ"]))}倍` : ""}</td><td class="n">${pct(num(pr["平均_勝率"]))}</td>` +
       `<td class="n">${pct(upTo(pr, 2))}</td><td class="n">${pct(upTo(pr, 3))}</td><td class="n">${pct(upTo(pr, 5))}</td>` +
@@ -2872,7 +2871,7 @@ function renderRace(rid, refreshing = false) {
     `<span>出走馬バー:</span><span><i style="background:var(--bar)"></i>2着内</span><span><i style="background:var(--bar2)"></i>3着内(2着内を含む)</span><span class="sep"></span>` + `<span>1〜5着の確率:</span><span class="grp">馬券内</span>${[1, 2, 3].map(k => `<span><i style="background:var(--f${k})"></i>${k}着</span>`).join("")}` +
     `<span class="sep"></span><span class="grp">馬券外</span>${[4, 5].map(k => `<span><i class="out" style="background-color:var(--f${k})"></i>${k}着</span>`).join("")}` +
     `<span>・行を押すとモデルごとの数字</span></div><div class="scroll"><table class="horse-table"><tr>` + horseHead(rid) + `</tr>`;
-  const ninki = ninkiOf(rid, rows), nUma = Math.max(...rows.map(r => +r.umaban));
+  const ninki = ninkiOf(rid, rows);
   const ptMin = predTravel ? Math.min(...[...predTravel.values()].filter(v => v != null)) : null;
   for (const r of sortHorses(rid, rows)) {
     const key = esc(rid + "_" + r.umaban);   // 属性に入れるので esc(Codex Rv)
@@ -2882,7 +2881,7 @@ function renderRace(rid, refreshing = false) {
     const w = num(r["馬体重"]), z = num(r["増減"]);
     const why = catChips(r) + reasonChips(r);
     html += `<tr class="horse${why ? " has-why" : ""}" data-key="${key}"><td class="rank">${esc(r["平均_順位"])}${changeView() ? moveMark(rankMove(r)) : ""}</td><td class="mark-col">${markSelect(rid, r.umaban)}</td>` +
-      `<td class="uma-col">${umaBadge(r.umaban, nUma)}</td><td class="name name-col">${horseNameSire(r)}${foreignHorseNote(r)}${blockCaution(r)}${num(r["オッズで取消"]) === 1 ? ' <span class="dim">取消</span>' : ""}${cdot(r, "予想")}</td><td class="n">${ratingCell(r, "馬レーティング")}${ratingConf(r, "馬レーティング")}</td><td>${bar(num(r["平均_勝率"]), maxWin)}${changeView() ? winMove(r) : ""}</td><td>${placeBar(top2(r), top3(r), maxTop3)}${preTops(r, ms)}</td>` +
+      `<td class="uma-col">${umaBadge(r.umaban, rid, rows)}</td><td class="name name-col">${horseNameSire(r)}${foreignHorseNote(r)}${blockCaution(r)}${num(r["オッズで取消"]) === 1 ? ' <span class="dim">取消</span>' : ""}${cdot(r, "予想")}</td><td class="n">${ratingCell(r, "馬レーティング")}${ratingConf(r, "馬レーティング")}</td><td>${bar(num(r["平均_勝率"]), maxWin)}${changeView() ? winMove(r) : ""}</td><td>${placeBar(top2(r), top3(r), maxTop3)}${preTops(r, ms)}</td>` +
       `<td class="n">${w == null ? "" : w + (z == null ? "" : `<span class="dim">(${z > 0 ? "+" : ""}${z})</span>`)}</td>` +
       `<td class="jk"${jockeyRatingTitle(r) ? ` title="${esc(jockeyRatingTitle(r))}" tabindex="0"` : ""}>${jkLink(rid, r)}</td>` +
       `<td class="n">${ratingCell(r, "騎手レーティング")}${ratingConf(r, "騎手レーティング")}</td>` +
@@ -3213,7 +3212,7 @@ function nobiasCard(rid, rows) {
   for (const x of list) {
     const c0 = curOf.get(String(+x.r.umaban)) || {}, cur = c0.p ?? null, ck = c0.k ?? null, d = cur != null ? cur - x.p : null;
     h += `<tr><td class="n"><b>${x.k}</b></td><td class="n">${ck ?? "-"}${ck != null && ck !== x.k ? ` <span class="${ck < x.k ? "hi" : "dim"}">${ck < x.k ? "↑" : "↓"}${Math.abs(ck - x.k)}</span>` : ""}</td>` +
-      `<td>${umaBadge(x.r.umaban, maxUma(rows))}</td><td>${esc(x.r.horse_name || "")}</td><td class="n">${pct(x.p)}</td><td class="n">${cur != null ? pct(cur) : "-"}</td>` +
+      `<td>${umaBadge(x.r.umaban, rid, rows)}</td><td>${esc(x.r.horse_name || "")}</td><td class="n">${pct(x.p)}</td><td class="n">${cur != null ? pct(cur) : "-"}</td>` +
       `<td class="n">${d == null ? "" : `<span class="${d >= 0.005 ? "hi" : d <= -0.005 ? "dim" : ""}">${d >= 0 ? "+" : "−"}${(Math.abs(d) * 100).toFixed(1)}</span>`}</td><td class="n">${x.t3 != null ? pct(x.t3) : "-"}</td></tr>`;
   }
   return h + `</table></div><div class="note">馬場傾向の特徴量(当日・前の開催日・この開催・過去の同じ週の内外と前後)を、そのコースのふだん(同じ競馬場・芝ダの前日までの3年の平均)に置き換えて、同じモデルで予想し直したもの。` +
@@ -4065,10 +4064,16 @@ function wakuOf(uma, n) {
   for (let w = 1; w <= 8; w++) { end += base + (w > 8 - extra ? 1 : 0); if (uma <= end) return w; }
   return 8;
 }
-// 枠の色に使う頭数。取消の馬の行が抜けていても枠がずれないように、行数でなく一番大きい馬番を使う(12/26)
-function maxUma(rows) { return Math.max(rows.length, ...rows.map(r => +r.umaban || 0)); }
-function umaBadge(uma, n) {
-  const w = wakuOf(+uma, n), [bg, fg] = WAKU_COLORS[w] || ["", ""];
+// 枠番: 出走表の値(レース情報.csv の「枠番」= "馬番:枠番 …"、無ければ結果の「枠」)を先に使う。どちらも無い古いデータは、
+// 頭数を一番大きい馬番として計算する。取消の馬の行が抜けても枠がずれないように、行数では数えない(12/26 ユーザーの指示)
+function maxUma(rows) { return Math.max(rows.length, ...rows.map(r => +(r.umaban ?? r["馬番"]) || 0)); }
+function frameOf(rid, uma, rows) {
+  const ok = w => w >= 1 && w <= 8 ? w : 0;
+  const listed = String(state.info.get(rid)?.["枠番"] || "").split(" ").find(x => x.startsWith(+uma + ":"));
+  return ok(+(listed || "").split(":")[1]) || ok(+(state.results.get(rid) || []).find(r => +r["馬番"] === +uma)?.["枠"]) || wakuOf(+uma, maxUma(rows));
+}
+function umaBadge(uma, rid, rows) {
+  const w = frameOf(rid, uma, rows), [bg, fg] = WAKU_COLORS[w] || ["", ""];
   return `<span class="uma" style="background:${bg};color:${fg};border-color:${w === 1 ? "var(--line)" : bg}" title="${w}枠">${esc(uma)}</span>`;
 }
 
@@ -4425,7 +4430,7 @@ function renderViz(rid, rows, favBox = "") {
   for (const { r, b, k, o, nk } of items) {
     const [lo, hi, p10, p90, mean] = b, inB = k != null && k >= lo && k <= hi;
     h += `<div class="viz-row" title="${esc(r.horse_name)}: 着順の見込み ${bandStr(b)}(80% の範囲 ${p10}〜${p90}、平均 ${mean.toFixed(1)}着)${k != null ? `・結果 ${k}着` : ""}">` +
-      `<div class="viz-mark">${markSelect(rid, r.umaban)}</div><div class="viz-name">${umaBadge(r.umaban, maxUma(rows))} ${esc(r.horse_name)}</div><div class="viz-jk">${jkLink(rid, r)}</div>` +
+      `<div class="viz-mark">${markSelect(rid, r.umaban)}</div><div class="viz-name">${umaBadge(r.umaban, rid, rows)} ${esc(r.horse_name)}</div><div class="viz-jk">${jkLink(rid, r)}</div>` +
       `<div class="viz-n">${nk ?? `<span class="dim">-</span>`}</div><div class="viz-n">${o != null ? fix(o) : `<span class="dim">-</span>`}</div><div class="viz-n">${num(r[pre ? "枠順時_順位" : "平均_順位"]) ?? "-"}${cdot(r, "予想")}</div>` +
       `<div class="viz-n">${k != null ? `<b class="${inB ? "hi" : ""}">${k}</b>` : `<span class="dim">-</span>`}</div><div class="viz-track">` +
       gridTicks.map(t => `<span class="viz-grid" style="left:${x(t)}"></span>`).join("") +
@@ -4494,7 +4499,7 @@ function renderVizSec(rid, rows, secs, favBox) {
   for (const { r, v, k, o, nk } of items) {
     const inB = k != null && v.b1 != null && k >= v.b1 - 1e-9 && k <= v.b2 + 1e-9;
     h += `<div class="viz-row" title="${esc(r.horse_name)}: 予想 ${tm(v.s)}(50% ${tm(v.b1)}〜${tm(v.b2)}・80% ${tm(v.w1)}〜${tm(v.w2)})${k != null ? `・結果 ${tm(k)}` : ""}">` +
-      `<div class="viz-mark">${markSelect(rid, r.umaban)}</div><div class="viz-name">${umaBadge(r.umaban, maxUma(rows))} ${esc(r.horse_name)}</div><div class="viz-jk">${jkLink(rid, r)}</div>` +
+      `<div class="viz-mark">${markSelect(rid, r.umaban)}</div><div class="viz-name">${umaBadge(r.umaban, rid, rows)} ${esc(r.horse_name)}</div><div class="viz-jk">${jkLink(rid, r)}</div>` +
       `<div class="viz-n">${nk ?? `<span class="dim">-</span>`}</div><div class="viz-n">${o != null ? fix(o) : `<span class="dim">-</span>`}</div>` +
       `<div class="viz-n">${prk(r) ?? `<span class="dim">-</span>`}${cdot(r, "予想")}</div><div class="viz-n">${tm(v.s)}</div>${anyRes ? `<div class="viz-n">${k != null ? `<b class="${inB ? "hi" : ""}">${tm(k)}</b>` : `<span class="dim">-</span>`}</div>` : ""}<div class="viz-track">` +
       ticks.map(t => `<span class="viz-grid" style="left:${x(t)}${t === 0 ? ";opacity:.9;border-left-style:solid" : ""}"></span>`).join("") +

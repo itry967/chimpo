@@ -93,7 +93,7 @@ const GSI = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
       await page.waitForFunction(() => !driveBgFrame && driveNeedsLogin);
       await page.evaluate(() => { window.__same = true; document.getElementById("app").hidden = false; state.races.set("2018010106010101", []); handleDriveCheck({ result: "login" }); });
       await page.click("#driveToast button"); const fr = page.frameLocator("#driveUpdateFrame"); await fr.locator("#login:not([disabled])").waitFor(); await fr.locator("#login").click();
-      if (isOld) await page.waitForFunction(() => !window.__same && typeof driveUpdateDialog !== "undefined" && !driveUpdateDialog.open && driveSessionAlive() && !driveNeedsLogin);
+      if (isOld) await page.waitForFunction(() => !window.__same && typeof driveSessionAlive === "function" && !driveUpdateDialog.open && driveSessionAlive() && !driveNeedsLogin);
       else { await page.waitForFunction(() => !driveUpdateDialog.open); await page.waitForTimeout(2600); assert.equal(await page.evaluate(() => window.__same), true); }
       clean(log); await ctx.close(); }
     // 4. 並べ替えても表の横の位置とページの位置はそのまま(PC・携帯)
@@ -103,7 +103,8 @@ const GSI = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
         document.getElementById("app").hidden = false; document.body.classList.add("mobile-nav-collapsed");
         const rid = "2018010106010101"; state.races.set(rid, Array.from({ length: 16 }, (_, i) => ({ race_id: rid, umaban: String(i + 1), horse_name: "合成馬" + i, 平均_順位: String(i + 1), "平均_勝率": String(.3 - i * .015), "平均_3着内": "0.5" })));
         state.current = rid; renderRace(rid); const out = [];
-        const box = () => document.querySelector(".horse-table").closest(".scroll"); box().scrollIntoView(); await new Promise(r => setTimeout(r, 200));
+        const box = () => document.querySelector(".horse-table").closest(".scroll"); box().scrollIntoView();
+        for (let same = 0, last = ""; same < 5;) { await new Promise(r => setTimeout(r, 60)); const now = scrollY + "/" + document.documentElement.scrollHeight; same = now === last ? same + 1 : 0; last = now; }   // 表示が落ち着くまで待つ
         for (const left of [260, 90, 260]) { box().scrollLeft = left; const y = scrollY, x = box().scrollLeft, first = document.querySelector("tr.horse .uma").textContent;
           const th = [...document.querySelectorAll(".horse-table th.sortable")].find(t => /馬番/.test(t.textContent)); th.click(); await new Promise(r => setTimeout(r, 250));
           out.push([x, box().scrollLeft, Math.abs(scrollY - y) <= 1, first]); }

@@ -771,7 +771,8 @@ function infieldObjects(d,ground,ponds=[]){
  let seed=97;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
  // 地面に沿わせて敷く(長い辺を 5m まで分ける)
  const drape=(a,b,c,lift,col)=>{const l=[dist(a,b),dist(b,c),dist(c,a)],m=Math.max(...l);if(m<5){for(const p of [a,b,c])push(V(p,floor(p[0],p[1])+lift),col);return}const i=l.indexOf(m),[p,q,r]=[[a,b,c],[b,c,a],[c,a,b]][i],h=mix(p,q,.5);drape(p,h,r,lift,col);drape(h,q,r,lift,col)};
- const lift=o=>.09+.04*(o.z||0),flat=(P,up,col)=>{for(const t of earClip(P.map(p=>V(p,0))))drape(...t.map(p=>[p[0],p[2]]),up,col)},top=(P,z,col)=>{for(const t of earClip(P.map(p=>V(p,z))))tri(...t,col)};
+ // 重なってもちらつかないように、地面の色→輪の帯→道→地下道の口の順に 4cm ずつ上げる(z は同じ種類の中の重なり)
+ const lift=o=>.09+.04*(o.z||0)+({band:.08,path:.12}[o.k]||0),flat=(P,up,col)=>{for(const t of earClip(P.map(p=>V(p,0))))drape(...t.map(p=>[p[0],p[2]]),up,col)},top=(P,z,col)=>{for(const t of earClip(P.map(p=>V(p,z))))tri(...t,col)};
  const walls=(P,z0,z1,col)=>P.forEach((p,i)=>{const q=P[(i+1)%P.length];quad(V(p,z0),V(q,z0),V(q,z1),V(p,z1),sh(col,lit(p,q)))});
  const box=(p,z,w,h,dep,a,col)=>sceneryBox(p[0],p[1],z,w,h,dep,a,col),post=(p,z0,z1,col,w=.16)=>box(p,z0,w,z1-z0,w,0,col);
  const edgePosts=(P,z,col,gap,w)=>{for(const [a,b] of [[P[0],P[1]],[P[3],P[2]]]){const n=Math.max(1,Math.ceil(dist(a,b)/gap));for(let i=0;i<=n;i++){const p=mix(a,b,.02+.96*i/n);post(p,floor(...p)-.3,z,col,w)}}};
@@ -806,7 +807,7 @@ function infieldObjects(d,ground,ponds=[]){
   mound:o=>heap(dense(o.p,2.5),o.h,o.c,(t,f)=>Math.pow(1-Math.pow(t,o.flat?6:1.7),.9)*(1+.16*t*Math.sin(5*f))),
   piles:o=>{for(const [x,y,r,h] of o.at)heap(Array.from({length:9},(_,i)=>{const k=r*(.86+.28*rand());return [x+k*Math.cos(i*2*Math.PI/9),y+k*Math.sin(i*2*Math.PI/9)]}),h||r*.45,o.c,t=>Math.pow(1-t,.8))},
   // p は [入口の角, 入口の角, 奥の角, 奥の角]。地面は掘れないので、奥ほど暗い床で深さを見せる
-  pit:o=>{const [a,b,c,e]=o.p,N=12,wc=o.w||[.82,.83,.80];for(let i=0;i<N;i++){const t=i/N,u=(i+1)/N,k=t<.55?1-.25*t:t<.8?.55:.24;drape(mix(a,e,t),mix(b,c,t),mix(b,c,u),.12,sh(o.c||[.66,.64,.60],k));drape(mix(a,e,t),mix(b,c,u),mix(a,e,u),.12,sh(o.c||[.66,.64,.60],k))}
+  pit:o=>{const [a,b,c,e]=o.p,N=12,wc=o.w||[.82,.83,.80];for(let i=0;i<N;i++){const t=i/N,u=(i+1)/N,k=t<.55?1-.25*t:t<.8?.55:.24;drape(mix(a,e,t),mix(b,c,t),mix(b,c,u),.28,sh(o.c||[.66,.64,.60],k));drape(mix(a,e,t),mix(b,c,u),mix(a,e,u),.28,sh(o.c||[.66,.64,.60],k))}
    for(const [p,q] of [[a,e],[b,c]])for(let i=0;i<5;i++)wall(mix(p,q,i/5),mix(p,q,(i+1)/5),1.05,.3,wc);wall(e,c,1.05,.3,wc);if(o.roof){const P=[mix(a,e,1-o.roof),mix(b,c,1-o.roof),c,e],z=high(P)+3;walls(P,z-.25,z,sh(o.rc||pale,.9));top(P,z,o.rc||pale);for(const p of P)post(p,z-3.3,z,[.72,.74,.74],.2)}},
   play:o=>{const s=o.s||1,a=(o.a||0)*Math.PI/180,C=Math.cos(a),S=Math.sin(a),[c0,c1,c2]=o.c||[[.16,.36,.66],[.93,.70,.20],[.82,.24,.20]];for(const p of o.at){const g=floor(...p),W=(x,y)=>[p[0]+(x*C-y*S)*s,p[1]+(x*S+y*C)*s],B=(x,y,z,w,h,e,col)=>box(W(x,y),g+z*s,w*s,h*s,e*s,a,col);
    // 塔 2 つ・橋・すべり台 2 本・登り網
@@ -835,15 +836,15 @@ function infieldObjects(d,ground,ponds=[]){
 // ターフビジョンの画面(左に走る馬の映像、右に着順・タイムの盤)。並びは現地写真、中身は飾り(12/26)
 function visionPicture(x,y,w,h,a,side,bottom,back){
  const c=Math.cos(a),s=Math.sin(a),l=-side,face=(t0,t1,z0,z1,col,o)=>{const q=t=>[x+l*t*c-side*s*o,y+l*t*s+side*c*o],A=q(t0),B=q(t1);for(const p of [[A,z0],[B,z0],[B,z1],[A,z0],[B,z1],[A,z1]])push([p[0][0],bottom+.5+p[1],p[0][1]],col)};
- const L=-w/2+w*.012,R=w/2-w*.012,m=R-w*.17,z=k=>h*(.03+.94*k),O=1.78;
- face(L,m,z(.70),z(1),[.62,.74,.82],O);face(L,m,z(.60),z(.72),[.16,.29,.18],O+.02);face(L,m,z(0),z(.60),[.30,.50,.22],O);face(L,m,z(.10),z(.24),[.36,.57,.26],O+.02);face(L,m,z(.40),z(.50),[.36,.57,.26],O+.02);face(L,m,z(.53),z(.555),[.93,.94,.92],O+.04);
+ const L=-w/2+w*.012,R=w/2-w*.012,m=R-w*.17,z=k=>h*(.03+.94*k),O=1.86;
+ face(L,m,z(.70),z(1),[.62,.74,.82],O);face(L,m,z(.60),z(.72),[.16,.29,.18],O+.07);face(L,m,z(0),z(.60),[.30,.50,.22],O);face(L,m,z(.10),z(.24),[.36,.57,.26],O+.07);face(L,m,z(.40),z(.50),[.36,.57,.26],O+.07);face(L,m,z(.53),z(.555),[.93,.94,.92],O+.14);
  const H=[[.34,.20,.12],[.20,.13,.10],[.46,.28,.16],[.62,.60,.57],[.26,.16,.10]],J=[[.85,.18,.16],[.95,.95,.93],[.15,.30,.72],[.95,.80,.15],[.15,.52,.25]],W=m-L;
- for(let i=0;i<7;i++){const t=L+W*(.16+.115*i),b=.27+.045*((i*3)%4),u=h*.17;face(t-u*.62,t+u*.52,z(b)+u*.42,z(b)+u*.92,H[i%5],O+.06);face(t+u*.45,t+u*.85,z(b)+u*.75,z(b)+u*1.2,H[i%5],O+.06);for(const k of [-.5,-.28,.24,.42])face(t+u*k,t+u*(k+.1),z(b),z(b)+u*.45,H[i%5],O+.06);face(t-u*.12,t+u*.22,z(b)+u*.9,z(b)+u*1.4,J[(i*2)%5],O+.08)}
- face(m+w*.006,R,z(0),z(1),[.07,.08,.10],O);const r=t=>m+(R-m)*t;face(r(.12),r(.5),z(.88),z(.95),[.90,.91,.88],O+.03);
- for(let i=0;i<5;i++){const k=.76-.105*i;face(r(.10),r(.24),z(k),z(k+.07),[.20,.45,.80],O+.03);face(r(.36),r(.62),z(k),z(k+.075),[.95,.63,.20],O+.03);if(i)face(r(.70),r(.92),z(k+.01),z(k+.06),[.88,.87,.80],O+.03)}
- for(const k of [.05,.14])face(r(.36),r(.92),z(k),z(k+.065),[.95,.63,.20],O+.03);
+ for(let i=0;i<7;i++){const t=L+W*(.16+.115*i),b=.27+.045*((i*3)%4),u=h*.17;face(t-u*.62,t+u*.52,z(b)+u*.42,z(b)+u*.92,H[i%5],O+.14);face(t+u*.45,t+u*.85,z(b)+u*.75,z(b)+u*1.2,H[i%5],O+.14);for(const k of [-.5,-.28,.24,.42])face(t+u*k,t+u*(k+.1),z(b),z(b)+u*.45,H[i%5],O+.14);face(t-u*.12,t+u*.22,z(b)+u*.9,z(b)+u*1.4,J[(i*2)%5],O+.21)}
+ face(m+w*.006,R,z(0),z(1),[.07,.08,.10],O);const r=t=>m+(R-m)*t;face(r(.12),r(.5),z(.88),z(.95),[.90,.91,.88],O+.08);
+ for(let i=0;i<5;i++){const k=.76-.105*i;face(r(.10),r(.24),z(k),z(k+.07),[.20,.45,.80],O+.08);face(r(.36),r(.62),z(k),z(k+.075),[.95,.63,.20],O+.08);if(i)face(r(.70),r(.92),z(k+.01),z(k+.06),[.88,.87,.80],O+.08)}
+ for(const k of [.05,.14])face(r(.36),r(.92),z(k),z(k+.065),[.95,.63,.20],O+.08);
  // 裏の壁画(東京。空・虹・芝。現地写真の配色)
- if(back==='mural')for(const [z0,z1,col] of [[.02,.34,[.36,.62,.27]],[.34,.44,[.55,.74,.36]],[.44,.62,[.42,.68,.84]],[.62,.67,[.88,.82,.40]],[.67,.72,[.93,.60,.35]],[.72,.77,[.86,.45,.45]],[.77,.98,[.47,.72,.88]]])face(-w/2+.4,w/2-.4,h*z0,h*z1,col,-1.56);
+ if(back==='mural')for(const [z0,z1,col] of [[.02,.34,[.36,.62,.27]],[.34,.44,[.55,.74,.36]],[.44,.62,[.42,.68,.84]],[.62,.67,[.88,.82,.40]],[.67,.72,[.93,.60,.35]],[.72,.77,[.86,.45,.45]],[.77,.98,[.47,.72,.88]]])face(-w/2+.4,w/2-.4,h*z0,h*z1,col,-1.7);
 }
 function scenery(d,selected,terrain=null){
  const floor=(x,y)=>terrain?terrain.at(x,y):ground;

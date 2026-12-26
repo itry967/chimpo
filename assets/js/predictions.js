@@ -7420,12 +7420,18 @@ setInterval(() => {
 document.addEventListener("visibilitychange", () => {
   if (canCheckDriveNow() && Date.now() - driveLastCheck >= DRIVE_CHECK_ON_RETURN) checkDriveUpdate(true);
 });
+function showReloginToast() {
+  if (state.races.size) showDriveToast("更新の確認には再ログインが必要です", {button:"再ログイン", onButton:() => openDriveUpdate(new URLSearchParams({login:"1"}))});
+}
+function driveSessionAlive() {   // login.js の loadSession と同じ見方(残り1分未満は切れたもの)
+  try { const x = JSON.parse(sessionStorage.getItem("drive-session") || "null"); return !!x?.token && x.expiresAt - Date.now() > 60000; } catch (e) { return false; }
+}
 function handleDriveCheck(check) {
   const periodic = driveCheckPeriodic;
   driveCheckPeriodic = false;
   if (check.result === "login") {
     driveNeedsLogin = true;
-    if (state.races.size) showDriveToast("更新の確認には再ログインが必要です", {button:"再ログイン", onButton:() => openDriveUpdate(new URLSearchParams({login:"1"}))});
+    showReloginToast();
     return;
   }
   if (check.result !== "update") return;
@@ -7470,7 +7476,16 @@ document.getElementById("driveUpdateClose").onclick = () => driveUpdateDialog.cl
 driveUpdateDialog.addEventListener("click", event => {
   if (event.target === driveUpdateDialog) driveUpdateDialog.close();
 });
-driveUpdateDialog.addEventListener("close", () => { driveAskMode = false; driveUpdateFrame.src = "about:blank"; });
+driveUpdateDialog.addEventListener("close", () => {
+  driveAskMode = false;
+  driveUpdateFrame.src = "about:blank";
+  if (!driveNeedsLogin) return;
+  // ログインが要るまま閉じたら「再ログイン」を出し直す。ログインは済んだ(取得せずに閉じた)なら、自動更新を再開する(12/26 Rv)
+  if (!driveSessionAlive()) return showReloginToast();
+  driveNeedsLogin = false;
+  updateAutoLamp();
+  checkDriveUpdate();
+});
 window.addEventListener("message", async event => {
   if (event.origin !== location.origin) return;
   const fromDialog = event.source === driveUpdateFrame.contentWindow;

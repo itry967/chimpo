@@ -79,7 +79,18 @@ function setupLoginMode() {
 }
 setupLoginMode();
 // ログインだけ: 日付は聞かずに、ビューアへ戻る。続きの更新の確認はビューアがする
-function finishLoginOnly() {
+async function finishLoginOnly() {
+  // このアカウントで Drive のデータが見えるかを1回だけ確かめる。見えないまま戻ると、何も出ずに自動更新が止まる(12/26 Rv)
+  status("データを見られるか確認中…", true);
+  try {
+    await loadDateFolders();
+    if (!dateFolders.length) throw new Error("このアカウントではデータが見えません。");
+  } catch (error) {
+    clearSession();
+    accountSelectionRequested = true;     // 次はアカウントを選び直せるように
+    loginButton.textContent = "Googleアカウントを変更・再ログイン";
+    throw new Error((error?.message || error) + "\n\n共有設定と、ログインしたアカウントを確認してください。");
+  }
   if (!loadSession()) throw new Error("ログインの情報をこのブラウザに保存できませんでした。「データを取得する」を選んでください。");
   if (window.parent !== window && requestParams.get("embedded") === "1") {
     status("ログインしました。ビューアに戻ります…", true);
@@ -112,7 +123,7 @@ async function handleTokenResponse(response) {
     accessToken = response.access_token;
     accountEmail = await getAccountEmail(accessToken);
     saveSession(accessToken, accountEmail, response.expires_in);
-    if (loginMode() === "login") { finishLoginOnly(); return; }
+    if (loginMode() === "login") { await finishLoginOnly(); return; }
     status("日付データを確認中…", true);
     await loadDateFolders();
     if (!dateFolders.length) throw new Error("predictions直下にYYYYMMDD形式の日付フォルダが見つかりません。");

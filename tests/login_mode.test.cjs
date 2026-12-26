@@ -70,6 +70,21 @@ const GSI = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
       // ほかの所からの知らせでは動かない
       await page.evaluate(() => { driveNeedsLogin = true; window.postMessage({ type: "drive-login-complete" }, location.origin); }); await page.waitForTimeout(150); assert.equal(await page.evaluate(() => driveNeedsLogin), true);
       clean(log); await ctx.close(); }
+    // 3b. 見えないアカウントでは完了にしない。閉じたら「再ログイン」を出し直す。取得を選んでログインだけ済ませて閉じたら再開
+    for (const folders of [[], ["20180106"]]) {
+      const { ctx, page, log } = await open("/predictions.html", { folders });
+      await page.waitForFunction(() => !driveBgFrame && driveNeedsLogin);
+      await page.evaluate(() => { document.getElementById("app").hidden = false; state.races.set("2018010106010101", []); handleDriveCheck({ result: "login" }); });
+      await page.click("#driveToast button"); const fr = page.frameLocator("#driveUpdateFrame"); await fr.locator("#login:not([disabled])").waitFor();
+      if (!folders.length) {
+        await fr.locator("#login").click(); await fr.locator("#status", { hasText: "データが見えません" }).waitFor(); await fr.locator("#login:not([disabled])").waitFor();
+        assert.deepEqual(await page.evaluate(() => [driveUpdateDialog.open, driveNeedsLogin, sessionStorage.getItem("drive-session")]), [true, true, null]);
+        await page.click("#driveUpdateClose"); await page.waitForFunction(() => !driveToastEl.hidden && /再ログイン/.test(driveToastEl.textContent));
+      } else {
+        await fr.locator('#loginMode input[value="fetch"]').check(); await fr.locator("#login").click(); await fr.locator("#download:not([disabled])").waitFor();
+        await page.click("#driveUpdateClose"); await page.waitForFunction(() => !driveNeedsLogin && driveToastEl.hidden && !driveBgFrame);
+      }
+      clean(log); await ctx.close(); }
     // 4. 並べ替えても表の横の位置とページの位置はそのまま(PC・携帯)
     for (const width of [1000, 375]) {
       const { ctx, page, log } = await open("/predictions.html", { width });

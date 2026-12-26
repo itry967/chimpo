@@ -1823,7 +1823,7 @@ function setupRunLook(){let hold=null;const turn=(id,sign)=>{const b=document.qu
  window.addEventListener('keyup',e=>keys.delete(e.key));window.addEventListener('blur',()=>keys.clear())}
 setupWalk();setupRunLook();if(new URLSearchParams(location.search).get('race')){document.querySelector('#showStarts').checked=false;const venue=document.querySelector('#venue');venue.disabled=true;venue.title='レースの競馬場に固定されています'}load('tokyo');draw();
 </script>
-<script src="./sim/race_sim_ui.js?v=20261226-top"></script>
+<script src="./sim/race_sim_ui.js?v=20261226-frame"></script>
 <script type="module">
 import * as THREE from './assets/three/three.module.js';
 import { GLTFLoader } from './assets/three/GLTFLoader.js';

@@ -156,7 +156,8 @@
     updateUi(); updateSimulationSeek(); return {countdown:0};
   }
   advanceRun = playerAdvance;
-  function raceCapColors(predictions, results) {
+  // frames: レース情報.csv の「枠番」("馬番:枠番 …"、出走表の値)。取消の馬の行が抜けていてもずれないよう、いちばん先に使う
+  function raceCapColors(predictions, results, frames) {
     const entries = [...predictions, ...(results || [])];
     const numberOf = row => Number(row.umaban || row['馬番']);
     const fieldSize = Math.max(0, ...entries.map(numberOf).filter(Number.isInteger));
@@ -171,6 +172,10 @@
       const frame = Number(row['枠'] || row['枠番'] || row.wakuban);
       if (Number.isInteger(frame) && frame >= 1 && frame <= 8)
         colors.set(numberOf(row), capColors[frame - 1]);
+    }
+    for (const pair of String(frames || '').split(' ')) {
+      const [number, frame] = pair.split(':').map(Number);
+      if (number >= 1 && frame >= 1 && frame <= 8) colors.set(number, capColors[frame - 1]);
     }
     return colors;
   }
@@ -272,7 +277,7 @@
       if([...$('setting').options].some(o=>o.value===raceSetting))$('setting').value=raceSetting;
       const hasResult=!!result?.some(r=>Number(r['着順'])>0);
       $('simModeResult').disabled=!hasResult;
-      state.capByNumber=raceCapColors(preds,result);
+      state.capByNumber=raceCapColors(preds,result,info['枠番']);
       const setMode = mode => {
         const mine=mode==='mine' ? RaceSim.savedPrediction(raceId) : null;
         const msg=$('simResultMessage');

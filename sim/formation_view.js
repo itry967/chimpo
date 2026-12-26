@@ -1,5 +1,5 @@
 /* 展開予想図: スタート後・3コーナー・4コーナーの隊列を、横から見た絵(SVG)で出す。表示専用で、予想・学習には使わない。
- * 左回りは左向き、右回りは右向き。障害と、位置の予想が無いレースは null を返す。上が内ラチ。
+ * 右回りは左向き、左回りは右向き(12/26 ユーザーの指示。内を上にした、スタンドから見た向き)。障害と、位置の予想が無いレースは null を返す。上が内ラチ。
  * ブラウザでは window.FormationView、node では require() で使う。使い方は docs/formation-view.md。
  */
 (function (root, factory) {
@@ -134,7 +134,7 @@
   function svg(race, scene, opts) {
     opts = opts || {};
     const L = layout(race, scene, opts), z = L.size, W = z.w, TOP = z.top, HW = z.horse, two = z !== WIDE && opts.late && opts.jockey, LANE_H = z.lane + (opts.late || opts.jockey ? (z === WIDE ? 16 : two ? 22 : 10) : 0);
-    const rows = opts.rows || rowsFor(race, opts), Ht = Math.ceil(TOP + rows * LANE_H + (opts.bias ? z.foot * 1.7 : z.foot * .6)), left = race.dir === '左';
+    const rows = opts.rows || rowsFor(race, opts), Ht = Math.ceil(TOP + rows * LANE_H + (opts.bias ? z.foot * 1.7 : z.foot * .6)), left = race.dir === '右';     // left = 左向きに描く(右回り)
     const step = stepOf(z, L.length), sc = Math.min(1, Math.max(.8, step * BODY / HW));
     const X = gap => { const x = z.side + gap * step; return left ? x : W - x; }, mark = chevrons(race.horses), by = new Map(race.horses.map(h => [h.u, h]));
     let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${Ht}" width="100%" role="img" aria-label="展開予想図 ${SCENES.find(x => x[0] === scene)[1]}" font-family="'Noto Sans JP','Yu Gothic UI','Hiragino Sans',sans-serif">` +
@@ -170,7 +170,7 @@
     jockey: '騎手傾向(騎↑↓)は、馬をふだんより前に行かせるか、道中で位置を上げるか。騎手の位置取りの癖は位置の予想に直接は入っていないので、足して見せる目安です。',
   };
   function notesOf(race) {
-    return [`${race.dir}回りなので${race.dir}向き。内を上にそろえています。`, '内外の並びは重ならないように並べたもので、予想ではありません。スタート後の隊列の長さも見た目の目安です。',
+    return [`${race.dir}回りなので${race.dir === '右' ? '左' : '右'}向き。内を上にそろえています。`, '内外の並びは重ならないように並べたもので、予想ではありません。スタート後の隊列の長さも見た目の目安です。',
       `前後の位置は予想からの目安${race.k0 === 3 ? '' : '(3コーナーは最初のコーナーと4コーナーの間をとった値)'}で、混んだ所は名前が読めるように後ろへ少し広げています。`,
       '4コーナーの赤い印は上がりの速さ(3つ = 上位2割、2つ = 5割まで)。', ...(race.missing.length ? [`位置の予想が無い馬: ${race.missing.map(u => u + '番').join('・')}。`] : [])];
   }

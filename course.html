@@ -169,7 +169,7 @@ function correctHanshinCorner(d){const fade=(v,a,b)=>{const t=Math.max(0,Math.mi
 // 同じ変位を芝・ダート・引き込み線・標識に適用して接続を保つ。
 function correctHanshinBackstretch(d){const edge=d.dirt?.outer;if(!edge?.length)return d;const sample=edge.filter(p=>p[1]>120&&p[0]>-300&&p[0]<180).slice().sort((a,b)=>a[0]-b[0]),fade=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t)};if(sample.length<2)return d;const move=p=>{if(!Array.isArray(p)||p.length<3||!Number.isFinite(p[0])||!Number.isFinite(p[1]))return p;const x=p[0],weight=fade(x,-290,-260)*(1-fade(x,95,175))*fade(p[1],100,145);if(!weight)return p;let lo=0,hi=sample.length-1;while(lo+1<hi){const m=(lo+hi)>>1;if(sample[m][0]<x)lo=m;else hi=m}const a=sample[lo],b=sample[hi],t=Math.max(0,Math.min(1,(x-a[0])/(b[0]-a[0]||1))),observed=a[1]+(b[1]-a[1])*t,target=187.22+.03*(x+263.54);return [x,p[1]+weight*(target-observed),...p.slice(2)]};const line=a=>Array.isArray(a)?a.map(move):a,fixChute=ch=>{for(const k of ['inner','outer','dirt_inner','dirt_outer','quad'])if(ch[k])ch[k]=line(ch[k]);for(const k of ['start','join'])if(ch[k])ch[k]=move(ch[k])};for(const key of ['A','B']){const t=d.turf[key];if(!t)continue;for(const k of ['inner_rail','outer_rail'])if(t[k])t[k]=line(t[k]);for(const k of ['starts','poles','outer_poles'])for(const item of t[k]||[])if(item.xyz)item.xyz=move(item.xyz);for(const ch of t.chutes||[])fixChute(ch)}for(const k of ['edge','inner_band','outer_band'])if(d.turf[k])d.turf[k]=line(d.turf[k]);for(const k of ['rail','outer'])if(d.dirt[k])d.dirt[k]=line(d.dirt[k]);for(const k of ['starts','poles'])for(const item of d.dirt[k]||[])if(item.xyz)item.xyz=move(item.xyz);for(const ch of d.dirt.chutes||[])fixChute(ch);return d}
 // 阪神の外回り分岐は向正面から滑らかに延びる。芝1800mの引き込み線も同じ向きに揃える。
-function correctHanshinJunctions(d){const ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)},adjust=p=>{const x=p[0],w=ease((x-95)/20)*(1-ease((x-230)/30))*ease((p[1]-170)/20);if(!w)return p;const target=200.5-.012*(x-180);return [x,p[1]+w*(target-p[1]),...p.slice(2)]};for(const key of ['A','B']){const t=d.turf[key];if(!t)continue;t.outer_rail=t.outer_rail.map(adjust);const ch=(t.chutes||[]).find(c=>c.dist===1800);if(ch?.inner?.length>1&&ch.outer?.length>1){const end=ch.inner.at(-1),slope=.03,shift=p=>[p[0],end[1]+slope*(p[0]-end[0]),...p.slice(2)],delta=ch.outer.at(-1)[1]-end[1];ch.inner=ch.inner.map(shift);ch.outer=ch.outer.map(p=>{const q=shift(p);q[1]+=delta;return q});if(ch.start)ch.start=shift(ch.start)}}return d}
+function correctHanshinJunctions(d){const ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)},adjust=p=>{const x=p[0],w=ease((x-95)/20)*(1-ease((x-230)/30))*ease((p[1]-170)/20);if(!w)return p;const target=200.5-.012*(x-180);return [x,p[1]+w*(target-p[1]),...p.slice(2)]};for(const key of ['A','B']){const t=d.turf[key];if(!t)continue;if(!d.turf.outer_photo)t.outer_rail=t.outer_rail.map(adjust);const ch=(t.chutes||[]).find(c=>c.dist===1800);if(ch?.inner?.length>1&&ch.outer?.length>1){const end=ch.inner.at(-1),slope=.03,shift=p=>[p[0],end[1]+slope*(p[0]-end[0]),...p.slice(2)],delta=ch.outer.at(-1)[1]-end[1];ch.inner=ch.inner.map(shift);ch.outer=ch.outer.map(p=>{const q=shift(p);q[1]+=delta;return q});if(ch.start)ch.start=shift(ch.start)}}return d}
 // ダートへの入り口を外縁との交点で切り、芝から砂への境界を走路の形に合わせる。
 function hanshinDirtChuteBands(ch,ring,band){if(!ch.inner?.length||!ch.outer?.length||!ring?.length)return false;const inside=p=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit}return hit},cross=(a,b)=>{const vx=b[0]-a[0],vy=b[1]-a[1];for(let i=0;i<ring.length;i++){const c=ring[i],d=ring[(i+1)%ring.length],wx=d[0]-c[0],wy=d[1]-c[1],den=vx*wy-vy*wx;if(Math.abs(den)<1e-9)continue;const dx=c[0]-a[0],dy=c[1]-a[1],t=(dx*wy-dy*wx)/den,u=(dx*vy-dy*vx)/den;if(t>=0&&t<=1&&u>=0&&u<=1)return a.map((v,k)=>v+t*(b[k]-v))}return null},ga=[],gb=[],da=[],db=[];for(let i=0;i<=160;i++){const a=sampleOpenLine(ch.inner,i/160),b=sampleOpenLine(ch.outer,i/160),ai=inside(a),bi=inside(b),q=ai!==bi?cross(a,b):null;let g0,g1,d0,d1;if(q){if(ai){g0=q;g1=b;d0=a;d1=q}else{g0=a;g1=q;d0=q;d1=b}}else if(ai&&bi){g0=g1=a;d0=a;d1=b}else{g0=a;g1=b;d0=d1=b}ga.push(g0);gb.push(g1);da.push([d0[0],d0[1],d0[2]+.03]);db.push([d1[0],d1[1],d1[2]+.03])}band(ga,gb,courseColor('turf',[.30,.70,.34]),false);band(da,db,courseColor('dirt',[.86,.68,.43]),false);return true}
 // 内ラチの各点に外縁の最近傍を対応させ、公式幅の範囲内に収める。
@@ -831,6 +831,44 @@ function scenery(d,selected,terrain=null){
   // 屋根の形(scenery.roof_shapes、12/23): dome=低い壁とドーム、arena=円い壁と浅いドーム、drum=円筒と浅い円錐、tent=白い切妻。w・l は径、a は向き、g は地面の高さ
   const shaped=(shape,x,y,w,l,h,a,g,photo)=>{const c=Math.cos(a),s=Math.sin(a),at=(i,j,z)=>[x+(i*w*c-j*l*s)/2,z,y+(i*w*s+j*l*c)/2],tri=(p,q,r,col)=>{for(const v of [p,q,r])push(v,col)};
    const quad=(p,q,r,e,col)=>{tri(p,q,r,col);tri(p,r,e,col)},L=w>=l?w:l,B=w>=l?l:w,pt=(u,v,z)=>w>=l?at(u,v,z):at(v,u,z),slab=(u0,u1,v0,v1,z0,z1,col)=>{const P=[[u0,v0],[u1,v0],[u1,v1],[u0,v1]];for(let i=0;i<4;i++){const p=P[i],q=P[(i+1)%4];quad(pt(...p,z0),pt(...q,z0),pt(...q,z1),pt(...p,z1),shade(col,i%2?.8:.9))}quad(...P.map(p=>pt(...p,z1)),col)};// u=長い向き・v=短い向き(-1〜1)
+   if(shape==='bigtop'){// すそが波打つ高い白い幕(小倉のスタンドの脇の広場)
+    const W=(i,q)=>[q*Math.cos(i*Math.PI/12),q*Math.sin(i*Math.PI/12)],r=i=>i%4?(i%2?.83:.78):1,z=i=>i%4?.36:.26,wh=photo||[.96,.97,.96];
+    for(let i=0;i<24;i++){const a=at(...W(i,r(i)),g+h*z(i)),b=at(...W(i+1,r(i+1)),g+h*z(i+1)),p=at(...W(i,.25),g+h*.65),q=at(...W(i+1,.25),g+h*.65),col=shade(wh,i%2?1:.95);quad(a,b,q,p,col);tri(p,q,at(0,0,g+h),col);
+     if(i%4===0){const o=i*Math.PI/12,u=at(...W(i,.99),g-.3),v=[u[0]-.4*Math.sin(o),u[1],u[2]+.4*Math.cos(o)],up=k=>[k[0],g+h*.26,k[2]];quad(u,v,up(v),up(u),[.72,.74,.74])}}
+    return}
+   if(shape==='panorama'){// 中京のパノラマステーション: 2 枚の白い屋根の下に、名鉄7000系「パノラマカー」3 両と、コース側へ下りる階段。v の正の側がコース
+    const p=(X,Z,Y)=>pt(X*2/L,Z*2/B,g+Y),f=(A,B2,C,D,col)=>quad(p(...A),p(...B2),p(...C),p(...D),col),bx=(x0,x1,z0,z1,y0,y1,col)=>slab(x0*2/L,x1*2/L,z0*2/B,z1*2/B,g+y0,g+y1,col);
+    const E=L/2,red=[.76,.09,.11],glass=[.13,.17,.20],wood=[.55,.31,.25],white=photo||[.95,.95,.92],grey=[.46,.46,.47],zc=-1.15,hw=1.36,car=18.9,rib=(E-.8)/3.5;
+    bx(-E+.6,E-.6,zc-1.9,zc+1.5,-.3,.18,[.62,.62,.60]);for(const k of [-.53,.53])bx(-E+.6,E-.6,zc+k-.04,zc+k+.04,.18,.32,[.35,.30,.28]);
+    // 車両: 下から床下・赤い腰・つながった窓・赤い幕板・屋根。両端の 2 両は前面の展望窓と 2 階の運転台
+    for(let i=-1;i<=1;i++){const m=i*(car+.35),x0=m-car/2,x1=m+car/2;
+     bx(x0+1.6,x1-1.6,zc-1,zc+1,.32,1,[.20,.20,.21]);
+     const n0=i===-1?x0+1.15:x0,n1=i===1?x1-1.15:x1;
+     for(const k of [-1,1]){const z=zc+k*hw;f([x0,z,.95],[x1,z,.95],[x1,z,2],[x0,z,2],red);f([n0+.25,z,2],[n1-.25,z,2],[n1-.25,z,2.75],[n0+.25,z,2.75],glass);f([n0,z,2.75],[n1,z,2.75],[n1,z,3.25],[n0,z,3.25],red);
+      for(let q=0;q<=7;q++){const c=n0+.25+(n1-n0-.5)*q/7,w=q===0||q===7?.25:.07;f([c-w,z+k*.015,2],[c+w,z+k*.015,2],[c+w,z+k*.015,2.75],[c-w,z+k*.015,2.75],red)}
+      f([n0,z,3.25],[n1,z,3.25],[n1,zc+k*.8,3.62],[n0,zc+k*.8,3.62],shade(red,.92))}
+     f([n0,zc-.8,3.62],[n1,zc-.8,3.62],[n1,zc+.8,3.62],[n0,zc+.8,3.62],grey);
+     for(const d of [-1,1]){const e=d<0?x0:x1,b=e-d*1.15;
+      if(i!==d){f([e,zc-hw,.95],[e,zc+hw,.95],[e,zc+hw,3.25],[e,zc-hw,3.25],shade(red,.8));continue}
+      f([e,zc-hw,.95],[e,zc+hw,.95],[e,zc+hw,2],[e,zc-hw,2],red);f([e,zc-1.2,2],[e,zc+1.2,2],[b,zc+1.1,3.2],[b,zc-1.1,3.2],glass);
+      for(const k of [-1,1]){f([e,zc+k*hw,2],[e,zc+k*1.2,2],[b,zc+k*1.1,3.2],[b,zc+k*hw,3.25],red);tri(p(e,zc+k*hw,2),p(b,zc+k*hw,3.25),p(b,zc+k*hw,2),red);bx(Math.min(e,e+d*.22),Math.max(e,e+d*.22),zc+k*.88-.2,zc+k*.88+.2,1.3,1.62,[.88,.88,.84])}
+      tri(p(b,zc-hw,3.25),p(b,zc+hw,3.25),p(b,zc,3.6),red);bx(Math.min(e-d*.5,e+d*.1),Math.max(e-d*.5,e+d*.1),zc-1.2,zc+1.2,.5,.95,[.80,.80,.78]);bx(Math.min(e,e+d*.1),Math.max(e,e+d*.1),zc-.45,zc+.45,1.15,1.85,[.92,.90,.86]);
+      // 2 階の運転台
+      const t=e-d*1.6,r=e-d*3.6;f([t,zc-.85,3.5],[t,zc+.85,3.5],[t-d*.45,zc+.75,4.15],[t-d*.45,zc-.75,4.15],glass);for(const k of [-1,1])f([t,zc+k*.85,3.5],[r,zc+k*.85,3.5],[r,zc+k*.75,4.15],[t-d*.45,zc+k*.75,4.15],red);f([t-d*.45,zc-.75,4.15],[t-d*.45,zc+.75,4.15],[r,zc+.75,4.15],[r,zc-.75,4.15],shade(red,.9));f([r,zc-.85,3.5],[r,zc+.85,3.5],[r,zc+.75,4.15],[r,zc-.75,4.15],red)}}
+    // ホームと、コース側の階段。東の端はスロープ
+    const s0=-E+1.5,s1=E-13,r1=E-1;bx(-E+1,r1,.45,3.2,1.08,1.25,wood);for(let x=-E+1.3;x<r1;x+=4.2)for(const z of [.7,3])bx(x-.07,x+.07,z-.07,z+.07,-.3,1.08,[.40,.42,.45]);
+    for(let k=0;k<6;k++)bx(s0,s1,3.2+k*.62,3.2+(k+1)*.62,k>4?-.3:1.25-(k+2)*.18,1.25-(k+1)*.18,shade(wood,k%2?1:.93));
+    f([s1+.6,3.3,1.2],[s1+.6,5.2,1.2],[r1,5.2,.05],[r1,3.3,.05],shade(wood,.9));f([s1+.6,5.2,-.3],[r1,5.2,-.3],[r1,5.2,.05],[s1+.6,5.2,1.2],[.52,.48,.45]);f([s1+.6,3.3,-.3],[s1+.6,5.2,-.3],[s1+.6,5.2,1.2],[s1+.6,3.3,1.2],[.52,.48,.45]);
+    const rail=(A,B2)=>{const [xa,za,ya]=A,[xb,zb,yb]=B2,c=[.20,.18,.18];for(const o of [1,.55])f([xa,za,ya+o],[xb,zb,yb+o],[xb,zb,yb+o-.06],[xa,za,ya+o-.06],c);for(const [x,z,y] of [A,B2])bx(x-.035,x+.035,z-.035,z+.035,y,y+1,c)};
+    rail([-E+1,.5,1.25],[-E+1,3.2,1.25]);rail([s1+.6,5.2,1.2],[r1,5.2,.05]);rail([s1+.6,3.25,1.25],[r1,3.25,1.25]);for(const x of [s0+.3,s0+5,-8,2,s1-.3])rail([x,3.2,1.25],[x,6.6,.18]);
+    // 屋根: コース側へ高く上がる平らな 1 枚と、裏へ丸く下りる 1 枚
+    const up=[[3.75,6.6],[-.3,5.3]],low=[[.7,5.05],[-.6,5.02],[-1.9,4.72],[-2.9,4.2],[-3.65,3.45]];
+    for(const S of [up,low])for(let i=0;i<S.length-1;i++){const [z0,y0]=S[i],[z1,y1]=S[i+1];f([-E,z0,y0],[E,z0,y0],[E,z1,y1],[-E,z1,y1],shade(white,1-.05*i));f([-E,z0,y0-.12],[E,z0,y0-.12],[E,z1,y1-.12],[-E,z1,y1-.12],[.82,.79,.70]);for(const e of [-E,E])f([e,z0,y0],[e,z0,y0-.12],[e,z1,y1-.12],[e,z1,y1],[.88,.88,.85])}
+    f([-E,3.75,6.6],[E,3.75,6.6],[E,3.75,6.38],[-E,3.75,6.38],white);f([-E,-3.65,3.45],[E,-3.65,3.45],[E,-3.65,3.25],[-E,-3.65,3.25],shade(white,.92));
+    for(let q=0;q<8;q++){const x=-E+.8+q*rib*1.0;bx(x-.11,x+.11,3.35,3.57,0,6.45,[.93,.94,.94]);bx(x-.4,x+.4,3.05,3.85,-.3,.42,[.66,.66,.63]);bx(x-.14,x+.14,-3.55,-3.27,-.3,3.6,[.10,.31,.62]);
+     for(const S of [up,low])for(let i=0;i<S.length-1;i++)f([x-.06,S[i][0],S[i][1]-.12],[x-.06,S[i+1][0],S[i+1][1]-.12],[x-.06,S[i+1][0],S[i+1][1]-.32],[x-.06,S[i][0],S[i][1]-.32],[.84,.84,.82]);
+     f([x,-3.6,3.3],[x+.12,-3.6,3.3],[x+1.5,-3.2,.1],[x+1.38,-3.2,.1],[.10,.55,.50])}
+    return}
    if(shape==='tents'){// 小さい切妻が並ぶテント。棟は短い向き
     const col=photo||[.93,.94,.93],n=Math.max(2,Math.round(L/2.6)),e=g+h*.68;
     for(let i=0;i<n;i++){const u=-1+2*i/n,v=-1+2*(i+1)/n,m=(u+v)/2;quad(pt(u,-1,e),pt(m,-1,g+h),pt(m,1,g+h),pt(u,1,e),col);quad(pt(m,-1,g+h),pt(v,-1,e),pt(v,1,e),pt(m,1,g+h),shade(col,.86));for(const k of [-1,1])tri(pt(u,k,e),pt(v,k,e),pt(m,k,g+h),shade(col,.92))}
@@ -993,33 +1031,215 @@ function scenery(d,selected,terrain=null){
  }
 }
 // 国土地理院航空写真から位置・向き・奥行きを概測。高さ・全長の根拠は連携台帳に記録。
-function standSpec(d){if(d.stand)return d.stand;return d.name?.includes('東京')?{cx:-164,cy:279,tx:.9985,ty:.055,length:375.7,depth:95,height:52}:d.name==='中山競馬場'?{cx:-295.2,cy:89.9,tx:.2564,ty:.9666,length:319.5,depth:59,height:30}:{cx:-299,cy:93,tx:.25,ty:.9682458,length:350,depth:65,height:20}}
-// 航空写真のスタンド本体の輪郭。前方の立ち見エリアは建物に含めない。
-// 阪神: 航空写真の建物輪郭と設計者資料の六層ガラス面・翼状屋根を簡略化。
-function hanshinStand(d,groundY){const outline=[[-370.5,-99.7],[-43.8,-211.5],[-54.6,-251.8],[-85,-241],[-228.2,-323.4],[-279.2,-308.7],[-348.9,-163.5],[-387.1,-145.8]],baseY=(d.goal[2]-base)*zScale,bottom=Number.isFinite(groundY)?Math.min(groundY,baseY):baseY,H=d.stand?.height||35,a=outline[0],b=outline[1],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz),nx=-dz/length,nz=dx/length,v=(u,h,z)=>[a[0]+dx*u+nx*z,baseY+h,a[1]+dz*u+nz*z],face=(a,b,c,d,col)=>{for(const p of [a,b,c,a,c,d])push(p,col)},box=(x0,x1,y0,y1,z0,z1,col)=>{const q=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]].map(p=>v(...p));for(const f of [[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7]])face(...f.map(i=>q[i]),col)};
- // 建物本体の輪郭は既存の航空写真上の位置。高い単一の壁にせず階ごとに庇とガラスを設ける。
- for(let i=0;i<outline.length;i++){const p=outline[i],q=outline[(i+1)%outline.length];face([p[0],bottom,p[1]],[q[0],bottom,q[1]],[q[0],baseY+H*.80,q[1]],[p[0],baseY+H*.80,p[1]],[.72,.75,.75])}
- box(0,1,bottom-baseY,5,-5,.8,[.71,.74,.73]);box(.005,.995,5,H*.82,-6,-.1,[.43,.52,.55]);
- for(let floor=0;floor<6;floor++){const y=4.4+floor*H*.126,top=Math.min(H*.81,y+H*.095);box(.012,.988,y,top,-.1,.13,floor%2?[.34,.46,.50]:[.38,.50,.54]);box(0,1,top,top+.65,-.8,1.9,[.84,.86,.85]);for(let j=1;j<36;j++){const x=j/36;box(x-.0008,x+.0008,y,top,.14,.22,[.68,.74,.74])}}
- // パドックのまわりを覆う扇形の屋根と、前面へ長く伸びる軒。高さは既存模型の35mを維持。
- // 屋根の切れ目: 写真で屋根が切れて地面が見える所(扇の要からパドックの北の縁まで)。北の縁は斜めの直線に近く、東は縦のガラスの棟まで(12/24 ユーザー「阪神はパドック上のスタンドから続く屋根の切れ目も正確に」)
- const opening=[[-274.8,-251.8],[-261.1,-247.3],[-243.9,-253.7],[-224.3,-261.6],[-217.9,-264.0],[-212.5,-270.4],[-211.5,-280.2],[-215.5,-292.5],[-224.3,-303.7],[-239.0,-312.1],[-253.7,-316.0],[-270.9,-303.7],[-280.7,-290.0],[-284.1,-275.3],[-281.2,-262.1]];
- const apex=[(outline[4][0]+outline[5][0])/2,baseY+H*.73,(outline[4][1]+outline[5][1])/2],hole=p=>polyInside(p,opening),lerp=(a,b,t)=>a.map((x,k)=>x+(b[k]-x)*t),SU=6,SS=60;
- for(let i=0;i<18;i++){const u=i/18,w=(i+1)/18,r0=v(u,H*.90,-2),r1=v(w,H*.90,-2),eg=x=>v(x,H*(.93+.04*Math.sin(Math.PI*x)),-18),edge0=eg(u),edge1=eg(w);face(r0,r1,edge1,edge0,i%2?[.88,.90,.89]:[.80,.84,.84]);
-  for(let a=0;a<SU;a++){const ua=u+(w-u)*a/SU,ub=u+(w-u)*(a+1)/SU,ea=eg(ua),eb=eg(ub);const col=i%2?[.91,.92,.90]:[.82,.85,.84],P=(e,t)=>lerp(e,apex,t),xz=p=>[p[0],p[2]];
-   // 切れ目にかかる片は 6×6 に分けて、切れ目の外の小片だけ描く(縁のギザギザを細かく)
-   for(let k=0;k<SS;k++){const t0=k/SS,t1=(k+1)/SS,q=[P(ea,t0),P(eb,t0),P(eb,t1),P(ea,t1)],inn=q.map(p=>hole(xz(p)));
-    if(inn.every(x=>!x)&&!hole([(q[0][0]+q[2][0])/2,(q[0][2]+q[2][2])/2])){face(...q,col);continue}
-    if(inn.every(x=>x))continue;
-    const n=6;for(let b=0;b<n;b++)for(let c=0;c<n;c++){const E0=lerp(ea,eb,b/n),E1=lerp(ea,eb,(b+1)/n),s0=t0+(t1-t0)*c/n,s1=t0+(t1-t0)*(c+1)/n,r=[P(E0,s0),P(E1,s0),P(E1,s1),P(E0,s1)];if(!hole([(r[0][0]+r[2][0])/2,(r[0][2]+r[2][2])/2]))face(...r,col)}}}}
- // 屋根の縁(厚み 1.2m): 切れ目の線に沿って、その所の屋根の高さ(要からの向きで扇の縁の点を探し、要との間を直線で結んだ高さ)で縁を立てる
- {const ang=p=>Math.atan2(p[1]-apex[2],p[0]-apex[0]),egY=x=>v(x,H*(.93+.04*Math.sin(Math.PI*x)),-18),A0=ang([egY(0)[0],egY(0)[2]]),A1=ang([egY(1)[0],egY(1)[2]]),da=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
-  const roofY=p=>{const a=ang(p);let lo=0,hi=1;const sgn=Math.sign(da(A1,A0));if(da(a,A0)*sgn<0||da(A1,a)*sgn<0)return null;for(let it=0;it<30;it++){const m=(lo+hi)/2,e=egY(m);if(da(ang([e[0],e[2]]),a)*sgn<0)lo=m;else hi=m}const e=egY((lo+hi)/2),L=Math.hypot(e[0]-apex[0],e[2]-apex[2]),r=Math.hypot(p[0]-apex[0],p[1]-apex[2]);if(r>L)return null;return apex[1]+(e[1]-apex[1])*r/L};
-  for(let i=0;i<opening.length;i++){const a=opening[i],b=opening[(i+1)%opening.length],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])));for(let k=0;k<n;k++){const p=[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],q=[a[0]+(b[0]-a[0])*(k+1)/n,a[1]+(b[1]-a[1])*(k+1)/n],y0=roofY(p),y1=roofY(q);if(y0==null||y1==null)continue;face([p[0],y0,p[1]],[q[0],y1,q[1]],[q[0],y1-1.2,q[1]],[p[0],y0-1.2,p[1]],[.70,.74,.74])}}}
- // パドックの南の観覧席にかかる、低い弧のガラスの庇(写真の縞の帯。高さ 14m は推定)
- {const ci=[[-280.2,-266.5],[-263.5,-275.3],[-243.9,-283.6],[-224.3,-291.0],[-216.9,-293.9]],co=[[-285.1,-277.7],[-276.8,-286.1],[-261.1,-293.9],[-241.5,-298.8],[-221.8,-303.7]],y=baseY+14,P=(p,h)=>[p[0],h,p[1]];
-  for(let i=0;i<4;i++){face(P(ci[i],y),P(ci[i+1],y),P(co[i+1],y),P(co[i],y),[.60,.69,.72]);face(P(ci[i],y-.5),P(ci[i+1],y-.5),P(ci[i+1],y),P(ci[i],y),[.80,.84,.84]);face(P(co[i+1],y-.5),P(co[i],y-.5),P(co[i],y),P(co[i+1],y),[.80,.84,.84])}
-  for(const p of co){const q=[p[0]+.35,p[1]+.35];face(P(p,bottom),P(q,bottom),P(q,y),P(p,y),[.66,.70,.70])}}box(-.01,1.01,H*.87,H*.91,-2,3.5,[.86,.88,.87]);for(let j=0;j<=18;j++)box(j/18-.001,j/18+.001,H*.84,H*.90,-2,3.5,[.54,.62,.63])}
+function standSpec(d){if(d.stand)return d.stand;return d.name?.includes('東京')?{cx:-166.8,cy:282.7,tx:.9975,ty:.0707,length:349.4,depth:94,height:52}:d.name==='中山競馬場'?{cx:-295.2,cy:89.9,tx:.2564,ty:.9666,length:319.5,depth:59,height:30}:{cx:-299,cy:93,tx:.25,ty:.9682458,length:350,depth:65,height:20}}
+// スタンドの部品。P はコース側の縁の折れ線(模型の座標)、back は後ろの向きの符号(左が +1)。at(u,h,w)= 縁に沿って u m・高さ h・縁から後ろへ w m
+function standKit(P,y,back=1){
+ const K=[0],N=[];for(let i=1;i<P.length;i++)K.push(K[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));
+ const seg=i=>{const l=K[i+1]-K[i];return [(P[i+1][0]-P[i][0])/l,(P[i+1][1]-P[i][1])/l]};
+ for(let i=0;i<P.length;i++){const a=seg(Math.max(0,i-1)),b=seg(Math.min(P.length-2,i)),x=-(a[1]+b[1])*back,z=(a[0]+b[0])*back,l=Math.hypot(x,z);N.push([x/l,z/l])}
+ const at=(u,h,w)=>{let i=0;while(i<P.length-2&&u>K[i+1])i++;const l=K[i+1]-K[i],t=(u-K[i])/l,c=Math.max(0,Math.min(1,t)),n=[0,1].map(k=>N[i][k]+(N[i+1][k]-N[i][k])*c);return [P[i][0]+(P[i+1][0]-P[i][0])*t+n[0]*w,y+h,P[i][1]+(P[i+1][1]-P[i][1])*t+n[1]*w]};
+ const quad=(a,b,c,e,col)=>{for(const p of [a,b,c,a,c,e])push(p,col)},tri=(a,b,c,col)=>{for(const p of [a,b,c])push(p,col)};
+ const cuts=(a,b)=>[a,...K.slice(1,-1).filter(k=>k>a+.01&&k<b-.01),b],sh=(c,k)=>c.map(v=>v*k);
+ // 断面が台形の板: w0 で高さ b0〜t0、w1 で b1〜t1。色は上・前・下
+ const bar=(u0,u1,w0,w1,b0,t0,b1,t1,top,front=top,under=sh(front,.62))=>{const c=cuts(u0,u1);for(let i=1;i<c.length;i++){const a=c[i-1],b=c[i];quad(at(a,t0,w0),at(b,t0,w0),at(b,t1,w1),at(a,t1,w1),top);quad(at(a,b0,w0),at(b,b0,w0),at(b,b1,w1),at(a,b1,w1),under);quad(at(a,b0,w0),at(b,b0,w0),at(b,t0,w0),at(a,t0,w0),front);quad(at(a,b1,w1),at(b,b1,w1),at(b,t1,w1),at(a,t1,w1),sh(front,.92))}
+  for(const u of [u0,u1])quad(at(u,b0,w0),at(u,b1,w1),at(u,t1,w1),at(u,t0,w0),sh(front,.95))};
+ const box=(u0,u1,h0,h1,w0,w1,col,top=col)=>bar(u0,u1,w0,w1,h0,h1,h0,h1,top,col,sh(col,.7));
+ // 縦の細い線(窓の桟・壁の目地)。w は前の面の位置
+ const mull=(u0,u1,step,w,h0,h1,col,t=.16,w1=w)=>{const n=Math.max(1,Math.round((u1-u0)/step));for(let k=0;k<=n;k++){const u=u0+(u1-u0-t)*k/n;quad(at(u,h0,w),at(u+t,h0,w),at(u+t,h1,w1),at(u,h1,w1),col)}};
+ // 段の席: 席の色の背もたれと、通路で切れる床
+ const steps=(u0,u1,w0,h0,w1,h1,n,seat,floor=[.70,.70,.68],block=15,aisle=1.5)=>{const m=Math.max(1,Math.round((u1-u0)/block)),B=(u1-u0)/m,dw=(w1-w0)/n,dh=(h1-h0)/n;
+  for(let i=0;i<n;i++){const w=w0+dw*i,h=h0+dh*(i+1);for(const [a,b] of cuts(u0,u1).slice(1).map((b,k,c)=>[k?c[k-1]:u0,b])){quad(at(a,h-dh,w),at(b,h-dh,w),at(b,h,w),at(a,h,w),sh(floor,.85));quad(at(a,h,w),at(b,h,w),at(b,h,w+dw),at(a,h,w+dw),floor)}
+   for(let k=0;k<m;k++){const a=u0+B*k+aisle/2,b=u0+B*(k+1)-aisle/2,c=typeof seat==='function'?seat(k,i):seat;if(!c)continue;const w2=w+dw*.55,w3=w+dw*.8;quad(at(a,h+.02,w+dw*.2),at(b,h+.02,w+dw*.2),at(b,h+.42,w2),at(a,h+.42,w2),c);quad(at(a,h+.42,w2),at(b,h+.42,w2),at(b,h+.85,w3),at(a,h+.85,w3),sh(c,.9))}}};
+ // 縦の筒(中心は模型の座標)
+ const drum=(c,r,h0,h1,col,top=col,r1=r,n=28)=>{const p=(i,h,q)=>[c[0]+q*Math.cos(i*2*Math.PI/n),y+h,c[1]+q*Math.sin(i*2*Math.PI/n)];for(let i=0;i<n;i++){quad(p(i,h0,r),p(i+1,h0,r),p(i+1,h1,r1),p(i,h1,r1),i%2?col:sh(col,.97));if(top)tri([c[0],y+h1,c[1]],p(i,h1,r1),p(i+1,h1,r1),top)}};
+ // 凸の多角形の柱
+ const block=(Q,h0,h1,col,top=col)=>{Q.forEach((p,i)=>{const q=Q[(i+1)%Q.length];quad([p[0],y+h0,p[1]],[q[0],y+h0,q[1]],[q[0],y+h1,q[1]],[p[0],y+h1,p[1]],sh(col,i%2?.92:1))});for(let i=2;i<Q.length;i++)tri(...[Q[0],Q[i-1],Q[i]].map(p=>[p[0],y+h1,p[1]]),top)};
+ return {at,quad,tri,bar,box,mull,steps,drum,block,sh,length:K[K.length-1]};
+}
+// 東京のフジビュースタンド: 位置は航空写真の屋根の角(長さ 349m)、段の並びは現地写真。高さは推定(屋根の前の縁 52m)
+function fujiViewStand(d,groundY){
+ const y=(d.goal[2]-base)*zScale,g=Number.isFinite(groundY)?Math.min(0,groundY-y):0,k=standKit([[-337.7,223.5],[10.8,248.2]],y),{at,quad,bar,box,mull,steps}=k,L=k.length;
+ const beige=[.80,.74,.68],soffit=[.50,.45,.40],pale=[.88,.86,.83],glass=[.25,.36,.42],dark=[.17,.18,.19],steel=[.32,.34,.36],roof=courseColor('stand_roof',[.45,.49,.52]);
+ const seat=(b,i)=>[[.80,.80,.79],[.62,.66,.68],[.74,.72,.70]][(b+(i>9?1:0))%3];
+ box(0,L,g-.02,0,1,93,[.71,.73,.72]);
+ // 1 階の外の段と、その前の壁。出入り口の掘り下げを 6 か所
+ box(0,L,0,1.4,1.5,2.4,beige);steps(0,L,2.4,1.2,25,11.4,17,seat,[.72,.70,.67],14.5);
+ for(let i=0;i<6;i++){const u=30+i*58;box(u,u+6,1.2,5.6,1.8,12,beige,[.60,.56,.52]);quad(at(u+.8,0,1.7),at(u+5.2,0,1.7),at(u+5.2,3.4,1.7),at(u+.8,3.4,1.7),dark)}
+ // 本体と、上ほど前へ出る 4 段の席。手すりの壁は薄い茶、奥は暗い
+ box(0,L,0,39,34,56,beige);box(.6,L-.6,10,38,33.6,34,dark);
+ for(let j=0;j<4;j++){const h=13.4+j*6.1,w=22-j*2.1;bar(0,L,w,34,h-1.6,h,h+.6,h+2.2,[.36,.33,.31],beige,soffit);box(0,L,h-1.7,h+1.3,w-.5,w,pale);box(0,L,h-1.2,h-.7,w-1.5,w-.5,beige);steps(2,L-2,w+.8,h-.2,w+9.5,h+2,5,(b,i)=>seat(b,i).map(v=>v*(.74-i*.07)),[.40,.37,.34],14.5);
+  for(let u=9;u<L-4;u+=10.6)box(u,u+.8,h+2.6,h+6,w+11.2,w+12,steel)}
+ // いちばん上の深い庇と、その上の引っ込んだガラスの階
+ bar(-1,L+1,12.6,36,36.4,38.6,36.8,39,[.78,.74,.69],beige,[.70,.64,.58]);box(18,L-18,39,42.6,21,50,glass,[.66,.66,.65]);mull(18,L-18,3.6,20.9,39,42.6,[.70,.70,.68],.3);bar(17,L-17,18.5,40,42.6,43.7,42.6,43.7,pale,beige);
+ // 両端: 前へ傾いたガラスの壁と、薄い茶の壁
+ for(const [u,e] of [[0,-1],[L,1]]){const q=u+e*.25,f=u+e*.32;quad(at(q,0,25),at(q,0,38),at(q,36.4,38),at(q,36.4,13.5),glass);quad(at(q,0,38),at(q,0,57),at(q,39,57),at(q,39,38),pale);
+  for(let h=3;h<36;h+=3)quad(at(f,h,25-11.5*h/36.4),at(f,h,38),at(f,h+.2,38),at(f,h+.2,25-11.5*h/36.4),[.72,.74,.74]);for(let w=27;w<38;w+=2.6)quad(at(f,0,w),at(f,0,w+.18),at(f,36.4,w+.18),at(f,36.4,w),[.72,.74,.74]);
+  for(const h of [12,24])box(Math.min(u,u+e*1.6),Math.max(u,u+e*1.6),h,h+1.6,42,56,pale)}
+ // 大屋根: 前の縁が高い。前から白い帯・細い明かり取り・灰色の屋根、後ろは吊る骨組みと機械
+ const ry=w=>52-w*.115,rz=(a,b,top,under)=>bar(0,L,a,b,ry(a)-.9,ry(a),ry(b)-.9,ry(b),top,[.86,.88,.89],under);
+ rz(0,7,[.90,.91,.92],[.62,.60,.57]);rz(17,37,roof,[.66,.62,.57]);
+ for(let u=0;u<L-8;u+=11.65){for(let w=7.3;w<17;w+=1.35)bar(u+1.2,Math.min(L,u+11),w,w+.75,ry(w)-.5,ry(w)-.2,ry(w)-.5,ry(w)-.2,[.93,.94,.94]);bar(u,u+1.1,6.5,37,ry(6.5)-1.5,ry(6.5)-.05,ry(37)-2.6,ry(37)+.05,steel);bar(u,u+.8,36.5,51,ry(37)-1.2,ry(37)-.2,43.2,44.2,steel);bar(u,u+.7,12,24,ry(12)-1.6,ry(12)-1,43.7,44.6,steel)}
+ bar(0,L,6.7,7.5,ry(7)-1,ry(7),ry(7)-1,ry(7),steel);bar(0,L,16.6,17.4,ry(17)-1,ry(17),ry(17)-1,ry(17),steel);
+ for(let u=6,n=0;u<L-8;u+=11.65,n++){box(u,u+7.6,39,41.2+(n%3)*.7,39,48,n%3?[.34,.35,.36]:[.80,.81,.81],[.62,.63,.63]);box(u+1.5,u+6,41.2,43.2,41,46,[.70,.71,.71])}
+ bar(0,L,50,54,44.6,46.2,44,45.6,[.62,.68,.70]);for(let u=2;u<L;u+=11.65)box(u,u+.7,39,45,51.5,52.3,steel);
+ // 後ろへ下がる 2 段の屋根と、階段の塔(航空写真の位置)
+ box(24,342,0,33,56,70,beige);bar(22,343,57,70,35,35.8,33,33.8,roof,pale);box(24,306,0,23,70,89,beige);bar(22,308,70,89,25.6,26.4,23.4,24.2,roof,pale);box(4,L-4,0,10,56,92.5,[.70,.70,.69],[.55,.57,.58]);
+ for(const h of [4.5,8,14,18.4,22])if(h<20)box(26,304,h,h+1.8,89,89.15,glass);for(const h of [27,30])box(26,340,h,h+1.7,70,70.15,glass);
+ for(const u of [94,138,214,258,334])box(u-5,u+5,0,41,57,70,pale,[.42,.45,.47]);
+ // 左の端のマスト
+ box(6,6.5,44,56-4.01,46,46.5,[.80,.82,.82]);
+}
+// 東京のメモリアル60スタンド: 位置は航空写真の屋根の角、正面は現地写真。高さは推定
+function memorialStand(d,groundY){
+ if(!d.name?.includes('東京'))return;const y=(d.goal[2]-base)*zScale,g=Number.isFinite(groundY)?Math.min(0,groundY-y):0,k=standKit([[21.7,263.2],[130.5,271.7]],y),{at,quad,tri,bar,box,mull,steps}=k,L=k.length;
+ const white=[.90,.91,.92],lilac=[.80,.80,.84],glass=[.38,.60,.66],navy=[.20,.23,.31],dark=[.18,.20,.22],roof=[.80,.88,.86],steel=[.84,.90,.88];
+ box(2,L-2,g-.02,0,1,69,[.70,.72,.71]);
+ steps(3,L-3,2,.6,9,4.2,6,(b,i)=>i%2?[.55,.66,.68]:[.70,.76,.77],[.70,.71,.70],12);
+ box(3,L-3,0,7.6,12,66,dark,lilac);mull(3,L-3,5.4,11.9,4,7.4,[.62,.64,.68],.5);
+ // 白い帯とガラスの席 2 段。ガラスの中に席の段が見える
+ for(const h of [7.6,16.6]){box(3,L-3,h,h+2.4,9.6,13,lilac);quad(at(3,h+2.4,10.2),at(L-3,h+2.4,10.2),at(L-3,h+9,9),at(3,h+9,9),glass);quad(at(3,h+2.5,10),at(L-3,h+2.5,10),at(L-3,h+4.6,9.75),at(3,h+4.6,9.75),[.58,.76,.79]);mull(3,L-3,2.9,10,h+2.4,h+9,[.86,.93,.94],.14,8.8);box(3,L-3,h+9,h+9.2,8.8,13,white)}
+ // 紺の張り出し、上の階の窓、三角に折れた軒裏の大屋根
+ box(1.5,L-1.5,25.8,28.6,6.5,13,navy);box(3,L-3,25.6,31.5,12.5,66,lilac,[.40,.43,.45]);box(4,L-4,28.8,30.6,12.3,12.5,dark);mull(4,L-4,7,12.2,28.8,30.6,white,2.2);
+ for(const u of [3,L-3.01])quad(at(u,0,9.6),at(u,0,66),at(u,31,66),at(u,31,9.6),lilac);for(const h of [10,19])for(const u of [2.95,L-2.95])quad(at(u,h,10),at(u,h,24),at(u,h+6.6,24),at(u,h+6.6,9),glass);
+ const n=8,B=L/n,ry=w=>35-w*.03;for(let i=0;i<n;i++){const a=B*i,m=a+B/2,b=a+B;for(const [p,q,r] of [[[a,1.2],[b,1.2],[m,8]],[[a,1.2],[m,8],[a,14]],[[b,1.2],[b,14],[m,8]],[[a,14],[m,8],[b,14]]]){const H=([u,w])=>at(u,w===8?30.3:w<2?33.6:31.2,w);tri(H(p),H(q),H(r),p[0]===a&&q[0]===b?[.74,.77,.78]:q[0]===m?[.62,.66,.68]:[.68,.71,.73])}}
+ bar(0,L,0,22,33.6,ry(0),33.2,ry(22),roof,white,[.66,.69,.70]);
+ // 後ろは骨組みだけの屋根。下に機械が見える
+ for(const w of [22,34,46,58,69])bar(0,L,w,w+.9,ry(w)-.9,ry(w),ry(w)-.9,ry(w),steel);for(let i=0;i<=16;i++){const u=(L-.6)*i/16;bar(u,u+.6,22,70,ry(22)-.7,ry(22)-.1,ry(70)-.7,ry(70)-.1,steel)}
+ for(let i=0;i<16;i++)for(const w of [22.5,58.5]){const u=L*i/16,h=ry(w)-.2;for(const [a,b] of [[0,11],[11,0]])quad(at(u+.2,h,w+a),at(u+.55,h,w+a),at(u+L/16,h,w+b),at(u+L/16-.35,h,w+b),steel)}
+ bar(0,L,64,70.5,ry(64)-.6,ry(64)+.02,ry(70)-1.4,ry(70)-.8,roof,white);for(const u of [0,L-1.2])bar(u,u+1.2,0,70.5,ry(0)-1.3,ry(0),ry(70)-1.3,ry(70),white);
+ for(const [u,q] of [[28,5],[38,5],[49,6],[59,6],[88,6],[98,6]])box(u,u+q,31.5,33.4,36,54,[.76,.79,.79],[.58,.61,.62]);box(3,12,31.5,33.6,34,52,white);
+ for(let j=0;j<6;j++)box(8,L-8,3+j*4.6,5+j*4.6,66,66.15,[.34,.44,.49]);
+}
+// 京都: ゴール側は 2023 年の新しい棟。断面は施工会社の図(屋根の先 35m・長さ 255m、段の出入り)を m に直した値。駅側(ビッグスワン)は航空写真と現地写真で、高さは推定
+function kyotoStand(d,groundY){
+ const y=(d.goal[2]-base)*zScale,g=Number.isFinite(groundY)?Math.min(0,groundY-y):0,M=1/2.0419,W=([u,v])=>[(u-1932.94)*M,(2186.99-v)*M];
+ const o=W([1632.7,1868.8]),tx=.799509,ty=.600654,k=standKit([o,[o[0]+tx*100,o[1]+ty*100]],y),{at,quad,tri,bar,box,mull,steps,drum,block,sh}=k;
+ const white=[.92,.92,.91],soffit=[.52,.50,.48],glass=[.13,.24,.30],blue=[.14,.28,.38],dark=[.17,.18,.20],wood=[.74,.52,.30],panel=[.20,.26,.38],green=[.30,.44,.24];
+ box(-134,257,g-.02,0,.5,79,[.71,.73,.72]);
+ // ---- 新しい棟(u=27〜257)。先の端は上の階ほど外へ出る
+ const E=247,roofY=w=>w<49.5?35-w*.111:29.5;
+ for(let i=0;i<6;i++)bar(24,226,-18+i*3,-15+i*3,g,.15+i*.14,g,.15+i*.14,i%2?[.86,.86,.85]:[.80,.80,.79]);
+ steps(30,E-14,0,.9,24.6,10.8,18,(b,i)=>[[.78,.78,.77],[.70,.71,.71],[.84,.83,.80]][(b*2+i)%3],[.66,.66,.65],11);
+ for(const u of [74,120,166,212]){box(u,u+7,.2,6.4,3,16,dark,[.34,.35,.37]);box(u-.5,u,.9,7.4,2,18,white);box(u+7,u+7.5,.9,7.4,2,18,white)}
+ box(27,E,0,25.2,25,60,[.62,.63,.63]);quad(at(27,10.8,24.8),at(E,10.8,24.8),at(E,15,24.8),at(27,15,24.8),dark);
+ bar(27,E+2,15.8,25.2,11.7,13.3,15,16.4,[.72,.72,.71],white,soffit);
+ quad(at(28,13.3,16.4),at(E,13.3,16.4),at(E,18.1,15.4),at(28,18.1,15.4),blue);mull(28,E,3.6,16.3,13.3,18.1,[.30,.42,.50],.12,15.3);quad(at(E,13.3,16.4),at(E,13.3,30),at(E,18.1,30),at(E,18.1,15.4),blue);
+ bar(27,E+4,14.8,30,18,20.6,18,20.6,[.70,.70,.69],white,soffit);box(28,E,20.6,23.5,18.7,30,glass);mull(28,E,4.8,18.6,20.6,23.5,[.42,.48,.52]);
+ bar(27,E+6,10,30,23.5,25.4,23.5,25.4,[.70,.70,.69],white,soffit);box(28,E+2,25.4,29,13,49,glass);mull(28,E+2,4.8,12.9,25.4,29,[.42,.48,.52]);
+ // 大屋根。前は厚く白い縁、上は太陽光パネル
+ bar(27,257,0,11,33.2,35,29,roofY(11),[.88,.88,.87],white,[.60,.58,.55]);bar(27,E+4,11,49.5,28.6,roofY(11),25,29.5,[.86,.87,.87],white,soffit);
+ for(let u=33;u+13<250;u+=14.6)for(const [a,b] of [[4,13],[14.5,23.5],[25,34],[35.5,44.5]])if(!(u>118&&u<134&&a<20))quad(at(u,roofY(a)+.25,a),at(u+13,roofY(a)+.25,a),at(u+13,roofY(b)+.25,b),at(u,roofY(b)+.25,b),panel);
+ box(150,163,27.5,31.5,10.4,12,dark);
+ // パドック側: 前後に出入りする白いテラスと植え込み、木の格子の大庇
+ for(const [a,b,h,t,p] of [[60,63.6,18,20,0],[60,67.8,13,15.1,1],[60,67,8,9.4,1]]){bar(40,E+3,a,b,h+.3,t-.6,h,t-.6,[.72,.68,.62],white,soffit);box(40,E+3,h,t,b-.5,b,white);if(p)for(let u=50;u<E-10;u+=26)box(u,u+15,t-.6,t+.5,b-2.4,b-.7,green)}
+ bar(6,E+15,60,79.4,2.9,4.6,2.6,3.9,[.74,.66,.58],white,soffit);box(6,E+15,2.6,5.1,79,79.5,white);for(let u=12;u<E+12;u+=12)box(u,u+.9,g,2.9,75,75.9,[.40,.44,.47]);
+ for(const [h,t] of [[.2,2.8],[4.6,8],[9.4,13],[15.1,18],[20,24]])box(29,E-1,h,t,60,60.2,glass);mull(29,E-1,4.8,60.3,4.6,24,[.55,.58,.60],.3);
+ bar(38,E+6,48,76,24.5,25.6,27.9,28.9,[.80,.82,.83],white,wood);for(let u=40;u<E;u+=9)for(const [a,b] of [[0,9],[9,0]])quad(at(u+a,24.35,49),at(u+a+.7,24.35,49),at(u+b+.7,27.75,75.5),at(u+b,27.75,75.5),[.50,.33,.17]);for(let u=46;u<E;u+=12)box(u,u+.7,20,25.8,62,62.7,dark);
+ {const c=at(62,0,61);for(let i=0;i<4;i++)drum([c[0],c[2]],11.2,9.6+i*2.6,11.4+i*2.6,[.42,.45,.47],[.50,.52,.53]);drum([c[0],c[2]],10.6,9,19.6,glass,[.60,.62,.63])}
+ // 先の端の階: 白い帯が角を回る
+ for(const [h,t,x] of [[8,9.4,7],[4,5,12]])bar(E,E+x,22,66,h,t,h,t,[.74,.68,.62],white,soffit);box(E,E+4,0,8,28,58,dark);
+ // ---- つなぎの棟(u=0〜27)。パドック側は全面ガラス
+ box(0,27,0,29,26,62,dark,[.62,.64,.65]);box(0,27,29,31,34,50,dark);for(const h of [11.7,18,23.5])box(0,27,h,h+2,17,26,white);box(1,26,13.7,29,25.6,26,glass);quad(at(1,6,62.2),at(26,6,62.2),at(26,28.4,62.2),at(1,28.4,62.2),[.46,.60,.62]);mull(1,26,2.1,62.3,6,28.4,[.80,.86,.86],.18);for(let h=9;h<28;h+=3.2)quad(at(1,h,62.35),at(26,h,62.35),at(26,h+.2,62.35),at(1,h+.2,62.35),[.80,.86,.86]);
+ steps(0,27,4,1,25,10.8,14,(b,i)=>i%2?[.74,.74,.73]:null,[.66,.66,.65],13);
+ // ---- 駅側の棟(u=-123〜0): 緑の席の段と 3 段の席、薄い緑の屋根
+ const A=-123,wall=[.82,.80,.76],gs=(b,i)=>[[.16,.46,.36],[.20,.52,.42],[.24,.46,.58]][(b+(i>3?1:0))%3];
+ steps(A,-1,2,.8,22,9,13,gs,[.72,.72,.70],13.5);box(A,-1,0,27.5,24,50,wall);
+ for(let j=0;j<3;j++){const h=11.4+j*5.8,w=14-j*2.4;bar(A,-1,w,24.5,h-1,h,h+1.8,h+2.8,[.60,.60,.58],white,soffit);box(A,-1,h-1.1,h+1,w-.4,w,white);steps(A+2,-3,w+.4,h,w+10,h+2.6,5,(b,i)=>gs(b,i).map(v=>v*(.95-i*.06)),[.50,.50,.49],13.5);box(A+1,-2,h+2.8,h+5,23.6,24,dark);for(let u=A+8;u<-4;u+=13.5)box(u,u+.8,h+2.6,h+5,w+9,w+9.8,white)}
+ bar(A-1,0,0,33,31.6,33.2,28.4,30.4,[.76,.86,.82],white,[.64,.66,.65]);for(let u=A+6;u<0;u+=13.5)bar(u,u+.6,2,24,31.2,31.7,26.5,29.2,[.72,.74,.73]);
+ for(const u of [A,-1.2])box(u,u+1.2,0,28,20,50,wall);bar(A-1,-93,33,48,28.4,29.6,27.5,28.6,[.76,.86,.82],white);bar(-26,0,33,48,28.4,29.6,27.5,28.6,[.76,.86,.82],white);
+ box(-93,-26,0,31.5,24,34,wall,[.78,.79,.78]);box(-88,-31,27,33.5,34,60,[.60,.61,.60],[.50,.51,.51]);for(let i=0;i<13;i++)box(-86+i*4.1,-84+i*4.1,33.5,34.9,37,56,[.78,.79,.78]);
+ // 後ろの丸い棟・2 本の腕・入口の丸い建物と橋(航空写真の位置)
+ const c=W([1428.8,1807.7]),e=W([1350,1681]);drum(c,18,0,29,[.70,.71,.70],[.62,.63,.62]);for(let i=0;i<5;i++)drum(c,18.2,3+i*5.4,5.6+i*5.4,[.30,.38,.42],null);drum(c,15.6,29,32.5,[.78,.80,.80],[.62,.72,.70],5);
+ for(const Q of [[[1466,1771],[1474,1766],[1482,1770],[1527,1826],[1512,1838],[1461,1781]],[[1380,1834],[1388,1829],[1398,1833],[1442,1892],[1428,1903],[1378,1845]]])block(Q.map(W),0,27,wall,[.66,.70,.70]);
+ block([[1313.5,1917],[1335,1880],[1365,1850],[1440,1900],[1500,1850],[1563,1822],[1390,2005]].map(W),0,7.5,wall,[.60,.68,.72]);
+ block([[1315,1918],[1376,1882],[1445,1972],[1402,2030]].map(W),0,9,wall,[.70,.78,.80]);
+ drum(e,24,0,8,[.74,.75,.74],[.93,.94,.94]);drum(e,24.2,3,6,[.36,.44,.48],null);drum(e,8,8,9.6,[.90,.91,.91],[.36,.42,.45],6);block([[1356,1714],[1380,1697],[1424,1767],[1398,1783]].map(W),5.5,9.2,white,[.88,.90,.90]);
+}
+// 小倉: 位置は航空写真の屋根の角(長さ 217.6m)、段・両端・舟形の屋根は現地写真。高さは推定
+function kokuraStand(d,groundY){
+ const y=(d.goal[2]-base)*zScale,g=Number.isFinite(groundY)?Math.min(0,groundY-y):0,M=1/2.0165,W=([u,v])=>[(u-896.03)*M,(1110.03-v)*M],k=standKit([W([1162.5,790]),W([1339,1192.5])],y),{at,quad,tri,bar,box,mull,steps,drum,sh}=k,L=k.length;
+ const beige=[.86,.76,.65],white=[.92,.93,.93],glass=[.42,.60,.64],deep=[.24,.36,.40],dark=[.18,.20,.21],soffit=[.40,.38,.36],roof=courseColor('stand_roof',[.44,.41,.42]);
+ box(0,L,g-.02,0,1,50,[.72,.71,.68]);
+ // 1〜2 階: 薄い橙の台と外の段の席
+ box(-3,L+3,0,1.6,1,2,beige);steps(0,L,2,1.4,14,7.2,10,(b,i)=>[[.30,.50,.62],[.70,.72,.72]][(b+(i>5?1:0))%2],[.78,.72,.65],14.5);
+ for(let i=0;i<7;i++){const u=16+i*29;box(u,u+4.4,1.4,5,1.6,8,beige);quad(at(u+.6,0,1.5),at(u+3.8,0,1.5),at(u+3.8,3,1.5),at(u+.6,3,1.5),dark)}
+ box(0,L,0,25,16,47,beige);box(.5,L-.5,8,24.6,15.6,16,deep);mull(.5,L-.5,3.6,15.5,8,24.6,[.60,.68,.70],.2);
+ // 4 段のバルコニーと、桟の間ごとの白い翼の庇
+ for(let j=0;j<4;j++){const h=8.6+j*4.2,w=9.6-j*.7;box(0,L,h-.7,h,w,16,[.66,.65,.63]);box(0,L,h,h+1.1,w-.12,w,[.62,.72,.74]);if(j<3)steps(3,L-3,w+.6,h,w+5.4,h+1.4,3,[.36,.48,.56],[.62,.60,.58],14.5);
+  if(j)for(let u=.4;u<L-6;u+=7.25){const z=h-.9,a=at(u,z,w+1),b=at(u+6.8,z,w+1),c=at(u+5.6,z-.9,w-4.4),e=at(u+1.2,z-.9,w-4.4),m=at(u+3.4,z+.5,w-1.6);for(const [p,q] of [[a,b],[b,c],[c,e],[e,a]])tri(p,q,m,p===a?white:sh(white,.93))}}
+ // 大屋根: 前の縁が高く厚い。軒裏は三角の折り板
+ bar(-3,L+2,0,31,30.4,32,26.2,27.6,roof,[.78,.78,.77],soffit);
+ for(let i=0;i<25;i++){const B=(L+4)/25,a=-2.5+B*i,b=a+B,m=a+B/2,F=30.25,R=27.4;tri(at(a,F,1),at(b,F,1),at(m,R,22),[.76,.74,.70]);tri(at(a,F,1),at(m,R-.9,22),at(a,R-.6,22),[.34,.32,.30]);tri(at(b,F,1),at(b,R-.6,22),at(m,R-.9,22),[.44,.42,.39])}
+ for(let u=8;u<L;u+=21.6)box(u,u+3.2,31.4,32.6,4,9.5,[.36,.34,.35]);
+ // 屋根の後ろ: 機械と斜めの支え、もう一枚の屋根
+ box(0,L,24.4,25,31,38,[.40,.41,.42]);for(let u=6,n=0;u<L-8;u+=10.5,n++){const w=n>13&&n<17;box(u,u+7,25,w?27.6:26.9,31.8,37,w?[.92,.93,.92]:[.70,.71,.71],w?[.92,.93,.90]:[.50,.52,.53]);bar(u+8.4,u+8.9,30,39,26.6,27.1,25.4,25.9,white)}
+ bar(8,L-7,38,48,25.4,26.4,24.6,25.6,roof,[.72,.71,.70]);
+ for(let h=3;h<24;h+=4.2)box(2,L-2,h,h+2,47,47.15,deep);
+ // 端: 北は青いガラスの箱とガラスの塔、南は薄い橙の壁とガラスの丸い張り出し
+ for(const [u,e] of [[0,-1],[L,1]]){const q=u+e*2.2,a=Math.min(u,q),b=Math.max(u,q);box(a,b,7.4,24.6,17,e<0?46:34,glass,[.60,.66,.67]);const f=q+e*.06,W1=e<0?46:34;for(let h=7.4;h<25;h+=2.15)quad(at(f,h,17),at(f,h,W1),at(f,h+.3,W1),at(f,h+.3,17),[.72,.84,.85]);for(let w=17;w<=W1;w+=4.8)quad(at(f,7.4,w),at(f,7.4,w+.3),at(f,24.6,w+.3),at(f,24.6,w),[.80,.88,.88]);
+  for(const h of [9.2,13.5,17.8])quad(at(f+e*.02,h,18),at(f+e*.02,h,W1-1),at(f+e*.02,h+1.7,W1-1),at(f+e*.02,h+1.7,18),[.22,.36,.42]);box(a-(e<0?4:0),b+(e>0?4:0),0,7.4,14,48,beige,[.80,.72,.64])}
+ box(-2,6,24.6,29.2,38,47,[.50,.68,.71],[.66,.72,.73]);{const c=at(L+3,0,27);drum([c[0],c[2]],6.5,7.4,22,[.80,.87,.88],[.90,.92,.92])}
+ // ---- 舟形の大屋根(アトリウム)。輪郭は航空写真、縁から峰へ丸く、縁は銀と白の三角
+ const lf=[[1365,721],[1345,750],[1332.5,782.5],[1328.5,820],[1331,860],[1340,910],[1352.5,955],[1370,1005],[1390,1050],[1411.5,1097.5]],rt=[[1365,721],[1395,745],[1417.5,775],[1428.5,805],[1433.5,840],[1435,890],[1434,940],[1430,990],[1422.5,1040],[1411.5,1097.5]],n=36,m=10,pod=11;
+ const on=(P,t)=>{const x=t*(P.length-1),i=Math.min(P.length-2,Math.floor(x)),f=x-i;const h=(a,b,c,e)=>.5*(2*b+(c-a)*f+(2*a-5*b+4*c-e)*f*f+(3*b-a-3*c+e)*f*f*f);const q=j=>P[Math.max(0,Math.min(P.length-1,j))];return [0,1].map(z=>h(q(i-1)[z],q(i)[z],q(i+1)[z],q(i+2)[z]))};
+ const sf=(t,v)=>{const a=on(lf,t),b=on(rt,t),p=W([a[0]+(b[0]-a[0])*v,a[1]+(b[1]-a[1])*v]),s=Math.sin(Math.PI*t);return [p[0],y+17.4+(1-s)*1.8+(1-(2*v-1)**2)*(1.2+4.2*s),p[1]]};
+ const silver=[.70,.73,.75],wh=[.96,.97,.97],grey=[.48,.52,.55];
+ for(let i=0;i<n;i++)for(let j=0;j<m;j++){const t=i/n,u=(i+1)/n,v=j/m,w=(j+1)/m,a=sf(t,v),b=sf(u,v),c=sf(u,w),e=sf(t,w),mid=t>.33&&t<.86,edge=j<2||j>=m-3;const c1=mid?(edge&&j%2?wh:wh):silver,c2=mid?(edge?grey:sh(wh,.97)):(edge?grey:sh(silver,.94));if(j>=m-3||j<2){tri(a,b,c,j<m/2?c2:c1);tri(a,c,e,j<m/2?c1:c2)}else quad(a,b,c,e,c1)}
+ for(const v of [0,1])for(let i=0;i<n;i++){const a=sf(i/n,v),b=sf((i+1)/n,v),iv=v?.93:.07,p=sf(i/n,iv),q=sf((i+1)/n,iv),dn=(z,h)=>[z[0],h,z[2]];quad(a,b,dn(b,b[1]-1.1),dn(a,a[1]-1.1),[.62,.64,.65]);quad(dn(a,a[1]-1.1),dn(b,b[1]-1.1),dn(q,b[1]-1.1),dn(p,a[1]-1.1),soffit);quad(dn(p,y+pod),dn(q,y+pod),dn(q,b[1]-1),dn(p,a[1]-1),i%2?[.34,.44,.47]:[.40,.50,.53]);quad(dn(p,y+pod),dn(p,y+pod+.01),a,dn(a,a[1]-.3),white)}
+}
+// 阪神: 前の縁・翼の屋根・アーチの線は航空写真、正面と南の見え方は設計者の写真・現地写真。高さは推定(軒の先 35m)
+function hanshinStand(d,groundY){
+ const y=(d.goal[2]-base)*zScale,g=Number.isFinite(groundY)?Math.min(0,groundY-y):0,M=1/2.0389,W=([u,v])=>[(700+u/1.9-1457.31)*M,(858.71-1050-v/1.9)*M];// 点は切り抜き(1.9 倍)の画素
+ const H=d.stand?.height||35,k=standKit([[70,42],[330,122],[610,222],[880,335],[1228,450]].map(W),y,-1),{at,quad,tri,bar,box,mull,steps,sh}=k,L=k.length;
+ const white=[.90,.91,.90],tile=[.84,.85,.84],glass=[.27,.42,.44],teal=[.62,.76,.72],flat=[.36,.37,.38],lead=[.60,.63,.62],soffit=[.52,.54,.55];
+ box(0,L,g-.02,0,3,34,[.71,.74,.73]);
+ // 正面: 低い青緑の壁の上に、5 段のガラスと白い帯、薄い翼の庇
+ box(-1,L+1,0,3,1,9,teal,[.70,.72,.71]);steps(6,L-6,1.5,.4,8,3.4,5,(b,i)=>i%2?[.55,.60,.66]:[.70,.72,.73],[.70,.71,.70],14);box(0,L,3,7.4,9,33,glass);
+ box(0,L,7.4,32.4,6,16,glass);box(0,L,0,33,16,34,tile,flat);
+ for(let j=0;j<5;j++){const h=7.4+j*5.35;box(-1,L+1,h,h+1.5,5.2,16.5,white,lead);if(j<5)bar(-1.4,L+1.4,3.2,5.4,h+.1,h+.35,h+.5,h+.95,lead,white);if(j<4||1)for(const [w,c] of [[5.9,[.62,.72,.72]]])mull(0,L,2.7,w,h+1.5,Math.min(32.4,h+5.35),c,.12);quad(at(0,h+1.6,5.85),at(L,h+1.6,5.85),at(L,h+2.5,5.85),at(0,h+2.5,5.85),[.40,.54,.55])}
+ // 軒: 先へ薄く、少し上がる。縁に照明が並ぶ
+ bar(-3,L+3,0,16,H-.7,H,32.2,H-.6,flat,white,soffit);for(let u=4,n=0;u<L;u+=5.4,n++)box(u,u+(n%7?1:2.2),H,H+(n%7?1:1.8),.3,1.2,[.24,.26,.27]);
+ bar(-3,L+3,16,20,32.2,H-.6,32.2,H-.6,flat,white);for(const [a,b] of [[-3,66],[L-66,L+3]])bar(a,b,20,35,32.4,33.6,32.4,33.6,flat,white);
+ for(const [u,e] of [[0,-1],[L,1]])for(let j=0;j<5;j++){const h=9.6+j*5.35-.8;box(Math.min(u,u+e*2.4),Math.max(u,u+e*2.4),h-.4,h+.4,17,29,lead);quad(at(u+e*.06,h+.6,18),at(u+e*.06,h+.6,28),at(u+e*.06,h+3,28),at(u+e*.06,h+3,18),[.30,.38,.40]);for(let w=18;w<34;w+=2.6)quad(at(u+e*.04,0,w),at(u+e*.04,0,w+.1),at(u+e*.04,33,w+.1),at(u+e*.04,33,w),[.70,.72,.72])}
+ for(const u of [30,L-34]){box(u,u+9,33.6,38.4,22,31,tile,lead);box(u+1,u+8,36,37.6,21.9,31.1,[.30,.38,.41]);box(u+10,u+16,33.6,35.4,23,29,[.78,.79,.78])}box(L*.47,L*.47+7,H,H+2.6,3,9,[.25,.27,.28]);
+ // ---- 翼の屋根。北の縁(建物に沿う線)から南の縁へ、梁の間ごとに膜がふくらむ
+ const line=(P,t)=>{let l=[0];for(let i=1;i<P.length;i++)l.push(l[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));const q=t*l[l.length-1];let i=1;while(i<P.length-1&&l[i]<q)i++;const f=(q-l[i-1])/(l[i]-l[i-1]);return [0,1].map(z=>P[i-1][z]+(P[i][z]-P[i-1][z])*f)},P3=(p,h)=>{const q=W(p);return [q[0],y+h,q[1]]},mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+ const hub=[600,380],NW=[190,225],WW=[150,280],SW=[322,715],NE=[1020,515],EE=[1025,560],SE=[603,818],arcL=[hub,[535,425],[470,482],[428,540],[395,605],[360,660],[322,715]],arcR=[hub,[620,450],[632,520],[636,600],[630,690],[618,760],SE];
+ const arch=t=>7+28*Math.pow(Math.cos(Math.PI/2*Math.pow(t,1.7)),.8),membrane=[.95,.96,.95],pane=[.60,.70,.70],rib=[.52,.56,.57];
+ // 一枚の翼: A(s)=北の縁、B(s)=南の縁。s=1 がアーチの側
+ const wing=(A0,B0,B1,arc)=>{const S=40,T=16,bay=5,pt=(s,t)=>{const a=mix(A0,hub,s),b=mix(B0,B1,s),l=mix(a,b,t),c=line(arc,t),near=Math.pow(s,3),p=mix(l,c,near),h0=32.6+2.4*s,h1=26-19*s,flat=h0+(h1-h0)*Math.pow(t,1.5),q=(s*bay)%1,puff=1.5*Math.sin(Math.PI*q)*Math.sin(Math.PI*t);return P3(p,flat+(arch(t)-flat)*near+puff)};
+  for(let i=0;i<S;i++)for(let j=0;j<T;j++){const s=i/S,u=(i+1)/S,t=j/T,v=(j+1)/T,edge=j===0||j>=T-2;quad(pt(s,t),pt(u,t),pt(u,v),pt(s,v),edge?(i%2?pane:sh(pane,.88)):(Math.floor(s*bay)%2?membrane:sh(membrane,.97)))}
+  const R=(s,w,dz,col)=>{for(let j=0;j<T;j++){const a=pt(Math.max(0,s-w),j/T),b=pt(Math.min(1,s+w),j/T),c=pt(Math.min(1,s+w),(j+1)/T),e=pt(Math.max(0,s-w),(j+1)/T),up=p=>[p[0],p[1]+dz,p[2]],lo=p=>[p[0],p[1]-1.6,p[2]];quad(up(a),up(b),up(c),up(e),col);quad(lo(a),lo(e),up(e),up(a),sh(col,.85));quad(lo(b),lo(c),up(c),up(b),sh(col,.85))}};
+  for(let i=1;i<bay;i++)R(i/bay,.008,.3,rib);
+  // 南の縁の厚みと、縁の下の低い壁
+  for(let i=0;i<S;i++){const a=pt(i/S,1),b=pt((i+1)/S,1);quad(a,b,[b[0],b[1]-1.4,b[2]],[a[0],a[1]-1.4,a[2]],white);const h=Math.min(8,a[1]-y-2);if(h>1)quad([a[0],y+g,a[2]],[b[0],y+g,b[2]],[b[0],y+h,b[2]],[a[0],y+h,a[2]],i%4?tile:sh(tile,.93))}
+  for(let j=0;j<T;j++){const a=pt(0,j/T),b=pt(0,(j+1)/T);quad(a,b,[b[0],b[1]-1.4,b[2]],[a[0],a[1]-1.4,a[2]],white)}
+  // 枝分かれする柱
+  for(const [s,t] of [[.3,.45],[.6,.4],[.6,.75],[.85,.35]]){const c=pt(s,t),top=c[1]-y-1.2,tr=top*.6;const col=(p,q,r)=>{for(const [x,z] of [[r,0],[0,r]])quad([p[0]-x,p[1],p[2]-z],[p[0]+x,p[1],p[2]+z],[q[0]+x*.8,q[1],q[2]+z*.8],[q[0]-x*.8,q[1],q[2]-z*.8],white)};col([c[0],y+g,c[2]],[c[0],y+tr,c[2]],.9);for(const [a,b] of [[-.06,-.12],[.06,-.12],[-.06,.12],[.06,.12]]){const e=pt(Math.min(1,s+a),Math.min(1,t+b));col([c[0],y+tr,c[2]],[e[0],e[1]-.6,e[2]],.35)}}
+  // 屋根の下の広場の床
+  for(let i=0;i<20;i++)for(let j=0;j<10;j++){const f=(s,t)=>{const p=pt(s,t);return [p[0],y+.35,p[2]]};quad(f(i/20,j/10),f((i+1)/20,j/10),f((i+1)/20,(j+1)/10),f(i/20,(j+1)/10),(i+j)%2?[.70,.67,.63]:[.67,.64,.60])}
+  return pt};
+ wing(NW,WW,SW,arcL);wing(NE,EE,SE,arcR);
+ // 2 本のアーチの間の膜。パドックの上は開いている(縁は写真の線)
+ const lip=[[395,605],[437,598],[480,606],[540,632],[600,664],[632,690]],mid=(s,t)=>{const a=line(arcL,t*.70),b=line(arcR,t*.70),p=mix(a,b,s),q=line(lip,s),w=Math.pow(t,3);return P3(mix(p,q,w),arch(t*.70)+1.3*Math.sin(Math.PI*s)*Math.sin(Math.PI*t))};
+ for(let i=0;i<14;i++)for(let j=0;j<14;j++){const s=i/14,u=(i+1)/14,t=j/14,v=(j+1)/14,edge=i<2||i>11;quad(mid(s,t),mid(u,t),mid(u,v),mid(s,v),edge?(j%2?pane:sh(pane,.86)):membrane)}
+ for(let i=0;i<10;i++)for(let j=0;j<8;j++){const f=(s,t)=>{const p=mid(s,t*.72);return [p[0],y+.35,p[2]]};quad(f(i/10,j/8),f((i+1)/10,j/8),f((i+1)/10,(j+1)/8),f(i/10,(j+1)/8),(i+j)%2?[.70,.67,.63]:[.67,.64,.60])}
+ for(let i=0;i<14;i++){const a=mid(i/14,1),b=mid((i+1)/14,1);quad(a,b,[b[0],b[1]-1.2,b[2]],[a[0],a[1]-1.2,a[2]],white)}
+ // アーチの骨: 南の足もとまで下りる三角の梁
+ for(const [A,e] of [[arcL,-1],[arcR,1]])for(let i=0;i<26;i++){const f=t=>P3(line(A,t),arch(t)),a=f(i/26),b=f((i+1)/26),dx=b[0]-a[0],dz=b[2]-a[2],l=Math.hypot(dx,dz)||1,n=[-dz/l*1.3,dx/l*1.3],o=(p,s,h)=>[p[0]+n[0]*s,p[1]+h,p[2]+n[1]*s];quad(o(a,-1,.5),o(a,1,.5),o(b,1,.5),o(b,-1,.5),white);quad(o(a,-1,.5),o(b,-1,.5),o(b,0,-2.4),o(a,0,-2.4),sh(white,.86));quad(o(a,1,.5),o(b,1,.5),o(b,0,-2.4),o(a,0,-2.4),sh(white,.92))}
+ for(const p of [SW,SE]){const c=W(p);k.drum(c,3.2,g,6.8,tile,white,2)}
+ // 翼の屋根の前の白い帯。真ん中に骨組みの帯(写真)
+ const F=[[250,165],[430,232],[620,306],[815,372],[1010,430]],B=[NW,[400,303],hub,[810,449],NE];
+ for(let i=0;i<48;i++){const s=i/48,u=(i+1)/48,p=(q,t)=>P3(mix(line(F,q),line(B,q),t),H+.9-t*(1.1-.2*Math.sin(Math.PI*q))),in1=s>.05&&u<.95;quad(p(s,0),p(u,0),p(u,.36),p(s,.36),white);quad(p(s,.36),p(u,.36),p(u,.66),p(s,.66),in1?(i%2?[.34,.33,.31]:[.62,.60,.56]):white);quad(p(s,.66),p(u,.66),p(u,1),p(s,1),white);const a=p(s,0),b=p(u,0);quad(a,b,[b[0],b[1]-1.8,b[2]],[a[0],a[1]-1.8,a[2]],sh(white,.9))}
+ // 建物の南側: 広場へ下りるテラス
+ for(const [w,h] of [[40,20],[45,14],[51,8]]){box(74,L-70,g,h,34,w,tile,[.70,.68,.64]);box(74,L-70,h,h+1.1,w-.15,w,[.66,.76,.76]);box(76,L-72,h-4.6,h-1.2,w,w+.1,[.30,.38,.41])}
+ // パドックの南の観覧席にかかる、低い弧のガラスの庇(写真の縞の帯。高さ 8m は推定)
+ const ci=[[-280.2,-266.5],[-263.5,-275.3],[-243.9,-283.6],[-224.3,-291.0],[-216.9,-293.9]],co=[[-285.1,-277.7],[-276.8,-286.1],[-261.1,-293.9],[-241.5,-298.8],[-221.8,-303.7]],Y=y+8,Q=(p,h)=>[p[0],h,p[1]];
+ for(let i=0;i<4;i++){quad(Q(ci[i],Y),Q(ci[i+1],Y),Q(co[i+1],Y),Q(co[i],Y),[.60,.69,.72]);quad(Q(ci[i],Y-.5),Q(ci[i+1],Y-.5),Q(ci[i+1],Y),Q(ci[i],Y),[.80,.84,.84]);quad(Q(co[i+1],Y-.5),Q(co[i],Y-.5),Q(co[i],Y),Q(co[i+1],Y),[.80,.84,.84])}
+ // パドックの奥の表示板(白い箱に暗い画面、両わきに小さい絵。写真)
+ {const b=standKit([W([393,712]),W([546,758])],y,-1),l=b.length;b.box(0,l,g,3.5,.5,3,[.62,.60,.57]);b.box(0,l,3.5,19,0,3.5,[.86,.87,.88],[.93,.94,.94]);b.quad(b.at(l*.24,7,-.1),b.at(l*.76,7,-.1),b.at(l*.76,17,-.1),b.at(l*.24,17,-.1),[.09,.10,.12]);for(const u of [.05,.83])b.quad(b.at(l*u,7.5,-.1),b.at(l*(u+.12),7.5,-.1),b.at(l*(u+.12),10.5,-.1),b.at(l*u,10.5,-.1),[.36,.46,.52]);for(let r=0;r<7;r++)b.quad(b.at(l*.27,8+r*1.25,-.15),b.at(l*(.5+(r%3)*.06),8+r*1.25,-.15),b.at(l*(.5+(r%3)*.06),8.6+r*1.25,-.15),b.at(l*.27,8.6+r*1.25,-.15),r%2?[.70,.30,.22]:[.70,.62,.30])}
+ for(const p of co){const q=[p[0]+.35,p[1]+.35];quad(Q(p,y+g),Q(q,y+g),Q(q,Y),Q(p,Y),[.66,.70,.70])}
+}
 // 中京: 航空写真の長軸上にペガサスとツインハットを分け、両者の観覧席・屋根を描く。
 function chukyoStand(d,groundY){const s=standSpec(d),{cx,cy,tx,ty,height:H}=s,nx=-ty,ny=tx,baseY=(d.goal[2]-base)*zScale,bottom=Number.isFinite(groundY)?Math.min(groundY,baseY):baseY,v=(x,h,z)=>[cx+tx*x+nx*z,baseY+h,cy+ty*x+ny*z],face=(a,b,c,d,col)=>{for(const p of [a,b,c,a,c,d])push(p,col)},box=(x0,x1,y0,y1,z0,z1,col)=>{const q=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]].map(p=>v(...p));for(const f of [[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7]])face(...f.map(i=>q[i]),col)};
  const lo=s.lo??-95,split=s.split??35,hi=s.hi??130,D=s.lo!=null?s.depth/2:30;box(lo,hi,bottom-baseY,5,-D,D,[.71,.73,.72]);
@@ -1079,9 +1299,10 @@ function nakayamaStandBack(y){
  {const c=W([424,1070]),a=41*Math.PI/180;sceneryBox(c[0],c[1],y,22,27.5,9.5,a,white);for(let k=0;k<6;k++)for(let i=-2;i<=2;i++)for(const e of [-1,1]){const t=i*4.2,n=e*4.8;sceneryBox(c[0]+t*Math.cos(a)-n*Math.sin(a),c[1]+t*Math.sin(a)+n*Math.cos(a),y+2.4+k*4.2,3.2,2.6,.12,a,glass)}
   for(const t of [-7.3,0,7.3]){const q=(u,v,h)=>[c[0]+(t+u)*Math.cos(a)-v*Math.sin(a),y+h,c[1]+(t+u)*Math.sin(a)+v*Math.cos(a)],K=[[-3.5,-4.5],[3.5,-4.5],[3.5,4.5],[-3.5,4.5]];for(let i=0;i<4;i++){const p=K[i],r=K[(i+1)%4];for(const [g,h] of [[p,[0,0]],[p,r]]){const z=h===r?27.6:31.4,A=q(g[0],g[1],27.6),B=q(h[0],h[1],z);quad(A,B,[B[0],B[1]+.3,B[2]],[A[0],A[1]+.3,A[2]],[.86,.80,.80])}}}}
 }
-function grandstand(d,rail,groundY){if(!d.goal||!rail?.length)return;if(d.name==='阪神競馬場'){hanshinStand(d,groundY);return}if(d.name==='中京競馬場'){chukyoStand(d,groundY);return}const spec=standSpec(d),{cx,cy,tx,ty,length,depth,height}=spec,near=rail.reduce((b,p)=>Math.hypot(p[0]-cx,p[1]-cy)<Math.hypot(b[0]-cx,b[1]-cy)?p:b,rail[0]),F=((near[0]-cx)*-ty+(near[1]-cy)*tx)<0?1:-1,nx=-ty*F,ny=tx*F,baseY=(d.goal[2]-base)*zScale,L=length/2,D=depth/2;const vertex=(x,y,z)=>[cx+tx*x+nx*z,baseY+y,cy+ty*x+ny*z];function box(x0,x1,y0,y1,z0,z1,color){const q=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]].map(p=>vertex(...p));for(const j of [0,1,2,0,2,3,5,4,7,5,7,6,4,0,3,4,3,7,1,5,6,1,6,2,3,2,6,3,6,7])push(q[j],color)}if(Number.isFinite(groundY)&&groundY<baseY)box(-L,L,groundY-baseY-.02,0,-D,D,[.71,.73,.72]);if(d.name?.includes('東京')){box(-L,L,0,6,-D,D,[.71,.73,.72]);box(-L,L,6,44,D*.05,D,[.69,.73,.75]);for(let i=0;i<8;i++){const z=-D+i*D*.13,y=6+i*2.5;box(-L,L,y,y+2.5,z,D*.08,[.72,.75,.75]);box(-L,L,y+2.5,y+2.8,z,z+D*.09,[.36,.48,.60])}box(-L,L,44,49,-D*.08,D,[.69,.74,.77]);box(-L,L,49,52,-D,D,courseColor('stand_roof',[.87,.89,.88]));for(let x=-L+12;x<L;x+=24){box(x,x+1,44,49,-D*.08,-D*.06,[.38,.45,.49]);box(x,x+1,48.4,49,-D,D,[.48,.52,.51])}}const tokyoStand=!!d.name?.includes('東京');
+function grandstand(d,rail,groundY){if(!d.goal||!rail?.length)return;if(d.name==='阪神競馬場'){hanshinStand(d,groundY);return}if(d.name==='中京競馬場'){chukyoStand(d,groundY);return}const spec=standSpec(d),{cx,cy,tx,ty,length,depth,height}=spec,near=rail.reduce((b,p)=>Math.hypot(p[0]-cx,p[1]-cy)<Math.hypot(b[0]-cx,b[1]-cy)?p:b,rail[0]),F=((near[0]-cx)*-ty+(near[1]-cy)*tx)<0?1:-1,nx=-ty*F,ny=tx*F,baseY=(d.goal[2]-base)*zScale,L=length/2,D=depth/2;const vertex=(x,y,z)=>[cx+tx*x+nx*z,baseY+y,cy+ty*x+ny*z];function box(x0,x1,y0,y1,z0,z1,color){const q=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]].map(p=>vertex(...p));for(const j of [0,1,2,0,2,3,5,4,7,5,7,6,4,0,3,4,3,7,1,5,6,1,6,2,3,2,6,3,6,7])push(q[j],color)}if(Number.isFinite(groundY)&&groundY<baseY)box(-L,L,groundY-baseY-.02,0,-D,D,[.71,.73,.72]);// 形を作ったスタンド(中山と同じく、箱の中の輪郭の建物は立てない)
+ const made=d.name?.includes('東京')?fujiViewStand:d.name==='京都競馬場'?kyotoStand:d.name==='小倉競馬場'?kokuraStand:null;made?.(d,groundY);
  // 12/23: -z がコース側(F で向きをそろえる)。1 階の台、外の段の客席(8 段、席の色を交互)、ガラスの階(4 層、白い床の帯)、コース側へ張り出す屋根と柱。
- const nakayama=d.name==='中山競馬場';if(nakayama){nakayamaStand(L,D,vertex,box);nakayamaStandBack(baseY)}const H=height,front=tokyoStand?-D*.08:nakayama?D-1:-D*.38,seat0=H*.12,seat1=H*.4;if(!tokyoStand&&!nakayama){box(-L,L,0,seat0,-D,D,[.71,.72,.69]);
+ const nakayama=d.name==='中山競馬場';if(nakayama){nakayamaStand(L,D,vertex,box);nakayamaStandBack(baseY)}const H=height,front=nakayama||made?D-1:-D*.38,seat0=H*.12,seat1=H*.4;if(!made&&!nakayama){box(-L,L,0,seat0,-D,D,[.71,.72,.69]);
  for(let i=0;i<8;i++){const z0=-D+(front+D)*i/8,z1=-D+(front+D)*(i+1)/8,y=seat0+(seat1-seat0)*(i+1)/8;box(-L,L,seat0,y-.35,z0,z1,[.70,.71,.69]);box(-L+1.5,L-1.5,y-.35,y,z0,z1-.4,i%2?[.36,.47,.44]:[.47,.53,.45])}
  box(-L,L,seat0,H*.88,front,D,[.70,.73,.74]);for(let k=0;k<4;k++){const y=seat1+.6+k*(H*.88-seat1-.6)/4,t=y+(H*.88-seat1-.6)/4-1;box(-L+1,L-1,y,t,front-.25,front,[.33,.44,.50]);box(-L,L,t,t+.8,front-1.2,front,[.86,.88,.87])}
  const pz=-D*.9,pStep=Math.min(7,Math.floor((pz+D)/(front+D)*8)),pBase=seat0+(seat1-seat0)*(pStep+1)/8;for(let x=-L+10;x<L-4;x+=20){box(x,x+.7,seat1,H*.88,front-.3,front-.25,[.72,.76,.77]);box(x,x+.9,pBase,H*.92,pz,pz+.9,[.66,.69,.70])}
@@ -1106,9 +1327,6 @@ function grandstand(d,rail,groundY){if(!d.goal||!rail?.length)return;if(d.name==
    for(let k=0;k<fl;k++){const a=k*fh,b=a+fh*.62,c=(k+1)*fh;qd(vertex(p[0],a,p[1]),vertex(q[0],a,q[1]),vertex(q[0],b,q[1]),vertex(p[0],b,p[1]),wall);qd(vertex(p[0],b,p[1]),vertex(q[0],b,q[1]),vertex(q[0],c,q[1]),vertex(p[0],c,p[1]),k===fl-1?wall:glass)}}
   for(const [i,j,k] of ear(loc))for(const t of [i,j,k])push(vertex(loc[t][0],h,loc[t][1]),o.color||[.78,.79,.77])}}
 }
-
-// 東京のメモリアル60は航空写真上でフジビュー東側に隣接。寸法と高さは外形の概算。
-function memorialStand(d,groundY){if(!d.name?.includes('東京'))return;const cx=72,cy=298,tx=.9985,ty=.055,nx=-ty,ny=tx,y=(d.goal[2]-base)*zScale;const vertex=(x,h,z)=>[cx+tx*x+nx*z,y+h,cy+ty*x+ny*z];function box(x0,x1,y0,y1,z0,z1,c){const q=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]].map(p=>vertex(...p));for(const i of [0,1,2,0,2,3,5,4,7,5,7,6,4,0,3,4,3,7,1,5,6,1,6,2,3,2,6,3,6,7])push(q[i],c)}if(Number.isFinite(groundY)&&groundY<y)box(-57,57,groundY-y-.02,0,-32,32,[.70,.72,.71]);box(-57,57,0,7,-32,32,[.70,.72,.71]);box(-57,57,7,32,-28,32,[.54,.64,.68]);for(let h=12;h<32;h+=5)box(-57,57,h,h+.55,-28.2,-28,[.83,.85,.84]);for(let x=-50;x<57;x+=11)box(x,x+.5,7,32,-28.3,-28,[.75,.78,.78]);box(-59,59,32,35,-33,33,[.87,.88,.86])}
 
 // 選択した引き込み線の内側をラチとして表示する。模型座標からの近似。
 // 東京の引き込み線は芝面を固定し、仮柵だけを設定ごとに外側へ移す。

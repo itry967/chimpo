@@ -3955,12 +3955,20 @@ function aptCell(a, {label = true} = {}) {
 }
 function horseAptitude(r) {
   const rows = state.aptitude?.get(r.race_id)?.get(String(+r.umaban));
-  if (!rows?.length) return "";
+  if (!rows?.length) {
+    // その日の適性の CSV があるのにこの馬の行が無いとき(障害のレース・前日のあとに出走が決まった馬)だけ一言。CSV が無い日は何も出さない
+    const day = String(r.race_id).slice(0, 8);
+    return [...(state.aptitude?.keys() || [])].some(k => k.startsWith(day)) ?
+      `<h3>適性</h3><p class="muted">この馬の適性はありません（障害のレースは出しません）。</p>` : "";
+  }
   const items = [...new Set(rows.map(a => a["項目"]))];
   let body = "";
   for (const item of items) {
     const g = rows.filter(a => a["項目"] === item);
-    const now = g.find(a => +a["今回"] === 1);
+    // 馬場は CSV を前日に作るので、今回の区分は当日のレース情報の馬場状態で選ぶ(発表前は空。途中で変われば読み直しで変わる)
+    const baba = item === "馬場" ? String(state.info.get(r.race_id)?.["馬場状態"] || "").trim() : "";
+    const babaCat = /^(重|不良)$/.test(baba) ? "重・不良" : baba;
+    const now = item === "馬場" ? g.find(a => babaCat && a["区分"] === babaCat) : g.find(a => +a["今回"] === 1);
     let others = g.filter(a => a !== now);
     // 競馬場は 10 場あるので、自分が走ったことのある場だけ(値の大きい順)
     if (item === "競馬場") others = others.filter(a => (num(a["自分の走数"]) ?? 0) > 0).sort((x, y) => (num(y["値"]) ?? -99) - (num(x["値"]) ?? -99));

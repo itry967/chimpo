@@ -2005,6 +2005,11 @@ function hitWhy(rows, res, rv, n) {
     `<b>出遅れ・道中の不利は記録が無いので反映していない</b>(位置取りは通過順から推し量っただけ)。表示だけで、モデルの学習・評価・選択には使わない。</div></div>`;
 }
 
+// 払戻の組を枠色つきの馬番で出す(12/28 ユーザーの指示)。枠連の数字は枠番なので、その枠の色をそのまま使う
+function payCombo(rid, kind, combo, res) {
+  const sep = kind === "馬単" || kind === "3連単" ? "→" : "-";
+  return String(combo ?? "").split("-").map(x => !(+x > 0) ? esc(x) : kind === "枠連" ? wakuBadge(x, +x) : umaBadge(x, rid, res)).join(sep);
+}
 // 右側の結果の欄(結果の CSV があるレースだけ)
 function renderResult(rid) {
   const box = document.getElementById("result");
@@ -2012,14 +2017,13 @@ function renderResult(rid) {
   document.body.classList.toggle("has-result", !!res);
   if (!res) { box.innerHTML = ""; return; }
   const pred = new Map((state.races.get(rid) || []).map(r => [String(+r.umaban), num(r["平均_順位"])]));
-  const sep = t => t === "馬単" || t === "3連単" ? "→" : "-";
   let h = `<div class="res-top"><b>結果</b><span class="muted">${esc(title(rid))}</span>${updTag(["結果", "払戻"], rid)}` +
     `<button id="resClose" title="結果の欄をたたむ">→</button></div><div class="scroll"><table class="res">` +
     `<tr><th class="n">着</th><th class="n">馬番</th><th>馬名</th><th class="n" title="予想の順位">予</th><th class="n">タイム</th>` +
     `<th class="n">差</th><th class="n">通過</th><th class="n">上3F</th><th class="n">人気</th><th class="n">単勝</th></tr>`;
   for (const r of res) {
     const k = num(r["着順"]), pr = pred.get(String(+r["馬番"]));
-    h += `<tr class="${k != null && k <= 3 ? "in" : ""}"><td class="n"><b>${k ?? "-"}</b></td><td class="n">${esc(r["馬番"])}</td>` +
+    h += `<tr class="${k != null && k <= 3 ? "in" : ""}"><td class="n"><b>${k ?? "-"}</b></td><td class="n">${r["馬番"] != null && r["馬番"] !== "" ? umaBadge(r["馬番"], rid, res) : ""}</td>` +
       `<td title="${esc(r["騎手"] || "")}">${esc(r["馬名"])}</td><td class="n">${pr ?? ""}</td><td class="n">${esc(r["走破タイム"] || "")}</td>` +
       `<td class="n">${r["タイム差"] !== "" && r["タイム差"] != null ? fix(num(r["タイム差"])) : ""}</td><td class="n">${esc(r["通過"] || "")}</td>` +
       `<td class="n">${r["上がり3F"] ? fix(num(r["上がり3F"])) : ""}</td><td class="n">${esc(r["人気"] || "")}</td>` +
@@ -2032,7 +2036,7 @@ function renderResult(rid) {
     let last = "";
     for (const p of pays) {
       const t = p["券種"];
-      h += `<tr><td>${t !== last ? esc(t) : ""}</td><td>${esc(String(p["組み合わせ"]).split("-").join(sep(t)))}</td>` +
+      h += `<tr><td>${t !== last ? esc(t) : ""}</td><td>${payCombo(rid, t, p["組み合わせ"], res)}</td>` +
         `<td class="n">${(num(p["払戻金"]) ?? 0).toLocaleString()}円</td><td class="n">${esc(p["人気"] || "")}</td></tr>`;
       last = t;
     }
@@ -4171,8 +4175,9 @@ function frameOf(rid, uma, rows) {
   const listed = String(state.info.get(rid)?.["枠番"] || "").split(" ").find(x => x.startsWith(+uma + ":"));
   return ok(+(listed || "").split(":")[1]) || ok(+(state.results.get(rid) || []).find(r => +r["馬番"] === +uma)?.["枠"]) || wakuOf(+uma, maxUma(rows));
 }
-function umaBadge(uma, rid, rows) {
-  const w = frameOf(rid, uma, rows), [bg, fg] = WAKU_COLORS[w] || ["", ""];
+function umaBadge(uma, rid, rows) { return wakuBadge(uma, frameOf(rid, uma, rows)); }
+function wakuBadge(uma, w) {   // 数字を w 枠の色で出す
+  const [bg, fg] = WAKU_COLORS[w] || ["", ""];
   return `<span class="uma" style="background:${bg};color:${fg};border-color:${w === 1 ? "var(--line)" : bg}" title="${w}枠">${esc(uma)}</span>`;
 }
 

@@ -5700,7 +5700,7 @@ function renderDayPage(date) {
   }).sort((a, b) => a.rid.localeCompare(b.rid) || a.i - b.i);
   h += `<div class="card day-fold" data-sec="bought"><h3>購入した馬券</h3>`;
   // 買い目編集モード(11/28 ユーザーの指示): ✓のときだけ金額の変更・×で消すができる
-  if (bought.length) h += `<label class="calc" style="display:block;margin:0 0 6px"><input type="checkbox" id="boughtEdit" ${state.boughtEdit ? "checked" : ""}> 買い目編集モード(金額の変更・削除)</label>`;
+  if (bought.length) h += `<label class="calc" style="display:block;margin:0 0 6px"><input type="checkbox" id="boughtEdit" ${state.boughtEdit ? "checked" : ""}> 買い目編集モード(金額の変更、1点・レースごと・全部の削除)</label>`;
   if (!bought.length) h += `<div class="muted">まだありません。個別レースページの「買い目候補」の欄で「→ 購入した馬券に送る」を押すと、ここに出ます。</div>`;
   else {
     // 並び: 総投資金額 → 期待値(予想の上の見込み。結果ではない)→ 実際の結果(払戻の CSV)。期待値と結果は枠で分けて見出しを付ける
@@ -5738,7 +5738,7 @@ function renderDayPage(date) {
     const kRace = r => r.rid, kForm = r => r.rid + "|" + (r.form || ""), kJyo = r => jyoOf(r.rid);
     rows.forEach((r, k) => {
       const lower = r.kind === "複勝" || r.kind === "ワイド", sep = CALC_KINDS[r.kind]?.[1] && r.t.length > 1 ? "→" : "-";
-      const cRace = first(k, kRace) ? `<td class="bform" rowspan="${span(k, kRace)}">${raceLink(r.rid)}</td>` : "";
+      const cRace = first(k, kRace) ? `<td class="bform" rowspan="${span(k, kRace)}">${raceLink(r.rid)}${state.boughtEdit ? `<div style="margin-top:4px"><button class="boughtRaceDel" data-rid="${r.rid}" title="このレースの購入した馬券をまとめて一覧から消す">まとめて消す</button></div>` : ""}</td>` : "";
       const cForm = first(k, kForm) ? `<td class="bform" rowspan="${span(k, kForm)}">${r.form ? esc(r.form).replace(/ \/ /g, "<br>") : `<span class="dim">-</span>`}${span(k, kForm) > 1 ? `<div class="dim">${rows.slice(k, k + span(k, kForm)).filter(x => !x.excluded).length}点</div>` : ""}</td>` : "";
       const rb = raceBack.get(r.rid);
       const cRsum = first(k, kRace) ? `<td class="n bform" rowspan="${span(k, kRace)}"><b>${(raceSum.get(r.rid) || 0).toLocaleString()}円</b>${rb != null ? `<div class="${rb ? "hi" : "dim"}">払戻 ${Math.round(rb).toLocaleString()}円</div>` : ""}</td>` : "";
@@ -5810,6 +5810,12 @@ function renderDayPage(date) {
   }
 
   main.querySelectorAll("button.boughtDel").forEach(b => b.onclick = () => { boughtOf(date).splice(+b.dataset.i, 1); saveBought(date); keepScroll(() => renderDayPage(date)); });
+  // レースごとに消す(12/27 ユーザーの指示)。買い目編集モードのときだけ、レースの欄に出す
+  main.querySelectorAll("button.boughtRaceDel").forEach(b => b.onclick = () => {
+    const rid = b.dataset.rid, n = boughtOf(date).filter(x => x.rid === rid).length;
+    if (!confirm(`${JYO[rid.slice(8, 10)] || ""}${+rid.slice(-2)}R の購入した馬券 ${n}点を消します。よろしいですか?`)) return;
+    state.bought[date] = boughtOf(date).filter(x => x.rid !== rid); saveBought(date); keepScroll(() => renderDayPage(date));
+  });
   document.getElementById("boughtClear")?.addEventListener("click", () => {
     if (!confirm("この日の購入した馬券を全部消します。よろしいですか?")) return;
     state.bought[date] = []; saveBought(date); renderDayPage(date);

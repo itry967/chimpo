@@ -2925,7 +2925,7 @@ function renderRace(rid, refreshing = false) {
     html += `<tr class="horse${why ? " has-why" : ""}" data-key="${key}"><td class="rank">${esc(r["平均_順位"])}${changeView() ? moveMark(rankMove(r)) : ""}</td><td class="mark-col">${markSelect(rid, r.umaban)}</td>` +
       `<td class="uma-col">${umaBadge(r.umaban, rid, rows)}</td><td class="name name-col">${horseNameSire(r)}${foreignHorseNote(r)}${blockCaution(r)}${num(r["オッズで取消"]) === 1 ? ' <span class="dim">取消</span>' : ""}${cdot(r, "予想")}</td><td class="n">${ratingCell(r, "馬レーティング")}${ratingConf(r, "馬レーティング")}</td><td>${bar(num(r["平均_勝率"]), maxWin)}${changeView() ? winMove(r) : ""}</td><td>${placeBar(top2(r), top3(r), maxTop3)}${preTops(r, ms)}</td>` +
       `<td class="n">${w == null ? "" : w + (z == null ? "" : `<span class="dim">(${z > 0 ? "+" : ""}${z})</span>`)}</td>` +
-      `<td class="jk"${jockeyRatingTitle(r) ? ` title="${esc(jockeyRatingTitle(r))}" tabindex="0"` : ""}>${jkLink(rid, r)}</td>` +
+      `<td class="jk"${jockeyRatingTitle(r) ? ` title="${esc(jockeyRatingTitle(r))}" tabindex="0"` : ""}>${jkLink(rid, r)}${futanMark(rid, r)}</td>` +
       `<td class="n">${ratingCell(r, "騎手レーティング")}${ratingConf(r, "騎手レーティング")}</td>` +
       (isJumpRace(rid) ? "" : `<td class="n">${venueJockeyCell(r)}</td>`) +
       `<td class="n">${odds != null ? `${fix(odds)}<span class="dim ninki">${ninki.get(String(r.umaban))}人気</span>` : `<span class="dim">—</span>`}</td>` +
@@ -4041,6 +4041,12 @@ onRaceDocument("click", e => {
   if (a.classList.contains("jkLink")) personModal(rid, "騎手", name, r, a);
   else if (r) horseRatingModal(r, a);
 });
+// 負担重量(レース情報.csv の「斤量」= "馬番:58 …"、無い前の日は結果の「斤量」。12/27 ユーザーの指示)
+function futanMark(rid, r) {
+  const v = num(String(state.info.get(rid)?.["斤量"] || "").split(" ").find(x => x.startsWith(+r.umaban + ":"))?.split(":")[1])
+    ?? num((state.results.get(rid) || []).find(x => +x["馬番"] === +r.umaban)?.["斤量"]);
+  return v ? `<span class="futan" title="負担重量 ${v}kg">(${v})</span>` : "";
+}
 const jkLink = (rid, r) => { const nm = jockeyOf(rid, r); return nm ? `<a href="#" class="jkLink" aria-haspopup="dialog" data-rid="${esc(rid)}" data-uma="${esc(r.umaban)}" data-name="${esc(nm)}" title="押すと条件別のレーティング">${esc(nm)}</a>` : `<span class="dim">-</span>`; };
 // JRA で走っていない馬(地方・海外から来た馬)の、地方の走りから出した JRA風レーティング(2026-12-13 ユーザーの指示)。
 // ほかの馬の値(U27)とは尺度が違うので「地」を付けて薄く出し、並べ替えには入れない。

@@ -4100,7 +4100,7 @@ function sortHorses(rid, rows) {
 }
 // 回顧の表(各馬のペース(推測)・馬ごとの予想と結果): 見出しを押すと並べ替え、もう一度で逆順(2026-12-20 ユーザーの指示)。最初は元の並び
 function domSortKey(cell) {
-  const mark = cell?.querySelector("select.mark");      // 印の欄: 今選んでいる印の順(無しは後ろ)
+  const mark = cell?.querySelector?.("select.mark");      // 印の欄: 今選んでいる印の順(無しは後ろ)
   if (mark) return mark.value ? MARKS.indexOf(mark.value) : null;
   // 12/20 Rv 指摘9: data-sort があればそれで並べる(2つの値が入った欄)。「1:34.5」のようなタイムは秒にする
   if (cell?.dataset?.sort != null) { const v = num(cell.dataset.sort); return v ?? (cell.dataset.sort || null); }

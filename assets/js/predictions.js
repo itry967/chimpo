@@ -7019,6 +7019,7 @@ function renderFund(date, raceLink) {
     h += `<div class="kpis" style="margin:0 0 8px">` +
       kpi(`${P.picked.length} / ${P.ok.length}`, `✔ のレース / 対象のレース(${P.inJyo.length < P.rids.length ? `${P.jyos.filter(j => !f.offJyo.includes(j)).map(j => JYO[j] || j).join("・")}の` : ""}発走前${started && !f.past ? `。発走済み ${started}レースは除く` : ""})`) +
       kpi(`${P.spent.toLocaleString()}円`, `配分の合計(予算 ${P.budget.toLocaleString()}円${left > 0 ? `・残り ${left.toLocaleString()}円` : ""})`) +
+      fundResultKpis(P) +
       kpi(P.ok.filter(x => x.autoBuy).length, `購入推奨（仮）(見込みの回収率 ${FUND_RULE.skip}%以上)`) +
       (pending ? kpi(pending, "推奨買い目がまだのレース(配分額は取っておく)") : "") + `</div>`;
   }
@@ -7090,6 +7091,27 @@ function fundSettlement(rid, items) {
   const settled = tickets.length > 0 && tickets.every(t => t.back != null);
   return { tickets, settled, hit: tickets.some(t => t.status === "的中"), cost: tickets.reduce((s, t) => s + t.amount, 0),
     back: tickets.reduce((s, t) => s + (t.back || 0), 0) };
+}
+// 配分のとおりに買ったときの回収金額と回収率(配分の合計の右に出す。12/27 ユーザーの指示)。
+// 数えるのは、買い目のある ✔ のレースのうち結果(払戻の CSV)が出て精算できたものだけ。下の表の「払戻」の列の合計と同じ
+function fundResult(P) {
+  const res = { n: 0, wait: 0, cost: 0, back: 0 };
+  for (const x of P.ok) {
+    const tk = x.tickets?.filter(y => y.amount) || [];
+    if (!tk.length) { if (x.pending && x.spent) res.wait++; continue; }
+    const r = state.pays.has(x.rid) ? fundSettlement(x.rid, tk) : null;
+    if (!r?.settled) { res.wait++; continue; }
+    res.n++; res.cost += r.cost; res.back += r.back;
+  }
+  return res;
+}
+function fundResultKpis(P) {
+  const { n, wait, cost, back } = fundResult(P);
+  if (!cost) return kpi("-", `回収金額(結果が出たら出す${P.f.past ? "" : "。発走済みのレースは「発走済み・結果の出たレースも入れる」に ✔ で入る"})`) + kpi("-", "回収率(結果が出たら出す)");
+  const cls = back >= cost ? "hi" : "", diff = Math.round(back - cost);
+  return kpi(`<span class="${cls}">${Math.round(back).toLocaleString()}円</span>`,
+      `回収金額(結果の出た ${n}レース。収支 ${diff >= 0 ? "+" : "−"}${Math.abs(diff).toLocaleString()}円${wait ? `・結果待ち ${wait}レースは入れない` : ""})`) +
+    kpi(`<span class="${cls}">${fix(back / cost * 100)}%</span>`, `回収率(${cost.toLocaleString()}円 → ${Math.round(back).toLocaleString()}円)`);
 }
 function fundPayCell(x, tk) {
   // 払戻の列(2026-11-22 ユーザーの指示)。結果(払戻の CSV)が出たレースだけ

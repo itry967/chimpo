@@ -1213,10 +1213,15 @@ function horseMarks(r) {
     : own === "3" ? [["s", "地"]] : own === "4" ? [["s", "外"]] : [];
   return marks.map(([shape, ch]) => `<span class="hmark ${shape}" title="${HORSE_MARK_TIPS[shape + ch]}">${ch}</span>`).join("");
 }
+// 性別・年齢(レース情報.csv の「性齢」= "馬番:牡3 …"。12/27 ユーザーの指示)。列の無い前の日は出さない
+function sexAgeOf(rid, uma) {
+  return String(state.info.get(rid)?.["性齢"] || "").split(" ").find(x => x.startsWith(+uma + ":"))?.split(":")[1] || "";
+}
 function horseNameSire(r) {
   const sire = String(r["父"] ?? "").trim();
   const link = `<a href="#" class="horse-rating-link" aria-haspopup="dialog" data-rid="${esc(r.race_id)}" data-uma="${esc(r.umaban)}" title="馬・調教師・馬主のレーティング">${esc(r.horse_name)}</a>`;
-  return horseMarks(r) + (sire ? `<span class="hn-sire">${link}<span class="sire" title="父 ${esc(sire)}">${esc(sire)}</span></span>` : link);
+  const sa = sexAgeOf(r.race_id, r.umaban), name = link + (sa ? `<span class="sexage">${esc(sa)}</span>` : "");
+  return horseMarks(r) + (sire ? `<span class="hn-sire"><span>${name}</span><span class="sire" title="父 ${esc(sire)}">${esc(sire)}</span></span>` : name);
 }
 function foreignHorseNote(r) {
   return String(r["所属コード"] ?? "").trim() === "4" ? ` <span class="chip warn" title="海外の走は予想用の過去走に十分反映されないため、評価の確度は低めです">外国招待・確度注意</span>` : "";

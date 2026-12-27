@@ -333,6 +333,7 @@ tr.why:hover td, tr.horse:hover + tr.why td { background: var(--accent-soft); }
   border: 1px solid var(--line); }
 .name { font-weight: 600; white-space: nowrap; }
 .hn-sire { display: inline-flex; flex-direction: column; vertical-align: middle; line-height: 1.15; }
+.sexage { margin-left: 4px; font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .hn-sire .sire { align-self: flex-end; font-size: 10px; font-weight: 400; color: var(--muted); }
 .hmark { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-right: 2px; border: 1px solid currentColor; font-size: 10px; font-weight: 700; line-height: 1; vertical-align: middle; }
 .hmark.c { border-radius: 50%; }

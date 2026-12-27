@@ -125,6 +125,10 @@ nav a.on { background: var(--accent-soft); border-left-color: var(--accent); }
 nav a .r { width: 34px; font-weight: 600; }
 nav a .t { color: var(--muted); font-size: 12px; width: 40px; }
 nav a .tag { margin-left: auto; white-space: nowrap; }
+nav a .wt-ok { margin-left: 6px; padding: 1px 5px; font-size: 11px; white-space: nowrap; }
+nav a .wt-ok i { font-style: normal; }
+nav a { container-type: inline-size; }
+@container (max-width: 230px) { nav a .wt-ok { margin: 0 4px 0 2px; padding: 1px 3px; } nav a .wt-ok i { display: none; } }   /* 一覧が狭いときは ✓ だけにして、自信・混戦が切れないように */
 nav a .tag .chip { padding: 1px 5px; font-size: 11px; }   /* 自信・混戦・質の3つが1行に入るように */
 nav .extra { padding: 8px 12px; border-top: 1px solid var(--line); margin-top: 8px; }
 main { padding: 16px; min-width: 0; }

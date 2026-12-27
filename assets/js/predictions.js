@@ -2145,7 +2145,9 @@ function renderNav() {
       const rows = state.races.get(rid), r = rows[0], c = confLevel(rows), x = num(r["混戦の段階"]);
       const prev = ri > 0 ? byDayJyo[k][ri - 1] : "";
       html += `<a data-rid="${rid}" class="${state.current === rid ? "on" : ""}"><span class="lamp" data-lamp="${rid}" data-prev="${prev}"></span><span class="r">${+rid.slice(14, 16)}R</span>` +
-        `<span class="t">${hhmm(r.hasso_time)}</span><span class="tag">` +
+        `<span class="t">${hhmm(r.hasso_time)}</span>` +
+        // 12/27 ユーザーの指示: 馬体重を入れた版の予想だけに印。発走したら消す(updateLamps でも15秒ごとに見る)
+        (r["予想の段階"] === "馬体重あり" && !raceStarted(rid) ? `<span class="chip up wt-ok" data-wt="${rid}" title="馬体重を入れて作り直した予想"><i>体重</i>✓</span>` : "") + `<span class="tag">` +
         (c ? `<span class="chip ${c.lv >= 7 ? "up" : c.lv <= 3 ? "gray" : ""}" title="自信 ${c.score}/100(10段階で ${c.lv}・${CONF_WORDS[c.lv]})">自信${c.score}</span>` : "") +
         (x ? ` <span class="chip ${x >= 7 ? "warn" : "gray"}" title="混戦 ${mixScore(r, x)}/100(10段階で ${x}・${MIX_WORDS[x]})">混戦${mixScore(r, x)}</span>` : "") +
         (changeView() && honmeiChanged(rows) ? ` <span class="chip warn" title="枠順確定の時点と馬体重の版で本命が変わった">本命変更</span>` : "") +
@@ -2193,6 +2195,7 @@ function updateLamps() {
     l.className = "lamp" + (st ? " lamp-" + st : "");
     l.title = st ? LAMP_TIP[st] : "";
   });
+  document.querySelectorAll(".wt-ok[data-wt]").forEach(e => { if (raceStarted(e.dataset.wt)) e.remove(); });
 }
 setInterval(updateLamps, 15000);
 

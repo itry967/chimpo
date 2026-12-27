@@ -2276,7 +2276,7 @@ function setupCardFolds(root, sel = ".card", shutByDefault = false) {
     // 携帯: 展開予想・馬場傾向予想は、レースを開いたときはたたんでおく(開いたのはそのレースを見ているあいだだけ。2026-11-15 ユーザーの指示)
     const mob = MOBILE_SHUT.test(titleKey) && window.matchMedia("(max-width: 760px)").matches;
     // 携帯でも開いたことを覚えておき、どのレースでも同じにする(2026-11-21 ユーザーの指示。前はそのレースを見ているあいだだけ)
-    const dflt = card.dataset.shut === "1" || mob || (shutByDefault && head.tagName !== "H2" && !(foldHorses() ? /^card:レース回顧/ : /^card:(出走馬|ビジュアライズ予想|レース回顧)/).test(titleKey));
+    const dflt = card.dataset.open === "1" ? false : card.dataset.shut === "1" || mob || (shutByDefault && head.tagName !== "H2" && !(foldHorses() ? /^card:レース回顧/ : /^card:(出走馬|ビジュアライズ予想|レース回顧)/).test(titleKey));
     const isShut = () => dflt ? !folded("mopen:" + key) : folded(key);
     head.classList.add("fold-card");
     head.insertAdjacentHTML("afterbegin", `<span class="fold-mark">${isShut() ? "▸" : "▾"}</span>`);
@@ -2952,6 +2952,7 @@ function renderRace(rid, refreshing = false) {
   html += nobiasCard(rid, rows);
   html += renderViz(rid, rows, favBox);
   html += renderPlan(rid);
+  html += renderSpikes(rid);
   html += renderCalc(rid);
   html += renderCombos(rid);
   html += modelCard;
@@ -4990,7 +4991,7 @@ function renderPlan(rid) {
     const o = oddsOf(x), p = probs[i], lower = x.kind === "複勝" || x.kind === "ワイド";
     const backI = amt[i] && o ? `${Math.round(amt[i] * o).toLocaleString()}円` + (lower ? "〜" : "") : `<span class="dim">-</span>`;
     const s = ticketSettlement(rid, x.kind, x.t, amt[i]), hp = s.status === "的中" ? s.per100 : null;
-    h += `<tr class="${amt[i] ? "" : "dim"}${hp != null ? " hit" : ""}"${hp != null ? ` title="的中(100円あたり ${hp.toLocaleString()}円)"` : ""}><td><input type="checkbox" class="planPick" data-i="${i}" data-k="${esc(tickets[i].kind + ":" + tickets[i].t.join("-"))}"></td>${many ? `<td>${esc(x.kind)}</td>` : ""}<td><b>${esc(x.t.join(x.kind === "馬単" || x.kind === "3連単" ? "→" : "-"))}</b></td>` +
+    h += `<tr class="${amt[i] ? "" : "dim"}${hp != null ? " hit" : ""}"${hp != null ? ` title="的中(100円あたり ${hp.toLocaleString()}円)"` : ""}><td><input type="checkbox" class="planPick" data-i="${i}" data-k="${esc(tickets[i].kind + ":" + tickets[i].t.join("-"))}"></td>${many ? `<td>${esc(x.kind)}</td>` : ""}<td><b>${esc(x.t.join(x.kind === "馬単" || x.kind === "3連単" ? "→" : "-"))}</b>${spikeMark(rid, x.kind, x.t)}</td>` +
       `<td class="n">${pct(p)}</td><td class="n">${p > 0 ? fix(1 / p) + gapMark(o, 1 / p, x.kind + (lower ? "(下限)" : "")) : ""}</td>` +
       `<td class="n">${o ? fix(o) + (lower ? "〜" : "") : `<span class="dim">オッズなし</span>`}</td><td class="n">${o && p ? evCell(o, 1 / p) : ""}</td>` +
       `<td class="n">${amt[i] ? amt[i].toLocaleString() + "円" : "買わない"}</td><td class="n">${backI}</td>` +
@@ -5009,6 +5010,71 @@ function renderPlan(rid) {
     `買い方の「1」「2」は予想順位(〜1000円は勝率の順位、1100円以上は2着内の確率の順位。12/22〜)。600円以上の区分は、予想1位の予想の確度が低いレースなら見送り(下の区分の買い目では代えない)。` +
     `過去の回収率は100%を下回るものが多く、儲かることを約束するものではない。</div></div>`;
   return h;
+}
+// ---------- 買いの集中(12/28 ユーザーの指示「異常なオッズがあったら気づけるように」。有馬記念の3連単 1-15-2 がきっかけ) ----------
+// 組の支持率(オッズの逆数の割合)を、ほかの券種から見込んだ支持率と比べる。3連単は 3連複、馬単は 馬連 の支持率を、単勝の勝率から出した着順の割合で分けて見込む。
+// 2倍以上買われていて、支持率が 0.5% 以上の組だけを出す(2019〜2023年の確定オッズ 2,586 レースで、3連単は 0.4%・馬単は 1.3% のレースに出る)。
+// 馬連・3連複は、同じ見方だとふだんから外れが大きいので見ない。表示だけで、予想・買い目の計算には使わない。
+const SPIKE_KINDS = { "3連単": "3連複", "馬単": "馬連" }, SPIKE_TIMES = 2, SPIKE_SHARE = 0.005;
+const spikeCache = new WeakMap();   // オッズの表 → 見込みとの比べ(1回の描画で何度も使う)
+function spikeTable(odds) {
+  if (spikeCache.has(odds)) return spikeCache.get(odds);
+  const by = {}, out = new Map();
+  for (const [key, o] of odds) if (o > 0) { const i = key.indexOf("|"), k = key.slice(0, i); (by[k] = by[k] || new Map()).set(key.slice(i + 1), 1 / o); }
+  const share = m => { let s = 0; for (const v of m.values()) s += v; return new Map([...m].map(([k, v]) => [k, v / s])); };
+  const win = by["単勝"] ? share(by["単勝"]) : new Map();
+  const pow = x => { const m = new Map([...win].map(([u, p]) => [u, p ** x])); return { m, s: [...m.values()].reduce((a, v) => a + v, 0) }; };
+  const p2 = pow(.88), p3 = pow(.8);   // 2着・3着は勝率の差をなだらかに
+  const order = ([a, b, c]) => win.get(a) * p2.m.get(b) / (p2.s - p2.m.get(a)) * (c == null ? 1 : p3.m.get(c) / (p3.s - p3.m.get(a) - p3.m.get(b)));
+  const perms = t => t.length < 2 ? [t] : t.flatMap((x, i) => perms([...t.slice(0, i), ...t.slice(i + 1)]).map(r => [x, ...r]));
+  if (win.size >= 5) for (const [kind, base] of Object.entries(SPIKE_KINDS)) {
+    if (!by[kind] || !by[base]) continue;
+    const real = share(by[kind]);
+    for (const [k0, v] of share(by[base])) {
+      const all = k0.split("-");
+      if (!all.every(u => win.has(u))) continue;
+      const rows = perms(all).map(t => ({ kind, t, w: order(t) })), sum = rows.reduce((s, x) => s + x.w, 0);
+      for (const x of rows) {
+        const r = real.get(x.t.join("-")), want = v * x.w / sum;
+        if (r == null || !(want > 0)) continue;
+        Object.assign(x, { share: r, want, times: r / want, odds: odds.get(ticketKey(kind, x.t)) });
+        out.set(ticketKey(kind, x.t), x);
+      }
+    }
+  }
+  spikeCache.set(odds, out);
+  return out;
+}
+const isSpike = x => !!x && x.times >= SPIKE_TIMES && x.share >= SPIKE_SHARE;
+function oddsSpikes(rid) {
+  const odds = state.odds.get(rid);
+  return odds ? [...spikeTable(odds).values()].filter(isSpike).sort((a, b) => (b.share - b.want) - (a.share - a.want)) : [];
+}
+function spikeMark(rid, kind, t) {   // 買い目の表に付ける印
+  const odds = SPIKE_KINDS[kind] && state.odds.get(rid), x = odds ? spikeTable(odds).get(ticketKey(kind, t.map(String))) : null;
+  return isSpike(x) ? `<span class="chip warn spike-mark" title="${esc(`買いの集中: ほかの券種から見込んだ約${fix(x.odds * x.times)}倍に対して ${fix(x.odds)}倍。見込みの約${x.times.toFixed(1)}倍買われていて、配当が下がっている`)}">⚠ 集中</span>` : "";
+}
+function spikeToggle(el) {   // 開いた行は、オッズの更新で描き直しても開いたままにする
+  const s = state.spikeOpen = state.spikeOpen || new Set();
+  if (el.open) s.add(el.dataset.k); else s.delete(el.dataset.k);
+}
+function renderSpikes(rid) {
+  const list = oddsSpikes(rid);
+  if (!list.length) return "";
+  const rows = state.races.get(rid) || [], table = spikeTable(state.odds.get(rid));
+  const name = x => x.t.map(u => umaBadge(u, rid, rows)).join("→");
+  let h = `<div class="card spike" data-open="1"><h3>⚠ 買いの集中</h3>`;
+  for (const x of list.slice(0, 5)) {
+    const k = `${rid}|${ticketKey(x.kind, x.t)}`, horses = [...x.t].sort((a, b) => a - b).join("-");
+    const same = [...table.values()].filter(y => y.kind === x.kind && [...y.t].sort((a, b) => a - b).join("-") === horses).sort((a, b) => a.odds - b.odds);
+    h += `<details data-k="${esc(k)}" ontoggle="spikeToggle(this)"${state.spikeOpen?.has(k) ? " open" : ""}><summary>${esc(x.kind)} ${name(x)} ` +
+      `見込み 約${fix(x.odds * x.times)}倍 → <b>${fix(x.odds)}倍</b> <span class="muted">(見込みの約${x.times.toFixed(1)}倍買われている)</span></summary>` +
+      `<table><tr><th>同じ馬の並び</th><th class="n">オッズ</th><th class="n">見込み</th><th class="n" title="実際の支持率 ÷ 見込んだ支持率">買われ方</th></tr>` +
+      same.map(y => `<tr><td>${name(y)}</td><td class="n">${isSpike(y) ? `<b>${fix(y.odds)}倍</b>` : fix(y.odds) + "倍"}</td><td class="n">${fix(y.odds * y.times)}倍</td><td class="n">${y.times.toFixed(1)}倍</td></tr>`).join("") + `</table></details>`;
+  }
+  return h + (list.length > 5 ? `<div class="muted">ほか ${list.length - 5}組</div>` : "") +
+    `<div class="note">ほかの券種のオッズから見込むより2倍以上買われていて、支持率が0.5%以上の3連単・馬単。その組の配当は見込みより下がっている。買われた理由はオッズからは分からない。` +
+    `売れ始めで票の少ないうちは出やすい。${state.oddsKind.get(rid) ? `オッズ: ${esc(state.oddsKind.get(rid))}。` : ""}表示だけで、予想や買い目の計算には使わない。</div></div>`;
 }
 // ---------- 買い目を入れて計算(フォーメーション) ----------
 const CALC_KINDS = { "単勝": [1, true], "複勝": [1, true], "ワイド": [2, false], "馬連": [2, false], "馬単": [2, true],
@@ -5379,10 +5445,10 @@ function renderCombos(rid) {
     `<div class="tabs csort" style="margin-top:6px">` + ["確率", "期待値"].map(x =>
       `<button data-t="${x}" class="${x === sortBy ? "on" : ""}" ${x === "期待値" && !odds ? "disabled title=\"オッズ フォルダの CSV を落とすと使える\"" : ""}>${x}の高い順</button>`).join("") + `</div>` +
     `<div class="scroll"><table><tr><th>組番</th><th>確率</th><th class="n">妥当なオッズ</th><th class="n">オッズ${lower ? "(下限)" : ""}</th><th class="n">期待値</th></tr>`;
-  for (const r of list) h += `<tr><td><b>${esc(r.k.split("-").join(sep))}</b></td><td>${bar(r.p, max)}</td><td class="n">${fix(1 / r.p)}</td>` +
+  for (const r of list) h += `<tr><td><b>${esc(r.k.split("-").join(sep))}</b>${spikeMark(rid, tab, r.k.split("-"))}</td><td>${bar(r.p, max)}</td><td class="n">${fix(1 / r.p)}</td>` +
     `<td class="n">${r.o ? fix(r.o) : `<span class="dim">オッズなし</span>`}</td><td class="n">${r.o ? evCell(r.o, 1 / r.p) : ""}</td></tr>`;
   return h + `</table></div><div class="note">全部の組から上位20点。確率は予想に使うモデルの平均の勝率から、補正つきの Harville の式(2着・3着は勝率の差を少しなだらかにして決める。人気馬の2・3着を高く見すぎないため)で計算。妥当なオッズ = 1 ÷ 確率(これより高いオッズなら期待値がプラス)。` +
-    `期待値 = オッズ × 確率。オッズは オッズ フォルダの CSV(終わったレースは確定オッズ。当日は組み合わせのオッズは取らないので期待値順は使えない)。</div></div>`;
+    `期待値 = オッズ × 確率。オッズは オッズ フォルダの CSV(当日は発走まで取り直す。まだ取れていないレースは期待値順を使えない)。</div></div>`;
 }
 
 function renderBand(target = document.getElementById("bandBody")) {

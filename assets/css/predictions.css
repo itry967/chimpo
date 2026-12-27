@@ -277,6 +277,11 @@ a.nk-bm:hover { background: var(--accent); color: var(--panel); }
 .chip.up { background: var(--up-soft); color: var(--up); }
 .chip.down { background: var(--down-soft); color: var(--down); }
 .chip.warn { background: var(--warn-soft); color: var(--warn); }
+.chip.spike-mark { margin-left: 5px; padding: 0 5px; font-size: 11px; font-weight: 600; }
+.spike { border-left: 4px solid var(--warn); }   /* 買いの集中(12/28) */
+.spike summary { cursor: pointer; padding: 3px 0; }
+.spike .uma { width: 20px; height: 20px; border-radius: 5px; font-size: 11px; }
+.spike details table { margin: 4px 0 8px 14px; width: auto; }
 .chip.gray { background: var(--bg); color: var(--muted); }
 .chip.filly { background: #fce5ef; color: #9e245e; }
 .chip.handicap { background: #d93025; color: #fff; font-weight: 700; }   /* 12/13 ユーザーの指示: ハンデ戦は赤く目立たせる */

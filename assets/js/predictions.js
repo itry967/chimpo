@@ -2459,7 +2459,7 @@ for (const a of document.querySelectorAll('header a[href="./course.html"], heade
 
 // 調教の仕上がり(調教_<日>.csv。表示だけで予想には使わない)
 function trainingCard(rid, rows) {
-  const tip = (name, text) => `<th title="${esc(text)}" style="cursor:help;text-decoration:underline dotted">${name}</th>`;
+  const tip = (name, text) => `<th${name === "ふだんとの差" || /^(仕上がり点|14日の本数|補正の)/.test(name) ? ` data-dir="-1"` : ""} title="${esc(text)}" style="text-decoration:underline dotted">${name}</th>`;   // data-dir=-1: 最初に押したとき大きい順
   const t = state.training.get(rid) || new Map();
   // 12/20 ユーザーの指示: 調教の補正(U64)で勝率・順位がどう動いたか(補正前 → 予想 CSV の今の値)と、補正を外す✓をこの欄に出す
   const csv = state.races.get(rid) || [], act = activeRows(csv);
@@ -2472,7 +2472,7 @@ function trainingCard(rid, rows) {
     const x = adj.get(num(r.umaban));
     if (!hasAdj || !x) return `<td>—</td><td>—</td>`;
     const d = Math.abs(x.d) < 0.05 ? "±0.0" : `<span class="chg ${x.d > 0 ? "up" : "down"}" style="margin:0">${x.d > 0 ? "+" : ""}${x.d.toFixed(1)}%</span>`;
-    return `<td title="補正前 ${pct(x.b)} → 補正後 ${pct(x.a)}">${d}</td><td title="補正前 ${x.br}位 → 補正後 ${x.ar}位">${x.mv ? moveMark(x.mv) : "—"}</td>`;
+    return `<td data-sort="${x.d}" title="補正前 ${pct(x.b)} → 補正後 ${pct(x.a)}">${d}</td><td data-sort="${x.mv}" title="補正前 ${x.br}位 → 補正後 ${x.ar}位">${x.mv ? moveMark(x.mv) : "—"}</td>`;
   };
   let summary = "";
   if (hasAdj) {
@@ -2491,7 +2491,7 @@ function trainingCard(rid, rows) {
   return `<div class="card training-card" data-pop="調教の仕上がり"><h3>調教の仕上がり</h3>` + summary + box +
     (t.size ? `<p class="muted" style="font-size:13px">調教の時計とコースだけから。仕上がり点は同じ開催日の同じ区分(新馬どうし・2戦目以降どうし)の中の百分位(高いほど速い追い切り)。` +
     `ふだんとの差は、1年以内の過去のレースの追い切りと比べた今回の速さ(プラスが速い)。ふだんとの差だけで上位を選んでも、無作為に選ぶのと当たりは変わりません(2020〜2023年の確認)。</p>` : "") +
-    `<div class="scroll"><table><thead><tr><th>馬番</th><th title="自分で付ける印。出走馬の表と同じもの">印</th><th>馬名</th><th>区分</th>${tip("仕上がり点", "レース前14日で一番速い追い切り(坂路・ウッドそれぞれ)を、その調教日の全馬の時計と比べて平均し、同じ開催日の同じ区分(新馬どうし・2戦目以降どうし)の中で順位にした点。100が一番速く、50が真ん中。ほかの馬との比較で、この馬のふだんとは比べていません")}${tip("ふだんとの差", "今回の追い切りの速さ − この馬の1年以内の過去のレース前の追い切りの速さの平均。プラスはいつもより速い、マイナスは遅い(単位は、その日の時計のばらつきを1とした値)。比べる過去のレースが無ければ —")}<th>坂路4F</th><th>ウッド5F</th>${tip("14日の本数", "開催日の前14日間(当日は含まない)に記録された坂路とウッドの調教の本数の合計。軽い調教も1本に数え、1日に2本なら2本")}<th>最後の調教から(日)</th>${tip("補正の勝率", "調教の補正で勝率が何ポイント動いたか(補正前 → 今の予想)。予想に反映済み")}${tip("補正の順位", "調教の補正で予想順位がいくつ動いたか(↑ は上がった)。予想に反映済み")}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+    `<div class="scroll"><table class="domsort" data-keep="training"><thead><tr><th>馬番</th><th title="自分で付ける印。出走馬の表と同じもの">印</th><th>馬名</th><th>区分</th>${tip("仕上がり点", "レース前14日で一番速い追い切り(坂路・ウッドそれぞれ)を、その調教日の全馬の時計と比べて平均し、同じ開催日の同じ区分(新馬どうし・2戦目以降どうし)の中で順位にした点。100が一番速く、50が真ん中。ほかの馬との比較で、この馬のふだんとは比べていません")}${tip("ふだんとの差", "今回の追い切りの速さ − この馬の1年以内の過去のレース前の追い切りの速さの平均。プラスはいつもより速い、マイナスは遅い(単位は、その日の時計のばらつきを1とした値)。比べる過去のレースが無ければ —")}<th>坂路4F</th><th>ウッド5F</th>${tip("14日の本数", "開催日の前14日間(当日は含まない)に記録された坂路とウッドの調教の本数の合計。軽い調教も1本に数え、1日に2本なら2本")}<th>最後の調教から(日)</th>${tip("補正の勝率", "調教の補正で勝率が何ポイント動いたか(補正前 → 今の予想)。予想に反映済み")}${tip("補正の順位", "調教の補正で予想順位がいくつ動いたか(↑ は上がった)。予想に反映済み")}</tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
 
 // モデルの選択(12/20): state.modelPick は race_id → 選んだモデルの配列(全部なら総合)。無ければ選んでいない(得意モデルのみの✓に従う)
@@ -2966,6 +2966,8 @@ function renderRace(rid, refreshing = false) {
     if (viz && horse) viz.after(horse); else if (anchor && horse) anchor.after(horse);
     const training = main.querySelector(".training-card");   // 調教の仕上がりは出走馬のすぐ下
     if (horse && training) horse.after(training);
+    const kept = state.domSorts?.training, table = training?.querySelector("table.domsort");
+    if (kept && table) applyDomSort(table, kept.idx, kept.dir);   // 選んだ並びを描き直しのあとにも当てる
   }
   setupCardFolds(document.getElementById("main"), ".card", true);   // 個別レース: 概要・出走馬・ビジュアライズ予想のほかは最初たたむ
   setupJumpBar(document.getElementById("main"));   // O2: 欄へ飛ぶ帯
@@ -4098,12 +4100,14 @@ function sortHorses(rid, rows) {
 }
 // 回顧の表(各馬のペース(推測)・馬ごとの予想と結果): 見出しを押すと並べ替え、もう一度で逆順(2026-12-20 ユーザーの指示)。最初は元の並び
 function domSortKey(cell) {
+  const mark = cell?.querySelector("select.mark");      // 印の欄: 今選んでいる印の順(無しは後ろ)
+  if (mark) return mark.value ? MARKS.indexOf(mark.value) : null;
   // 12/20 Rv 指摘9: data-sort があればそれで並べる(2つの値が入った欄)。「1:34.5」のようなタイムは秒にする
   if (cell?.dataset?.sort != null) { const v = num(cell.dataset.sort); return v ?? (cell.dataset.sort || null); }
   const t = (cell?.textContent || "").trim().replace(/,/g, "");
   const tm = t.match(/^(\d+):(\d+(\.\d+)?)/);
   if (tm) return +tm[1] * 60 + +tm[2];
-  if (!t || t === "-") return null;
+  if (!t || t === "-" || t === "—") return null;
   const m = t.match(/^[+\-−]?\d+(\.\d+)?/);
   return m ? parseFloat(m[0].replace("−", "-")) : t;
 }
@@ -4111,9 +4115,15 @@ onRaceDocument("click", e => {
   const th = e.target.closest?.("table.domsort th");
   if (!th || th.classList.contains("nosort")) return;
   const table = th.closest("table"), head = th.parentElement, idx = [...head.children].indexOf(th);
-  const body = [...table.rows].filter(r => r !== head);
+  const dir = +table.dataset.sortIdx === idx && table.dataset.sortIdx != null ? -(+table.dataset.sortDir) : +th.dataset.dir || 1;
+  if (table.dataset.keep) (state.domSorts = state.domSorts || {})[table.dataset.keep] = { idx, dir };
+  applyDomSort(table, idx, dir);
+});
+// data-keep のある表は、選んだ並びを覚えて描き直しのあとにも当てる(当日は1分ごとに描き直すので)
+function applyDomSort(table, idx, dir) {
+  const head = table.rows[0], th = head.children[idx], body = [...table.rows].slice(1);
+  if (!th) return;
   body.forEach((r, i) => { if (r.dataset.orig == null) r.dataset.orig = i; });
-  const dir = +table.dataset.sortIdx === idx && table.dataset.sortIdx != null ? -(+table.dataset.sortDir) : 1;
   table.dataset.sortIdx = idx; table.dataset.sortDir = dir;
   body.sort((a, b) => {
     const x = domSortKey(a.cells[idx]), y = domSortKey(b.cells[idx]);
@@ -4125,7 +4135,7 @@ onRaceDocument("click", e => {
   if (parent) body.forEach(r => parent.appendChild(r));
   head.querySelectorAll(".sortmark").forEach(s => s.remove());
   th.insertAdjacentHTML("beforeend", `<span class="sortmark">${dir === 1 ? "▲" : "▼"}</span>`);
-});
+}
 function setupHorseSort(root, rid) {
   root.querySelectorAll("th.sortable").forEach(th => th.onclick = () => {
     const i = +th.dataset.sort, cur = horseSortState(rid);

@@ -4800,6 +4800,10 @@ function planTickets(parts, rows) {
   }
   return out;
 }
+// 買い目のうち1点以上が当たる確率。同時に当たる分は重ねて数えない(tri = harville の並びごとの確率)
+function anyHitProb(tri, tickets, places) {
+  return tri.reduce((s, y) => s + (tickets.some(x => hits(x.kind, x.t, y, places)) ? y[3] : 0), 0);
+}
 function hits(kind, t, [a, b, c], places) {
   // 着順 a-b-c(3着まで)で、買い目 t(馬番の配列)が当たるか
   const top2 = [a, b], top3 = [a, b, c];
@@ -4978,7 +4982,7 @@ function renderPlan(rid) {
   const amt = budget ? allocate(budget, probs, mode, ticketOdds) : tickets.map(() => Number(r["1点の金額"]));
   const spent = amt.reduce((a, b) => a + b, 0);
   // どれか当たる確率は、買う(金額が0円でない)買い目だけで数える
-  const anyHit = tri.reduce((s, y) => s + (tickets.some((x, i) => amt[i] > 0 && hits(x.kind, x.t, y, places)) ? y[3] : 0), 0);
+  const anyHit = anyHitProb(tri, tickets.filter((x, i) => amt[i] > 0), places);
   let back = 0, priced = 0;
   tickets.forEach((x, i) => { const o = oddsOf(x); if (o && amt[i]) { back += probs[i] * o * amt[i]; priced += amt[i]; } });
   h += `<div class="kpis" style="margin:0 0 8px">` +
@@ -6811,11 +6815,13 @@ function periodFundDay(date, cfg) {
       const tk = (x.tickets || []).filter(t => t.amount > 0);
       const result = tk.length ? fundSettlement(x.rid, tk) : null;
       const spent = result ? result.cost : (x.pending ? (x.spent || 0) : 0);
+      const rows = state.races.get(x.rid) || [];
+      const hitProb = tk.length && probabilityReady(rows) ? anyHitProb(harville(rows), tk, placeCount(rows)) : null;   // 個別ページの「どれか当たる確率」と同じ
       cost += spent;
       if (result?.settled) { settledCost += result.cost; back += result.back; settledRaces++; if (result.hit) hitRaces++; }
       else if (spent) pendingRaces++;
       return { rid: x.rid, race: raceName(x.rid), time: hhmm(state.races.get(x.rid)?.[0]?.hasso_time),
-        estimate: x.est0, ev: x.ev, how: x.opt?.how || "", amount: x.amount || 0, cost: spent,
+        estimate: x.est0, ev: x.ev, hitProb, how: x.opt?.how || "", amount: x.amount || 0, cost: spent,
         pending: !!x.pending, settled: !!result?.settled, back: result?.settled ? result.back : null,
         tickets: result?.tickets || [] };
     });

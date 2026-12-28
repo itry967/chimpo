@@ -23,7 +23,8 @@
     const time=list.find(f=>inRace(f)&&/(?:^|\/)タイム_[^/]+\.csv$/.test(f.path));
     const result=list.find(f=>inRace(f)&&/(?:^|\/)結果_[^/]+\.csv$/.test(f.path));
     const review=list.find(f=>inRace(f)&&/(?:^|\/)回顧_[^/]+\.csv$/.test(f.path));
-    return [info,pred,time,result,review].filter(Boolean);
+    const pace=list.find(f=>inRace(f)&&/(?:^|\/)各馬のペース_[^/]+\.csv$/.test(f.path));   // 結果の再現の隊列(1Fごとの先頭との差、12/28)
+    return [info,pred,time,result,review,pace].filter(Boolean);
   }
   function lateralPosition(path, s, distance, lat, direction='左') {
     const q = racePathSample(path, s, distance), d=q.direction, n=Math.hypot(d[0],d[1])||1;
@@ -257,12 +258,13 @@
     try {
       const records=await publicSimulationRecords(day,raceId);
       if(records.length<2) throw Error('予想ビューアで対象日のデータを更新してください');
-      let info, preds, times=[], result, review;
+      let info, preds, times=[], result, review, paceRows=[];
       for(const item of records){const rows=item.rows;if(!rows.length)continue;if(!('ラップ' in rows[0]) && rows[0].race_id!==raceId && !rows.some(r=>r.race_id===raceId))continue;
         if('レースの状態' in rows[0]) info=rows.find(r=>r.race_id===raceId);
         else if('平均_勝率' in rows[0]) preds=rows.filter(r=>r.race_id===raceId);
         else if('秒差_下' in rows[0]&&'秒差_上' in rows[0]) times=rows.filter(r=>r.race_id===raceId);
         else if('着順' in rows[0]&&'走破タイム' in rows[0]) result=rows.filter(r=>r.race_id===raceId);
+        else if('前半_残り600まで' in rows[0]) paceRows=rows.filter(r=>r.race_id===raceId);
         else if('ラップ' in rows[0]) review=rows.filter(r=>!r.race_id||r.race_id===raceId);
       }
       if(!info||!preds?.length) throw Error('このレースの予想またはレース情報 CSV が見つかりません');
@@ -292,7 +294,7 @@
         const side=RaceSim.courseSide(venue,info);
         if(side&&data.turf_course_by_distance&&!(venue==='kyoto'&&$('kyotoSide')?.value)){data.turf_course_by_distance[Number(info['距離'])]=side;data.coursePaths?.clear();}
         const opts={homeStraight:RaceSim.homeStraight(data,venue,info['芝ダ'],info['距離'],$('setting').value)};
-        let input=mode==='result' ? RaceSim.fromResult(info,preds,result,review,opts) : RaceSim.fromCsv(info,preds,times,opts);
+        let input=mode==='result' ? RaceSim.fromResult(info,preds,result,review,{...opts,paceRows}) : RaceSim.fromCsv(info,preds,times,opts);
         if(!input.horses.length) throw Error('再生できる出走馬がいません');
         if(mine) input=MyPredSim.apply(input,mine);
         // U77: 芝の開催が進んで傷んだ内を避ける幅(m、レース情報.csv の列)。無ければ今までどおり

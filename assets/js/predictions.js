@@ -6785,6 +6785,36 @@ function renderDaySim(date, raceLink) {
     `資金配分案の ✔ の付け外し・予算とは別で、ここでの選択は覚えておくだけ。推奨買い目は発走55分前ごろの版なので、実際に買えたものとは違うことがある。結果は表示だけで、モデルには使わない。</div></div>`;
 }
 
+function periodFundDay(date, cfg) {
+  const rids = sortedRaces().filter(rid => rid.slice(0, 8) === date);
+  const jyos = [...new Set(rids.map(rid => rid.slice(8, 10)))];
+  const selected = Array.isArray(cfg.jyos) ? cfg.jyos : [];
+  const base = { budget: Math.max(0, Math.floor((+cfg.budget || 0) / 100) * 100), picks: {}, past: true,
+    offJyo: selected.length ? jyos.filter(j => !selected.includes(j)) : [], diffOnly: !!cfg.diffOnly };
+  FUND_MODE_OVERRIDE = FUND_MODES.some(([k]) => k === cfg.mode) ? cfg.mode : "roi";
+  try {
+    const initial = fundPlan(date, base);
+    const sel = PRIO_SELS.some(([k]) => k === cfg.sel) ? cfg.sel : null;
+    const ranked = sel ? prioRank(initial) : null;
+    const P = ranked ? fundPlan(date, { ...base, only: new Set(ranked.slice(0, prioCount(sel, ranked.length)).map(x => x.rid)) }) : initial;
+    let cost = 0, back = 0, settledCost = 0, hitRaces = 0, settledRaces = 0, pendingRaces = 0;
+    const races = P.ok.filter(x => x.pick).map(x => {
+      const tk = (x.tickets || []).filter(t => t.amount > 0);
+      const result = tk.length ? fundSettlement(x.rid, tk) : null;
+      const spent = result ? result.cost : (x.pending ? (x.spent || 0) : 0);
+      cost += spent;
+      if (result?.settled) { settledCost += result.cost; back += result.back; settledRaces++; if (result.hit) hitRaces++; }
+      else if (spent) pendingRaces++;
+      return { rid: x.rid, race: raceName(x.rid), time: hhmm(state.races.get(x.rid)?.[0]?.hasso_time),
+        estimate: x.est0, ev: x.ev, how: x.opt?.how || "", amount: x.amount || 0, cost: spent,
+        pending: !!x.pending, settled: !!result?.settled, back: result?.settled ? result.back : null,
+        tickets: result?.tickets || [] };
+    });
+    return { date, budget: base.budget, cost, back, settledCost, hitRaces, settledRaces, pendingRaces,
+      selected: P.picked.length, recommended: initial.ok.filter(x => x.autoBuy).length, races };
+  } finally { FUND_MODE_OVERRIDE = null; }
+}
+
 function raceName(rid) { return rid ? `${JYO[rid.slice(8, 10)] || rid.slice(8, 10)} ${+rid.slice(14, 16)}R` : ""; }
 // ---------- WIN5 の買い目の提案(2026-12-23 ユーザーの指示「日別ページに WIN5 の買い目の提案の欄を入れる」) ----------
 // 対象の5レースは 日付フォルダの WIN5.csv(raceday が JRA-VAN の速報重勝式 0B51 から書く)。対象は決まっているので選ばせない(12/23 ユーザーの指示)。
@@ -7638,7 +7668,37 @@ async function initializeStartup() {
     await restore();
   }
 }
-initializeStartup().finally(checkDriveUpdate);
+const PERIOD_WORKER = new URLSearchParams(location.search).get("periodWorker") === "1" && window.parent !== window;
+if (PERIOD_WORKER) initializePeriodWorker();
+else initializeStartup().finally(checkDriveUpdate);
+// 特定期間では既存の Drive キャッシュだけを読み、保留中の転送や他タブの表示は変更しない。
+async function initializePeriodWorker() {
+  try {
+    const db = await openDriveTransferDb();
+    const payload = await new Promise((resolve, reject) => {
+      const tx = db.transaction("payload", "readonly"), req = tx.objectStore("payload").get("cache");
+      req.onsuccess = () => resolve(req.result || null); req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (Array.isArray(payload?.bundles) && payload.bundles.length) await loadBundles(payload.bundles, false, () => {});
+    else if (payload?.files?.length) {
+      clearData();
+      const files = payload.files.map(item => [new File([item.blob], item.name, {type:"text/csv"}), item.path, item.modifiedTime]);
+      await loadFiles(files, false);
+    }
+    const days = [...new Set(sortedRaces().map(rid => rid.slice(0, 8)))].sort();
+    window.parent.postMessage({type:"keiba-viewer:period-ready",days}, location.origin);
+  } catch (e) {
+    window.parent.postMessage({type:"keiba-viewer:period-error",message:"保存済みのデータを読み込めませんでした。"}, location.origin);
+  }
+}
+window.addEventListener("message", e => {
+  if (!PERIOD_WORKER || e.origin !== location.origin || e.source !== window.parent || e.data?.type !== "keiba-viewer:period-calc") return;
+  const day = String(e.data.day || "");
+  if (!/^\d{8}$/.test(day)) return;
+  try { window.parent.postMessage({type:"keiba-viewer:period-result",requestId:e.data.requestId,result:periodFundDay(day,e.data.config||{})},location.origin); }
+  catch (error) { window.parent.postMessage({type:"keiba-viewer:period-error",requestId:e.data.requestId,message:"集計に失敗しました。"},location.origin); }
+});
 const driveUpdateDialog = document.getElementById("driveUpdateDialog");
 const driveUpdateFrame = document.getElementById("driveUpdateFrame");
 const driveAskDialog = document.getElementById("driveAskDialog");
@@ -7691,6 +7751,7 @@ function jstTodayYmd() {
 }
 // 数分おき・戻ったときの確認をしてよいか: 画面に出ていて、今日のレースを読み込んでいて、ほかの確認・取得・ダイアログの最中でない
 function canCheckDriveNow() {
+  if (PERIOD_WORKER) return false;
   if (driveBgFrame && Date.now() - driveLastCheck > 10 * 60000) stopBackgroundFrame();   // 返事の来ないまま10分たった確認・取得は捨てる
   if (document.visibilityState !== "visible" || driveNeedsLogin || driveBgFrame) return false;
   if (driveUpdateDialog.open || driveAskDialog.open || driveDoneDialog.open) return false;

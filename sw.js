@@ -13,6 +13,7 @@ self.addEventListener("activate", e => e.waitUntil((async () => {
 self.addEventListener("fetch", e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== location.origin) return;          // 外のサーバー(Google Drive など)は触らない
+  if (url.searchParams.get("periodWorker") === "1") return; // 集計用 iframe で通常画面のオフライン用キャッシュを置き換えない
   if (/\/days\//.test(url.pathname) || /\.(csv|json|glb)$/i.test(url.pathname) || !SHELL.test(url.pathname)) return;   // データは覚えない
   e.respondWith((async () => {
     try {

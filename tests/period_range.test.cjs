@@ -12,8 +12,9 @@ assert.deepEqual(week("20201226"), ["20201226", "20201226"]);   // 開催中は�
 assert.deepEqual(week("20210106"), ["20210104", "20210105"]);   // 年をまたぐ月・火の開催
 assert.deepEqual(week("20210111", ["20210109", "20210111", "20210102"]), ["20210109", "20210111"]);
 assert.equal(week("20201201"), null); assert.equal(week("20201201", []), null);
-const t = "20201228", texts = [emptyText("20201229", "20210103", t), emptyText("20201228", "20210103", t), emptyText("20201201", "20201204", t)];
+const t = "20201228", texts = [emptyText("20201229", "20210103", t), emptyText("20201228", "20210103", t, true), emptyText("20201201", "20201204", t)];
 assert.match(texts[0], /これから/); assert.match(texts[1], /まだありません/); assert.doesNotMatch(texts[2], /これから|まだ/);
 assert.equal(new Set(texts).size, 3);
+assert.match(texts[1], /「今週」で選べます/); assert.doesNotMatch(emptyText("20201228", "20210103", t, false), /今週/);
 assert.ok(!html.includes("指定期間に予想CSVの日付がありません。\";$(\"#pResult\")"));
 console.log("ok");

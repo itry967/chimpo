@@ -36,9 +36,10 @@ function chart(rs){const xs=[...rs].sort((a,b)=>a.date.localeCompare(b.date));if
     return [past[i], past.at(-1)];
   }
   // 期間内に予想が1日も無いときの案内。これからの開催と、データが無い過去とを分ける。
-  function emptyText(from, to, today) {
-    if (from > today) return "この期間の開催はこれからです。予想が出たあとに「データを更新」で取得すると集計できます。";
-    if (to >= today) return "この期間に集計できる予想はまだありません。これからの開催は、予想が出たあとに「データを更新」で取得すると集計できます。終わった開催は「今週」で選べます。";
+  function emptyText(from, to, today, hasPast) {
+    const past = hasPast ? "終わった開催は「今週」で選べます。" : "";
+    if (from > today) return "この期間はこれからです。開催があれば、予想が出たあとに「データを更新」で取得すると集計できます。";
+    if (to >= today) return `この期間に集計できる予想はまだありません。これからの分は、予想が出たあとに「データを更新」で取得すると集計できます。${past}`;
     return "この期間のデータは、この端末にありません。開催があった日は「データを更新」で取得してください。";
   }
   function preset(kind) { const d = new Date(), a = new Date(d.getFullYear(),d.getMonth(),d.getDate()), b = new Date(a);
@@ -50,7 +51,7 @@ function chart(rs){const xs=[...rs].sort((a,b)=>a.date.localeCompare(b.date));if
     $("#pFrom").value=dateText(a); $("#pTo").value=dateText(b); changed();
   }
   function saveP(){try{localStorage.setItem("keiba-viewer:public-period-fund",JSON.stringify({...cfg,kind:st.kind,from:$("#pFrom").value,to:$("#pTo").value,budget:$("#pBudget").value}))}catch(e){}}
-  function changed(){saveP(); if(!st.busy && st.results.length) $("#pStatus").textContent="条件を変更しました。「集計する」で更新します。";}
+  function changed(){saveP(); if(!st.busy && st.days.length) $("#pStatus").textContent=st.results.length?"条件を変更しました。「集計する」で更新します。":"「集計する」を押してください。";}
   function draw(){
     function group(id,label,items,isOn,fn){const el=$(id);el.replaceChildren(document.createTextNode(label+": "));for(const [v,n] of items){const b=document.createElement("button");b.textContent=n;b.className=isOn(v)?"on":"";b.onclick=()=>{fn(v);changed();draw()};el.append(b)}}
     group("#pJyos","対象の場",[["all","全場"],...Object.entries(JYO).sort((a,b)=>a[0].localeCompare(b[0]))],v=>v==="all"?!cfg.jyos.length:cfg.jyos.includes(v),v=>{cfg.jyos=v==="all"?[]:cfg.jyos.includes(v)?cfg.jyos.filter(x=>x!==v):[...cfg.jyos,v]});
@@ -65,7 +66,7 @@ function chart(rs){const xs=[...rs].sort((a,b)=>a.date.localeCompare(b.date));if
   function lock(b){for(const el of main.querySelectorAll("button:not(#pStop),input"))el.disabled=b;$("#pStop").hidden=!b;}
   function done(message){clearTimeout(st.timer);st.busy=false;lock(false);$("#pStatus").textContent=message;}
   function next(){clearTimeout(st.timer);if(!st.queue.length){done(`${st.results.length}日を集計しました。`);show();return}st.expected=st.queue.shift();$("#pStatus").textContent=`${st.results.length+1} / ${st.total} 日目を計算中…`;$("#pRunner").contentWindow.postMessage({type:"keiba-viewer:period-calc",day:st.expected,requestId:st.serial,config:st.config},location.origin);st.timer=setTimeout(()=>done(`${ymd(st.expected)} の読み込みが時間内に終わりませんでした。条件を確認して再実行してください。`),60000)}
-  $("#pRun").onclick=()=>{const from=$("#pFrom").value,to=$("#pTo").value;if(!from||!to||from>to){$("#pStatus").textContent="開始日と終了日を正しく指定してください。";return}const days=st.days.filter(d=>d>=compact(from)&&d<=compact(to)).sort();if(!days.length){$("#pStatus").textContent=emptyText(compact(from),compact(to),compact(dateText(new Date())));st.results=[];$("#pResult").hidden=true;return}const budget=Math.max(0,Math.floor((+$("#pBudget").value||0)/100)*100);$("#pBudget").value=budget;saveP();st.config={...cfg,jyos:[...cfg.jyos],budget};st.results=[];st.queue=days;st.total=days.length;st.busy=true;st.serial++;lock(true);$("#pResult").hidden=true;next()};
+  $("#pRun").onclick=()=>{const from=$("#pFrom").value,to=$("#pTo").value;if(!from||!to||from>to){$("#pStatus").textContent="開始日と終了日を正しく指定してください。";return}const days=st.days.filter(d=>d>=compact(from)&&d<=compact(to)).sort();if(!days.length){$("#pStatus").textContent=emptyText(compact(from),compact(to),compact(dateText(new Date())),st.days.some(d=>d<=compact(dateText(new Date()))));st.results=[];$("#pResult").hidden=true;return}const budget=Math.max(0,Math.floor((+$("#pBudget").value||0)/100)*100);$("#pBudget").value=budget;saveP();st.config={...cfg,jyos:[...cfg.jyos],budget};st.results=[];st.queue=days;st.total=days.length;st.busy=true;st.serial++;lock(true);$("#pResult").hidden=true;next()};
   $("#pStop").onclick=()=>{st.serial++;done("集計を中止しました。");};
   window.addEventListener("message",e=>{
     const f=$("#pRunner"); if(e.origin!==location.origin||e.source!==f.contentWindow)return;

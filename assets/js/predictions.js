@@ -6314,7 +6314,10 @@ const clockWhy = rid => { const r = clockPct(rid).reason; return r ? `<div class
 // 同じ日・同じ競馬場・同じ芝ダの、結果の出たほかのレースの時計。before = true ならそのレースより前のレースだけ(後の結果を混ぜない)
 function dayClock(rid, before) {
   const surf = state.info.get(rid)?.["芝ダ"] || "", no = r => +String(r).slice(14, 16);
-  const list = sortedRaces().filter(r => r !== rid && r.slice(0, 10) === rid.slice(0, 10) && (state.info.get(r)?.["芝ダ"] || "") === surf && (!before || no(r) < no(rid)))
+  // 発走順が番号と入れ替わる日があるので、発走時刻で比べる。時刻が分からないときは番号
+  const post = r => { const t = String(state.races.get(r)?.[0]?.hasso_time ?? "").replace(/\D/g, ""); return t ? +t : null; }, me = post(rid);
+  const earlier = r => { const t = post(r); return t != null && me != null && t !== me ? t < me : no(r) < no(rid); };
+  const list = sortedRaces().filter(r => r !== rid && r.slice(0, 10) === rid.slice(0, 10) && (state.info.get(r)?.["芝ダ"] || "") === surf && (!before || earlier(r)))
     .map(r => ({ no: no(r), v: clockPct(r).act })).filter(x => x.v != null).sort((a, b) => a.no - b.no);
   return clockMean(list, surf);
 }

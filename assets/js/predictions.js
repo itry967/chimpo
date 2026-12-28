@@ -6352,6 +6352,7 @@ function fundOf(date) {
     try { s = JSON.parse(localStorage.getItem(`keiba-viewer:fund:${date}`) || "null"); } catch (e) {}
     s = s && typeof s === "object" ? s : {};
     state.fund[date] = { budget: num(s.budget), picks: s.picks && typeof s.picks === "object" ? s.picks : {}, past: !!s.past,
+      prio: PRIO_SELS.some(([k]) => k === s.prio) ? s.prio : null,
       byJyo: !!s.byJyo, jyo: s.jyo || null,     // byJyo = 一覧を場別のタブで見る、jyo = 選んでいる場
       offJyo: Array.isArray(s.offJyo) ? s.offJyo : [] };   // 資金配分の対象から外した場(場コード。初めは全場が対象)
   }
@@ -6601,6 +6602,9 @@ function fundCellOptions(date, rid) {
 function fundPlan(date, fOver = null) {
   // その日の資金配分案。open = 対象のレース(発走前。振り返りなら全部)。ok = 対象のうち予想 CSV のあるレース(配分する)
   const f = fOver || fundOf(date);   // fOver: 日別ページの「もし推奨馬券を買ったら」用の仮の設定(覚えておく設定は変えない)
+  // まず通常の自動選定で順位を算出し、表示・配分用には選択された上位だけを使う。
+  const ranking = !fOver && f.prio ? prioRank(fundPlan(date, { ...f, prio: null, picks: {} })) : null;
+  const ranked = ranking ? new Set(ranking.slice(0, prioCount(f.prio, ranking.length)).map(x => x.rid)) : null;
   const rids = sortedRaces().filter(rid => rid.slice(0, 8) === date);
   const jyos = [...new Set(rids.map(rid => rid.slice(8, 10)))];
   const inJyo = rids.filter(rid => !f.offJyo.includes(rid.slice(8, 10)));     // 対象の場のレース
@@ -6639,7 +6643,7 @@ function fundPlan(date, fOver = null) {
         x.autoBuy = false; x.wait = false; x.diffOut = true; x.autoWhy = diffReason(same);
       }
     }
-    x.pick = f.only ? f.only.has(x.rid) : x.rid in f.picks ? !!f.picks[x.rid] : x.autoBuy;
+    x.pick = f.only ? f.only.has(x.rid) : x.rid in f.picks ? !!f.picks[x.rid] : ranked ? ranked.has(x.rid) : x.autoBuy;
   }
   // 重み(power > 0 のとき)は、✔ のレースの数で均等に割ったときの額の区分の見込みの回収率から
   const picked = ok.filter(x => x.pick);
@@ -7089,6 +7093,9 @@ function renderFund(date, raceLink) {
       .map(([m, t, tip]) => `<button data-m="${m}" class="${fundMode() === m ? "on" : ""}" title="${tip}">${t}</button>`).join("") + `</span>` +
     `<span class="tabs fundDiff" style="margin:0">${diffBtns("diffFund", "")}</span>` +
     `<label title="前の日付の振り返りや、発走済みのレースも入れて見たいとき"><input type="checkbox" id="fundPast" ${f.past ? "checked" : ""}> 発走済み・結果の出たレースも入れる</label></div>`;
+  h += `<div class="calc" style="margin-bottom:8px"><span class="muted">買うレース:</span><span class="tabs fundPrio">` +
+    [["auto", "自動"], ...PRIO_SELS].map(([k, label]) => `<button data-v="${k}" class="${(f.prio || "auto") === k ? "on" : ""}">${label}</button>`).join("") +
+    `</span><span class="muted">上位は見込みの回収率と期待値で選択（判定待ちは除く）</span></div>`;
   if (!P.inJyo.length) return h + `<div class="muted">${P.rids.length ? "対象の場が選ばれていません。上の「対象の場」に ✔ を入れるか「全場選択」を押す。" : "この日のレースがありません。"}</div></div>`;
   if (!P.open.length) return h + blockedNote(P.blocked, raceLink, "資金配分") + `<div class="muted">${P.rids.length ? `発走前のレースがありません(この日の ${P.rids.length}レースはどれも発走済み・結果あり)。振り返るときは「発走済み・結果の出たレースも入れる」に ✔ を入れる。` : "この日のレースがありません。"}</div></div>`;
   const pending = P.ok.filter(x => x.pending).length;
@@ -7213,6 +7220,7 @@ function fundHelpHTML() {
   return `<h3>使い方</h3><ol>` +
     `<li>日別ページの「この日の予算」に、その日に使う金額を入れる(Enter か欄の外を押すと計算する)。</li>` +
     `<li>その時点で発走前のレースだけを対象に、購入推奨のレースに ✔ が付き、✔ のレースに予算が配られる。見送り推奨のレースは ✔ なし。</li>` +
+    `<li>「買うレース」の上位ボタンは、購入推奨を見込みの回収率と期待値の平均順に選ぶ。期待値がない場合は見込みの回収率のみ。判定待ちは除く。予算は選んだレースに均等に配る。</li>` +
     `<li>✔ を手で付け外しすると、✔ のレースだけで配り直す(選ぶのは手で、配分額の計算は自動)。「✔ を自動の選定に戻す」で最初の状態に戻る。</li>` +
     `<li>レースが発走したり結果が出たりすると、そのレースは外れ、残りのレースで配り直す(予算はそのまま。使った分を引きたいときは予算を入れ直す)。</li>` +
     `<li>推奨買い目は各レースの発走55分前ごろに出る。まだのレースは、同じ日の同じ自信・混戦の組の別のレースの値で仮に判定し(「仮」)、` +
@@ -7258,7 +7266,10 @@ function bindFund(date) {
   const help = document.getElementById("fundHelp");
   if (help) help.onclick = e => { e.stopPropagation(); openHelp("keiba-viewer-fund", "資金配分案の説明", "資金配分案（仮）の使い方と決め方", fundHelpHTML()); };
   const auto = document.getElementById("fundAuto");
-  if (auto) auto.onclick = () => { f.picks = {}; saveFund(date); again(); };
+  if (auto) auto.onclick = () => { f.prio = null; f.picks = {}; saveFund(date); again(); };
+  document.querySelectorAll(".fundPrio button").forEach(b => b.onclick = () => {
+    f.prio = b.dataset.v === "auto" ? null : b.dataset.v; f.picks = {}; saveFund(date); again();
+  });
   document.querySelectorAll("input.fundPick").forEach(c => c.onchange = () => { f.picks[c.dataset.rid] = c.checked; saveFund(date); again(); });
   document.querySelectorAll("button.fundCopy").forEach(b => b.onclick = () => { saveRaceBudget(b.dataset.rid, +b.dataset.a); again(); });
   const copyAll = document.getElementById("fundCopyAll");

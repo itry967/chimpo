@@ -16,7 +16,7 @@ function chart(rs){const xs=[...rs].sort((a,b)=>a.date.localeCompare(b.date));if
   main.innerHTML = `<section class="card"><h2>特定期間の資金配分案</h2>
     <p class="muted">この端末で取得済みの日のデータを集計します。期間内でも取得していない日は含まれません。必要な日を「データを更新」で取得してください。各日の予算は独立して配分し、結果のないレースは確定収支に含めません。</p>
     <div class="controls"><label>期間 <input id="pFrom" type="date"> ～ <input id="pTo" type="date"></label>
-      <button data-period="week">今週</button><button data-period="month">今月</button><button data-period="year">今年</button></div>
+      <button data-period="week" title="今日までで一番新しい開催">今週</button><button data-period="month">今月</button><button data-period="year">今年</button></div>
     <div class="controls"><label>1日あたりの予算 <input id="pBudget" type="number" min="0" step="100" value="5000"> 円</label></div>
     <div class="tabs" id="pJyos"></div><div class="tabs" id="pPrio"></div><div class="tabs" id="pDiff"></div><div class="tabs" id="pModes"></div>
     <div class="controls"><button id="pRun" class="run" disabled>集計する</button><button id="pStop" hidden>止める</button></div>
@@ -26,15 +26,30 @@ function chart(rs){const xs=[...rs].sort((a,b)=>a.date.localeCompare(b.date));if
   document.body.append(main);
   const $ = s => main.querySelector(s), escP = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const modes = [["roi","回収率重視"],["hit2","的中重視(ワイド抜き)"],["wide","ワイド"],["hit","超的中重視"],["joint","1点以上の的中確率（試用）"]];
-  const cfg = {jyos:[],sel:"auto",diffOnly:false,mode:"roi"}, st = {days:[],results:[],queue:[],busy:false,serial:0,timer:null,expected:""};
+  const cfg = {jyos:[],sel:"auto",diffOnly:false,mode:"roi"}, st = {days:[],results:[],queue:[],busy:false,serial:0,timer:null,expected:"",kind:""};
   const pad = n => String(n).padStart(2,"0"), dateText = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  // 「今週」は、今日までで一番新しい開催(1日おきまでの続きは同じ開催)。これからの開催は入れない。
+  function latestMeeting(days, today) {
+    const past = days.filter(d => d <= today).sort(), day = s => Date.UTC(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8)) / 864e5;
+    if (!past.length) return null;
+    let i = past.length - 1; while (i > 0 && day(past[i]) - day(past[i-1]) <= 2) i--;
+    return [past[i], past.at(-1)];
+  }
+  // 期間内に予想が1日も無いときの案内。これからの開催と、データが無い過去とを分ける。
+  function emptyText(from, to, today) {
+    if (from > today) return "この期間の開催はこれからです。予想が出たあとに「データを更新」で取得すると集計できます。";
+    if (to >= today) return "この期間に集計できる予想はまだありません。これからの開催は、予想が出たあとに「データを更新」で取得すると集計できます。終わった開催は「今週」で選べます。";
+    return "この期間のデータは、この端末にありません。開催があった日は「データを更新」で取得してください。";
+  }
   function preset(kind) { const d = new Date(), a = new Date(d.getFullYear(),d.getMonth(),d.getDate()), b = new Date(a);
-    if (kind === "week") { a.setDate(a.getDate() - (a.getDay()+6)%7); b.setTime(a.getTime()); b.setDate(b.getDate()+6); }
+    st.kind = kind;
+    if (kind === "week") { const m = latestMeeting(st.days, compact(dateText(d)));
+      if (m) { $("#pFrom").value=ymd(m[0]); $("#pTo").value=ymd(m[1]); changed(); if(!st.results.length) $("#pStatus").textContent="最新の開催を選びました。「集計する」を押してください。"; return; } }
     if (kind === "month") { a.setDate(1); b.setMonth(b.getMonth()+1,0); }
     if (kind === "year") { a.setMonth(0,1); b.setMonth(11,31); }
     $("#pFrom").value=dateText(a); $("#pTo").value=dateText(b); changed();
   }
-  function saveP(){try{localStorage.setItem("keiba-viewer:public-period-fund",JSON.stringify({...cfg,from:$("#pFrom").value,to:$("#pTo").value,budget:$("#pBudget").value}))}catch(e){}}
+  function saveP(){try{localStorage.setItem("keiba-viewer:public-period-fund",JSON.stringify({...cfg,kind:st.kind,from:$("#pFrom").value,to:$("#pTo").value,budget:$("#pBudget").value}))}catch(e){}}
   function changed(){saveP(); if(!st.busy && st.results.length) $("#pStatus").textContent="条件を変更しました。「集計する」で更新します。";}
   function draw(){
     function group(id,label,items,isOn,fn){const el=$(id);el.replaceChildren(document.createTextNode(label+": "));for(const [v,n] of items){const b=document.createElement("button");b.textContent=n;b.className=isOn(v)?"on":"";b.onclick=()=>{fn(v);changed();draw()};el.append(b)}}
@@ -50,18 +65,19 @@ function chart(rs){const xs=[...rs].sort((a,b)=>a.date.localeCompare(b.date));if
   function lock(b){for(const el of main.querySelectorAll("button:not(#pStop),input"))el.disabled=b;$("#pStop").hidden=!b;}
   function done(message){clearTimeout(st.timer);st.busy=false;lock(false);$("#pStatus").textContent=message;}
   function next(){clearTimeout(st.timer);if(!st.queue.length){done(`${st.results.length}日を集計しました。`);show();return}st.expected=st.queue.shift();$("#pStatus").textContent=`${st.results.length+1} / ${st.total} 日目を計算中…`;$("#pRunner").contentWindow.postMessage({type:"keiba-viewer:period-calc",day:st.expected,requestId:st.serial,config:st.config},location.origin);st.timer=setTimeout(()=>done(`${ymd(st.expected)} の読み込みが時間内に終わりませんでした。条件を確認して再実行してください。`),60000)}
-  $("#pRun").onclick=()=>{const from=$("#pFrom").value,to=$("#pTo").value;if(!from||!to||from>to){$("#pStatus").textContent="開始日と終了日を正しく指定してください。";return}const days=st.days.filter(d=>d>=compact(from)&&d<=compact(to)).sort();if(!days.length){$("#pStatus").textContent="指定期間に予想CSVの日付がありません。";$("#pResult").hidden=true;return}const budget=Math.max(0,Math.floor((+$("#pBudget").value||0)/100)*100);$("#pBudget").value=budget;saveP();st.config={...cfg,jyos:[...cfg.jyos],budget};st.results=[];st.queue=days;st.total=days.length;st.busy=true;st.serial++;lock(true);$("#pResult").hidden=true;next()};
+  $("#pRun").onclick=()=>{const from=$("#pFrom").value,to=$("#pTo").value;if(!from||!to||from>to){$("#pStatus").textContent="開始日と終了日を正しく指定してください。";return}const days=st.days.filter(d=>d>=compact(from)&&d<=compact(to)).sort();if(!days.length){$("#pStatus").textContent=emptyText(compact(from),compact(to),compact(dateText(new Date())));st.results=[];$("#pResult").hidden=true;return}const budget=Math.max(0,Math.floor((+$("#pBudget").value||0)/100)*100);$("#pBudget").value=budget;saveP();st.config={...cfg,jyos:[...cfg.jyos],budget};st.results=[];st.queue=days;st.total=days.length;st.busy=true;st.serial++;lock(true);$("#pResult").hidden=true;next()};
   $("#pStop").onclick=()=>{st.serial++;done("集計を中止しました。");};
   window.addEventListener("message",e=>{
     const f=$("#pRunner"); if(e.origin!==location.origin||e.source!==f.contentWindow)return;
-    if(e.data?.type==="keiba-viewer:period-ready") { st.days=e.data.days || []; $("#pRun").disabled=!st.days.length; $("#pStatus").textContent=st.days.length?`${st.days.length}日分の取得済みデータがあります。期間と条件を選んでください。`:"取得済みのデータがありません。予想ビューアで対象の日のデータを更新してください。"; }
+    if(e.data?.type==="keiba-viewer:period-ready") { st.days=e.data.days || []; if(st.kind==="week") preset("week"); $("#pRun").disabled=!st.days.length; $("#pStatus").textContent=st.days.length?`${st.days.length}日分の取得済みデータがあります。期間と条件を選んでください。`:"取得済みのデータがありません。予想ビューアで対象の日のデータを更新してください。"; }
     else if(e.data?.type==="keiba-viewer:period-error" && (!e.data.requestId || e.data.requestId===st.serial)) { done(e.data.message || "データを読み込めませんでした。"); if(!st.days.length) $("#pRun").disabled=true; }
     else if(st.busy && e.data?.type==="keiba-viewer:period-result" && e.data.requestId===st.serial && e.data.result?.date===st.expected) { st.results.push(e.data.result);next(); }
   });
   for(const el of main.querySelectorAll("[data-period]"))el.onclick=()=>preset(el.dataset.period);
-  for(const el of [$("#pFrom"),$("#pTo"),$("#pBudget")])el.addEventListener("change",changed);
-  try{const s=JSON.parse(localStorage.getItem("keiba-viewer:public-period-fund")||"{}");cfg.jyos=Array.isArray(s.jyos)?s.jyos:[];cfg.sel=["auto",...PRIO.map(x=>x[0])].includes(s.sel)?s.sel:"auto";cfg.diffOnly=!!s.diffOnly;cfg.mode=modes.some(x=>x[0]===s.mode)?s.mode:"roi";$("#pFrom").value=s.from||"";$("#pTo").value=s.to||"";$("#pBudget").value=s.budget??5000}catch(e){}
-  if(!$("#pFrom").value||!$("#pTo").value)preset("week");draw();
+  for(const el of [$("#pFrom"),$("#pTo")])el.addEventListener("change",()=>{st.kind="";changed()});
+  $("#pBudget").addEventListener("change",changed);
+  try{const s=JSON.parse(localStorage.getItem("keiba-viewer:public-period-fund")||"{}");cfg.jyos=Array.isArray(s.jyos)?s.jyos:[];cfg.sel=["auto",...PRIO.map(x=>x[0])].includes(s.sel)?s.sel:"auto";cfg.diffOnly=!!s.diffOnly;cfg.mode=modes.some(x=>x[0]===s.mode)?s.mode:"roi";$("#pFrom").value=s.from||"";$("#pTo").value=s.to||"";$("#pBudget").value=s.budget??5000;st.kind=s.kind??(s.from&&new Date(s.from).getUTCDay()===1&&new Date(s.to)-new Date(s.from)===6*864e5?"week":"")}catch(e){}   // 前の版で保存した月曜〜日曜の「今週」も選び直す
+  if(!$("#pFrom").value||!$("#pTo").value)st.kind="week";draw();
   $("#pRunner").src="./predictions.html?periodWorker=1";
 })();
 </script></body></html>

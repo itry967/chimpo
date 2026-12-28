@@ -705,6 +705,13 @@ function predictedLaps(r0, info) {
   const prof = String(info?.["ラップの形"] || "").split(",").filter(Boolean).map(Number), dist = num(info?.["距離"]);
   if (!prof.length || !dist) return null;
   const marks = lapMarks(dist, prof.length), cum = prof.reduce((a, v) => [...a, (a.at(-1) || 0) + v], []);
+  // 1ハロンごとに直接予想したラップ(12/28)がある日は、それをそのまま使う(合計 = 勝ちタイムの予想)。無い日は下の前の作り方
+  const direct = String(info["予想ラップ"] || "").split(",").filter(Boolean).map(Number);
+  if (direct.length === prof.length && direct.every(v => v > 0)) {
+    return { laps: direct, marks, avg: prof, conf: info["勝ちタイムの確度"] || "低",
+      why: `1ハロンごとに、いつものラップ(同じコースの過去3年 ${Math.round(num(info["ラップの形のレース数"]) || 0)} レースの平均)との差を予想したもの。` +
+        `合計が勝ちタイムの予想。${info["勝ちタイムの確度の根拠"] || ""}` };
+  }
   const tAt = x => { // 距離 x の通過タイム(区間の中は線形に補う)
     if (x <= marks[0]) return cum[0] * x / marks[0];
     const i = marks.findIndex(m => m >= x);
@@ -728,7 +735,7 @@ function predictedLaps(r0, info) {
   if (info["ラップの形の馬場状態"] !== "馬場状態ごと") lv = Math.max(0, lv - 1);
   const why = `ラップの形: 同じコースの過去3年 ${Math.round(num(info["ラップの形のレース数"]) || 0)} レースの平均(${info["ラップの形の馬場状態"]})。` +
     `前半1000m の予想 ${p1000 != null && dist > 1000 ? p1000.toFixed(1) + "(確度 " + (r0["前半1000mの確度"] || "-") + ")" : "なし"}・` +
-    `勝ちタイムの予想 ${pwin != null ? clock(pwin) + "(確度 " + (info["勝ちタイムの確度"] || "-") + ")" : "なし"} に合わせた`;
+    `勝ちタイムの予想 ${pwin != null ? clock(pwin) + "(確度 " + (info["勝ちタイムの確度"] || "-") + ")" : "なし"} に合わせた。途中の形はそのコースのいつもの形のまま`;
   return { laps, marks, avg: prof, conf: word[lv], why };
 }
 // ラップの折れ線グラフ(ラップ推移)。横は距離(200m ごと)、縦は秒で速い方が上。実際は実線、予想ラップは点線、
@@ -841,7 +848,7 @@ function predLapRow(r0, info) {
   if (!p) return "";
   const lb = lapBase(info);
   return `<div class="pace"><div class="pl">予想ラップ</div><div>${lapText(p.laps)}${lapBaseTabs(info)}<div class="scroll">${predLapChart(p.laps, p.marks, lb?.laps ?? p.avg)}</div>` +
-    confPie(p.conf, null, p.why) + `<div class="note" style="margin:0">${esc(p.why)}。途中の形はそのコースのいつもの形のまま</div></div></div>`;
+    confPie(p.conf, null, p.why) + `<div class="note" style="margin:0">${esc(p.why)}</div></div></div>`;
 }
 function lapGap(laps, pred, marks) {
   // ラップのずれ: ハロンごとの 実際 − 予想 の絶対値の平均(最初の短い区間は除く)と、いちばんずれた区間
@@ -4340,7 +4347,8 @@ function winTimeRow(i) {
     `<div class="note" style="margin:0">${d == null ? "" : Math.abs(d) < 0.05 ? "基準と同じ" : `基準より ${Math.abs(d).toFixed(1)}秒${d < 0 ? "速い" : "遅い"}`}` +
     `${base != null ? `(基準: 同じ競馬場・芝ダ・距離・馬場状態の過去3年の勝ちタイムの平均 ${clock(base)})` : ""}` +
     `${i["勝ちタイムの幅"] ? `。半分のレースは ${esc(String(i["勝ちタイムの幅"]).split("〜").map(x => clock(+x)).join("〜"))} に入る` : ""}。` +
-    `レースのレベル(上位3頭の指数)・前に行く馬の速さ・クラス・頭数で補正</div></div></div>`;
+    (i["予想ラップ"] ? "1ハロンごとの予想ラップの合計(レースのレベル・前に行く馬の速さ・クラス・頭数・馬場・それまでの時計から予想)"
+      : "レースのレベル(上位3頭の指数)・前に行く馬の速さ・クラス・頭数で補正") + `</div></div></div>`;
 }
 // 決着の形の予想: 1〜3着の組の確率(Harville の式。組み合わせ馬券と同じ)と予想の4角の番手から、
 // 「前残り(1〜3着のうち2頭以上が4角で前)」「混ざった(1頭)」「差し・追込(0頭)」の確率。前 = 4角で max(3, 頭数の1/4) 番手以内。

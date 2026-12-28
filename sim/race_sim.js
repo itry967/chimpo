@@ -186,7 +186,7 @@
     const surface = info['芝ダ'];
     let winTime = num(info['勝ちタイムの予想']), approx = false;
     if (!winTime) { winTime = distance / avgSpeed(surface, distance); approx = true; }
-    let laps = String(info['ラップの形'] || '').split(',').map(num).filter(v => v != null);
+    let laps = String(info['予想ラップ'] || info['ラップの形'] || '').split(',').map(num).filter(v => v != null);   // 予想ラップ(12/28)が無い日はいつもの形
     if (!laps.length || laps.length !== Math.ceil(distance / 200)) { laps = null; approx = true; }
     const paceText = String(preds[0] && preds[0]['ペース予想の目安'] || '');
     const pace = Object.keys(PACE_SPREAD).sort((a, b) => b.length - a.length).find(k => paceText.startsWith(k)) || '普通';

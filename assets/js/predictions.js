@@ -1598,6 +1598,22 @@ function settleGap(rows, top3, n) {
     `<span class="chip ${real === pred ? "up" : "warn"}">${real === pred ? "当たり" : "外れ"}</span>` +
     `<span class="muted">(実際の形に付けていた確率 ${pct(s.p[real], 0)})</span></dd>`;
 }
+// 回顧のペース(12/29〜): 前半3F を、同じコースの過去3年をクラスと馬場状態でそろえた基準と比べる。列の無い前の回顧は、前後半の差で決めた前の判定
+function paceRow(rv, f3, l3) {
+  const base = num(rv["ペースの基準"]), at = num(rv["ペースの位置"]), front = num(rv["前傾の位置"]);
+  const chip = rv["ペース"] ? `<span class="chip ${/ハイ|速い/.test(rv["ペース"]) ? "warn" : /スロー/.test(rv["ペース"]) ? "" : "gray"}">${esc(rv["ペース"])}</span>` : "";
+  if (base == null || at == null || f3 == null)
+    return chip ? `<dt>ペース</dt><dd>${chip} <span class="muted">前半の速さ(後半3F − 前半3F)が、同じコースの過去3年 ${esc(rv["基準のレース数"])} レースの中で下から ${Math.round(front * 100)}%</span></dd>` : "";
+  const gap = f3 - base, a = Math.abs(gap).toFixed(1), side = at >= 0.5 ? `速い方から ${Math.max(1, Math.round((1 - at) * 100))}%` : `遅い方から ${Math.max(1, Math.round(at * 100))}%`;
+  let h = `<dt>ペース</dt><dd>${chip} <b>${a === "0.0" ? "基準どおり" : `基準より ${a}秒${gap < 0 ? "速い" : "遅い"}`}</b>` +
+    ` <span class="muted">前半3F の基準 ${base.toFixed(1)}(同じコースの過去3年 ${esc(rv["基準のレース数"])} レースを、クラスと馬場状態をそろえて比べた値)。その中で${side}</span></dd>`;
+  if (l3 != null) {
+    const d = Math.round((l3 - f3) * 10) / 10, b = Math.abs(d).toFixed(1);
+    h += `<dt>前後半</dt><dd><span class="chip gray">${d >= 1 ? "前傾" : d <= -1 ? "後傾" : "平均"}</span> ${b === "0.0" ? "前半3F と後半3F が同じ" : `前半3F が後半3F より ${b}秒${d > 0 ? "速い" : "遅い"}`}` +
+      (front != null ? ` <span class="muted">同じコースの過去3年で、前半寄りの方から ${Math.max(1, Math.round((1 - front) * 100))}%</span>` : "") + `</dd>`;
+  }
+  return h;
+}
 function paceGap(r0, rv, t1000, t1000p) {
   const base = num(r0["前半1000mの基準"]);
   if (t1000 != null && t1000p != null && base != null) {
@@ -1610,7 +1626,7 @@ function paceGap(r0, rv, t1000, t1000p) {
       `1000m あたり ${(a / t1000p * 100).toFixed(1)}%)</span></dd>`;
   }
   const m = String(r0["ペース予想の目安"] || "").match(/(速い|遅い)方から上位(\d+)%/);
-  const real = num(rv["前傾の位置"]);
+  const real = num(rv["ペースの位置"]) ?? num(rv["前傾の位置"]);
   if (!m || real == null) return "";
   const pred = m[1] === "速い" ? 100 - +m[2] : +m[2], act = Math.round(real * 100), gap = act - pred;
   const word = Math.abs(gap) <= 15 ? "ほぼ予想どおり" : `${Math.abs(gap) > 35 ? "予想より大きく" : "予想より"}${gap > 0 ? "速い" : "遅い"}`;
@@ -1875,8 +1891,7 @@ function renderReview(rid, rows) {
   h += `<div class="grid2 rvgrid"><div><h4>レース内容</h4><dl class="rv">` +
     (f3 != null ? `<dt>前半3F</dt><dd><b>${f3.toFixed(1)}</b> ${diffTxt(f3, bf3)}${judgeChip(rv, "前半3F", f3)}${baseList(rv, "前半3F", f3, v => v.toFixed(1))}</dd>` : "") +
     (l3 != null ? `<dt>後半3F</dt><dd><b>${l3.toFixed(1)}</b> ${diffTxt(l3, bl3)}${judgeChip(rv, "後半3F", l3)}${baseList(rv, "後半3F", l3, v => v.toFixed(1))}</dd>` : "") +
-    (rv["ペース"] ? `<dt>ペース</dt><dd><span class="chip ${/ハイ|速い/.test(rv["ペース"]) ? "warn" : /スロー/.test(rv["ペース"]) ? "" : "gray"}">${esc(rv["ペース"])}</span>` +
-      ` <span class="muted">前半の速さ(後半3F − 前半3F)が、同じコースの過去3年 ${esc(rv["基準のレース数"])} レースの中で下から ${Math.round(num(rv["前傾の位置"]) * 100)}%</span></dd>` : "") +
+    paceRow(rv, f3, l3) +
     (win != null ? `<dt>勝ちタイム</dt><dd><b>${sec(win)}</b> ${diffTxt(win, num(rv["基準_勝ちタイム_全体"]) ?? bwin)}${judgeChip(rv, "勝ちタイム", win)}${baseList(rv, "勝ちタイム", win, sec)}</dd>` : "") +
     (shape ? `<dt>決着</dt><dd>${shape}<span class="muted">(1〜3着の4角: ${top3.map(r => `${lastPos(r) ?? "-"}番手`).join("・")})</span></dd>` : "") +
     (lane ? `<dt>馬番</dt><dd>${lane}<span class="muted">(1〜3着: ${top3.map(r => num(r["馬番"]) ?? "-").join("・")}番 / ${n}頭)</span></dd>` : "") +

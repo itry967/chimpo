@@ -2878,7 +2878,7 @@ function renderRace(rid, refreshing = false) {
         `${r0[`${label}の確度の根拠`] ? "確度の根拠: " + esc(r0[`${label}の確度の根拠`]) : ""}</div>` : "") + `</div></div>`;
   }).join("");
   const info = RACE_INFO.filter(has).map(c => `<dt>${esc(c)}</dt><dd>${esc(r0[c])}</dd>`).join("");
-  pace = levelRow(r0) + t1000Row(r0) + winTimeRow(state.info.get(rid)) + predLapRow(r0, state.info.get(rid)) + settleRow(rows) + pace + paceComparison(rid, rows);
+  pace = levelRow(r0) + t1000Row(r0) + winTimeRow(state.info.get(rid), rid) + predLapRow(r0, state.info.get(rid)) + settleRow(rows) + pace + paceComparison(rid, rows);
   // 馬場傾向: 3項目 × 内外・前後を、図(縦 内外・横 前後)と表の1枚に(11/23)
   const cell = label => {
     const g = BIAS.find(x => x[0] === label);
@@ -2904,13 +2904,11 @@ function renderRace(rid, refreshing = false) {
     (pace ? `<div class="note">目安(札)は検証期間(2019〜2023年)の同じ芝ダのレースと比べたもの。ペース予想の数字はコースの基準タイムとの差で、ふつうのレースでも前に行く馬は基準より少し速い(平均は下の行のとおり)ので、札はそれと比べた速さ。逃げ・先行馬が多くペースが速いと差しが届きやすく、少なく遅いと前が残りやすい。</div>` : "") +
     `</div>`;
   const today = todayBiasRows(r0, rid);
-  // 時計のかかり具合(11/23 ユーザーの指示)。予想 = 勝ちタイムの予想、結果 = 実際の勝ちタイム。どちらも基準との差(%)
+  // 勝ちタイムの予想・結果と、馬場の速さ(この日の前のレースの時計)は別の行に分ける(12/29 ユーザーの指示)
   const ck = clockPct(rid);
-  const clockRow = ck.pred == null ? "" : `<div class="pace"><div class="pl">時計(勝ちタイム)</div><div><b>${pctFmt(ck.pred)}</b> <span class="chip ${ck.pred >= CLOCK_FLAT ? "warn" : ck.pred <= -CLOCK_FLAT ? "up" : "gray"}">${esc(clockWord(ck.pred))}</span>` +
-    (ck.act != null ? ` <span class="muted">結果 ${pctFmt(ck.act)}(${esc(clockWord(ck.act))})</span>` : "") + clockGraph(ck.pred, ck.act) + babaIndexChips(ck.pred, ck.act, null) +
-    (ck.reason ? `<div class="note" style="margin:0">基準からの補正: ${esc(ck.reason)}。各項目は検証期間の平均との差による補正。表示の丸めにより合計と予想の差が少しずれることがあります。</div>` : "") +
-    `<div class="note" style="margin:0">勝ちタイムの予想と、基準(同じ競馬場・芝ダ・距離・馬場状態${ck.baba ? `「${esc(ck.baba)}」` : ""}の過去3年の平均)との差。プラスは時計がかかる、マイナスは速い。` +
-    `基準は馬場状態ごとなので、重・不良そのものの遅さは含まない(同じ馬場状態の中で、さらにかかるか速いか)</div></div></div>`;
+  const clockRow = dayClockRow(rid) + (ck.pred == null ? "" : `<div class="pace"><div class="pl">勝ちタイムの予想</div><div><b>${clock(ck.sec)}</b> ${clockChip(ck.pred, "予想")} ${clockVs(rid, ck.sec)} <span class="muted">(${pctFmt(ck.pred)})</span>` +
+    (ck.act != null ? `<div class="muted">結果 ${clock(ck.actSec)}・${esc(clockWord(ck.act))}(${pctFmt(ck.act)})</div>` : "") + clockGraph(ck.pred, ck.act) +
+    `<div class="note" style="margin:0">馬場だけでなく、クラスやメンバーの強さも入った予想。馬場の速さは上の「時計」を、比べた平均の馬場と速い・遅いの理由は展開予想の「勝ちタイムの予想」を参照。</div></div></div>`);
   const predTravel = state.predTravel?.get(rid);   // 予想走行距離(出走馬の表の一番右。12/20 ユーザーの指示)
   const babaCard = `<div class="card" data-pop="馬場傾向予想" data-fold="baba-tenkai"><h3>馬場傾向予想（仮）<button class="help" data-help="baba" title="馬場傾向予想の各項目の説明(別ウインドウ)">？</button>${updTag("予想", rid)}</h3>` +
     `${info ? `<dl class="kv">${info}</dl>` : ""}` + goingRow(rid, state.info.get(rid)?.["芝ダ"] || r0["芝ダ"] || "", [r0["予想時の馬場状態"]]) + babaMeasurement(r0) + babaCompare(rid) + clockCompare(rid) + (clockRow ? `<div style="margin-top:6px">${clockRow}</div>` : "") +
@@ -4352,18 +4350,15 @@ function settleConf(rows) {
   return { pts, c: pts >= 67 ? "高" : pts >= 34 ? "中" : "低",
     why: "1〜3着に来そうな馬ほど重く、各馬の通過予想(4角の番手)の確度の点を平均(3着内の確率で重み付け)" };
 }
-function winTimeRow(i) {
-  const v = num(i?.["勝ちタイムの予想"]), base = num(i?.["勝ちタイムの基準"]);
+function winTimeRow(i, rid) {
+  const v = num(i?.["勝ちタイムの予想"]);
   if (v == null) return "";
-  const d = base == null ? null : v - base;
-  const word = d == null ? "" : d <= -0.8 ? "速い" : d <= -0.3 ? "やや速い" : d >= 0.8 ? "遅い" : d >= 0.3 ? "やや遅い" : "普通";
-  return `<div class="pace"><div class="pl">勝ちタイム</div><div><b>${clock(v)}前後</b>` +
-    (word ? ` <span class="chip ${paceTone(word)}">${word}</span>` : "") + confPie(i["勝ちタイムの確度"], num(i["勝ちタイムの確度の点"]), i["勝ちタイムの確度の根拠"]) +
-    `<div class="note" style="margin:0">${d == null ? "" : Math.abs(d) < 0.05 ? "基準と同じ" : `基準より ${Math.abs(d).toFixed(1)}秒${d < 0 ? "速い" : "遅い"}`}` +
-    `${base != null ? `(基準: 同じ競馬場・芝ダ・距離・馬場状態の過去3年の勝ちタイムの平均 ${clock(base)})` : ""}` +
-    `${i["勝ちタイムの幅"] ? `。半分のレースは ${esc(String(i["勝ちタイムの幅"]).split("〜").map(x => clock(+x)).join("〜"))} に入る` : ""}。` +
+  const ck = clockPct(rid);
+  return `<div class="pace"><div class="pl">勝ちタイムの予想</div><div><b>${clock(v)}前後</b> ${clockChip(ck.pred, "予想")}` + confPie(i["勝ちタイムの確度"], num(i["勝ちタイムの確度の点"]), i["勝ちタイムの確度の根拠"]) +
+    (ck.pred != null ? `<div>${clockVs(rid, v)} <span class="muted">(${pctFmt(ck.pred)})</span></div>` : `<div class="muted">比べる平均なし(同じコースの過去のレースが少ない)</div>`) + clockBaseNote(rid) + clockWhy(rid) +
+    `<div class="note" style="margin:0">${i["勝ちタイムの幅"] ? `半分のレースは ${esc(String(i["勝ちタイムの幅"]).split("〜").map(x => clock(+x)).join("〜"))} に入る。` : ""}` +
     (i["予想ラップ"] ? "1ハロンごとの予想ラップの合計(レースのレベル・前に行く馬の速さ・クラス・頭数・馬場・それまでの時計から予想)"
-      : "レースのレベル(上位3頭の指数)・前に行く馬の速さ・クラス・頭数で補正") + `</div></div></div>`;
+      : "レースのレベル(上位3頭の指数)・前に行く馬の速さ・クラス・頭数で補正。当日の時計は入っていない") + `</div></div></div>`;
 }
 // 決着の形の予想: 1〜3着の組の確率(Harville の式。組み合わせ馬券と同じ)と予想の4角の番手から、
 // 「前残り(1〜3着のうち2頭以上が4角で前)」「混ざった(1頭)」「差し・追込(0頭)」の確率。前 = 4角で max(3, 頭数の1/4) 番手以内。
@@ -5735,14 +5730,16 @@ function renderDayPage(date) {
     // 時計(11/23): レースごとの勝ちタイムの予想・結果の、基準との差(%)。予想は幅、結果は結果の出たレースの平均
     const cks = rs.map(clockPct), cp = cks.map(c => c.pred).filter(v => v != null), ca = cks.map(c => c.act).filter(v => v != null);
     const cAvg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
-    const clockItem = !cp.length ? "" : `<div class="pace"><div class="pl">時計(勝ちタイム)</div><div><b>${pctFmt(cAvg(cp))}</b> <span class="chip ${cAvg(cp) >= CLOCK_FLAT ? "warn" : cAvg(cp) <= -CLOCK_FLAT ? "up" : "gray"}">${esc(clockWord(cAvg(cp)))}</span>` +
-      (ca.length ? ` <span class="muted">結果 ${pctFmt(cAvg(ca))}(${esc(clockWord(cAvg(ca)))}・${ca.length}レース)</span>` : "") +
+    const cavgNo = rid => +rid.slice(14, 16);
+    const dayC = clockMean(cks.map((c, i) => ({ no: cavgNo(rs[i]), v: c.act })).filter(x => x.v != null), s);
+    const clockItem = !cp.length && !ca.length ? "" : `<div class="pace"><div class="pl">${date === new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }).replaceAll("-", "") ? "今日" : "この日"}の${esc(s)}の時計</div><div>${dayClockText(dayC, "結果の出たレース")}` +
+      `<div class="note" style="margin:0">${DAY_CLOCK_NOTE}</div></div></div>` + (!cp.length ? "" : `<div class="pace"><div class="pl">勝ちタイムの予想</div><div>${cp.length}レースの平均 <b>${pctFmt(cAvg(cp))}</b> ${clockChip(cAvg(cp), "予想")} <span class="muted">それぞれのコースの過去3年の平均と比べて</span>` +
       clockGraph([Math.min(...cp), Math.max(...cp)], cAvg(ca), [
         ...cks.map((c, i) => c.pred == null ? null : { v: c.pred, label: `${+rs[i].slice(14, 16)}R の予想` }).filter(Boolean),
         ...cks.map((c, i) => c.act == null ? null : { v: c.act, label: `${+rs[i].slice(14, 16)}R の結果`, actual: true }).filter(Boolean),
         { v: cAvg(cp), label: "予想の平均", mean: true }
       ]) +
-      `<div class="note" style="margin:0">勝ちタイムと基準(同じ競馬場・芝ダ・距離・馬場状態の過去3年の平均)との差。青い小点は各レースの予想、黄色い小点は各レースの結果、白縁の青い点は予想の平均、黄色い◆は結果の平均。プラスは時計がかかる</div></div></div>`;
+      `<div class="note" style="margin:0">青い小点は各レースの予想、黄色い小点は各レースの結果、白縁の青い点は予想の平均、黄色い◆は結果の平均。プラスは遅い。予想にはクラスやメンバーの強さも入るので、馬場の速さは上の「時計」を参照</div></div></div>`);
     const measurementRow = rs.map(rid => state.races.get(rid)?.[0]).find(r => r && ["含水率_ゴール前", "含水率_4角", "クッション値"].some(k => num(r[k]) != null)) || r0;
     // 芝の本日のコース(仮柵 A〜E)。12/21 ユーザーの指示「日別の馬場予想の芝に本日のコース設定を表示して」
     const railOf = rid => String(state.races.get(rid)?.[0]?.["仮柵"] ?? "").trim();
@@ -6270,51 +6267,94 @@ function biasGraph({ pred, norm, act, points = [], min = -0.3, max = 0.3, left =
     `<div class="bg-ticks">${ticks.map(t => `<span class="viz-tick" style="left:${x(t)}%">${fmt(t).replace(/\.?0+$/, "") || "0"}</span>`).join("")}</div></div>`;
 }
 const BG_AXIS = { inner: { left: "内有利", right: "外有利" }, front: { left: "前有利", right: "後ろ有利" } };
-// 時計のかかり具合: 勝ちタイム − 基準(同じ競馬場・芝ダ・距離・馬場状態の過去3年の平均)の、基準に対する % 。プラスは時計がかかる
+// 勝ちタイム(予想・結果)と基準の差(基準に対する %。プラスは遅い)。基準 = 同じ競馬場・芝ダ・距離の過去3年の勝ちタイムの平均。
+// 言葉は「このコースのいつもの時計」と比べたもので、馬場の速さではない(12/29 ユーザーの指示「何と比べて早めなのかはわかるようにしたい」)
 function parseRunTime(t) { const m = String(t || "").match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/); return m ? (+(m[1] || 0)) * 60 + +m[2] : null; }
 function clockPct(rid) {
   const i = state.info.get(rid) || {}, base = num(i["勝ちタイムの基準"]), v = num(i["勝ちタイムの予想"]);
   const w = (state.results.get(rid) || []).find(r => num(r["着順"]) === 1), a = parseRunTime(w?.["走破タイム"]);
-  return { pred: base && v != null ? (v - base) / base * 100 : null, act: base && a != null ? (a - base) / base * 100 : null, baba: i["馬場状態"] || "", reason: i["勝ちタイムの補正内訳"] || "" };
+  return { pred: base && v != null ? (v - base) / base * 100 : null, act: base && a != null ? (a - base) / base * 100 : null, base, sec: v, actSec: a,
+    baba: i["馬場状態"] || "", reason: i["勝ちタイムの補正内訳"] || "" };
 }
-const CLOCK_FLAT = 0.4;   // 基準との差(%)がこれ未満なら「ふつう」
-function clockWord(p) { if (p != null) p = Math.round(p * 10) / 10;   // 表示(小数1桁)・馬場指数と同じ丸めで判定する(12/21 Codex Rv)
-  return p == null ? "" : p <= -CLOCK_FLAT * 2 ? "高速(時計が速い)" : p <= -CLOCK_FLAT ? "やや速い" : p >= CLOCK_FLAT * 2 ? "時計がかかる" : p >= CLOCK_FLAT ? "やや時計がかかる" : "ふつう"; }
+const CLOCK_FLAT = 0.4;   // 基準との差(%)がこれ未満なら「いつもどおり」
+function clockWord(p, kind = "") { if (p != null) p = Math.round(p * 10) / 10;   // 表示(小数1桁)・馬場指数と同じ丸めで判定する(12/21 Codex Rv)
+  return p == null ? "" : p <= -CLOCK_FLAT * 2 ? "いつもより速い" + kind : p <= -CLOCK_FLAT ? "やや速い" + kind : p >= CLOCK_FLAT * 2 ? "いつもより遅い" + kind : p >= CLOCK_FLAT ? "やや遅い" + kind : "いつもどおり"; }
+const clockChip = (p, kind = "") => p == null ? "" : `<span class="chip ${p >= CLOCK_FLAT ? "warn" : p <= -CLOCK_FLAT ? "up" : "gray"}">${esc(clockWord(p, kind))}</span>`;
 const pctFmt = v => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
-// 馬場指数(12/21 ユーザーの指示「馬場の状態(時計が出やすいか、出にくいか)を指数にしてわかりやすく」): 勝ちタイムの基準との差(%)を
-// −10 倍した整数。0 がふつう、プラスほど時計が出やすい(速い)、マイナスほど出にくい(かかる)。±4 未満は「ふつう」(CLOCK_FLAT と同じ区切り)
-const babaIndex = pct => pct == null ? null : Math.round(-pct * 10);
-const babaIndexFmt = pct => { const v = babaIndex(pct); return v == null ? "-" : `${v > 0 ? "+" : ""}${v}`; };
-function babaIndexChips(pred, act, day) {
-  const one = (label, p, tip) => p == null ? "" : `<span title="${tip}">${label} <b>${babaIndexFmt(p)}</b></span>`;
-  const items = [one("予想", pred, "勝ちタイムの予想から"), one("結果", act, "このレースの実際の勝ちタイムから"),
-    day != null ? one("この日のほかのレース", day.v, `同じ日・競馬場・芝ダのほかの ${day.n} レースの結果の平均`) : ""].filter(Boolean);
-  return `<div style="margin:2px 0" title="馬場指数: 0 がふつう、プラスほど時計が出やすい、マイナスほど出にくい(勝ちタイムの基準との差 % の −10 倍)">` +
-    `<span class="muted">馬場指数</span> ${items.join(" ・ ")} <span class="dim">(+ は時計が出やすい)</span></div>`;
+// 基準に使ったレース: 数・馬場状態ごとか・馬場ごとの内訳(内訳の列が無い前の日は数だけ)
+function clockBase(rid) {
+  const i = state.info.get(rid) || {}, base = num(i["勝ちタイムの基準"]);
+  const m = String(i["勝ちタイムの確度の根拠"] || "").match(/基準のレース (\d+)\((馬場状態ごと|馬場状態を問わない)\)/);
+  if (!base || !m) return null;
+  const mix = String(i["勝ちタイムの基準の内訳"] || "").split(" ").map(x => x.split(":")).filter(x => x.length === 3).map(([name, n, sec]) => ({ name, n: +n, sec: +sec }));
+  return { sec: base, n: +m[1], byBaba: m[2] === "馬場状態ごと", mix, baba: i["馬場状態"] || "", surf: i["芝ダ"] || "",
+    course: `${JYO[String(rid).slice(8, 10)] || ""}${i["芝ダ"] || ""}${i["距離"] || ""}m` };
+}
+// 「いつもの中山芝2500m(過去3年30レースの平均 2:32.9)より 2.2秒速い」
+function clockVs(rid, sec) {
+  const b = clockBase(rid), base = num(state.info.get(rid)?.["勝ちタイムの基準"]);
+  if (sec == null || !base) return "";
+  const d = Math.round((sec - base) * 10) / 10;
+  const who = b ? `いつもの${b.course}(過去3年${b.byBaba ? `の${b.baba}` : ""}${b.n}レースの平均 ${clock(base)})` : `このコースの過去3年の平均 ${clock(base)}`;
+  return esc(d ? `${who}より ${Math.abs(d).toFixed(1)}秒${d < 0 ? "速い" : "遅い"}` : `${who}と同じ`);
+}
+// 基準の馬場の説明。馬場を問わない平均で、今の馬場と違うレースが中心のときは注意を付ける
+function clockBaseNote(rid) {
+  const b = clockBase(rid);
+  if (!b) return "";
+  if (b.byBaba) return `<div class="note" style="margin:0">比べた相手は、同じ${esc(b.baba)}の ${b.n}レースだけ。${b.baba && b.baba !== "良" ? `${esc(b.baba)}で時計が変わる分は、もう平均に入っている。` : ""}</div>`;
+  const same = b.mix.find(x => x.name === b.baba)?.n || 0, total = b.mix.reduce((s, x) => s + x.n, 0);
+  const mix = b.mix.map(x => `${x.name}${x.n}`).join("・"), avg = b.mix.length > 1 ? `。平均は ${b.mix.map(x => `${x.name} ${clock(x.sec)}`).join("・")}` : "";
+  const other = total && b.baba && same * 2 < total;
+  return `<div class="note" style="margin:0">比べた相手は、馬場を問わない平均${mix ? `(${esc(mix)}${esc(avg)})` : ""}。${b.baba ? `${esc(b.baba)}のレースが少ないため。` : ""}</div>` +
+    (other ? `<div class="note" style="margin:0;color:var(--warn)">⚠ 今の馬場(${esc(b.baba)})と違うレースが中心で、${b.baba === "良" ? "良で時計が変わる分" : b.surf === "芝" ? "道悪の分の遅さ" : "道悪で時計が変わる分"}は基準に十分入っていない。</div>` : "");
+}
+// 速い・遅いの理由(基準からの補正の内訳)
+const clockWhy = rid => { const r = clockPct(rid).reason; return r ? `<div class="note" style="margin:0">速い・遅いの理由(基準に足した秒。マイナスは速くする側): ${esc(r)}。各項目は検証期間の平均との差で、丸めにより合計が少しずれることがある。</div>` : ""; };
+// 同じ日・同じ競馬場・同じ芝ダの、結果の出たほかのレースの時計。before = true ならそのレースより前のレースだけ(後の結果を混ぜない)
+function dayClock(rid, before) {
+  const surf = state.info.get(rid)?.["芝ダ"] || "", no = r => +String(r).slice(14, 16);
+  const list = sortedRaces().filter(r => r !== rid && r.slice(0, 10) === rid.slice(0, 10) && (state.info.get(r)?.["芝ダ"] || "") === surf && (!before || no(r) < no(rid)))
+    .map(r => ({ no: no(r), v: clockPct(r).act })).filter(x => x.v != null).sort((a, b) => a.no - b.no);
+  return clockMean(list, surf);
+}
+const clockMean = (list, surf) => ({ surf, n: list.length, list, v: list.length ? list.reduce((s, x) => s + x.v, 0) / list.length : null });
+// 馬場の速さの欄。馬場指数 = 基準との差(%)の −10 倍(0 がふつう、プラスほど時計が出やすい)。12/29 から、終わったレースの時計だけで出す
+// (勝ちタイムの予想は、クラスやメンバーの分が入っていて馬場の速さではないため)
+const babaIndexFmt = p => { const v = Math.round(-p * 10); return `${v > 0 ? "+" : ""}${v}`; };
+function dayClockText(d, which) {
+  if (!d.n) return `<span class="muted">まだなし(${esc(which)}がまだ無い)</span>`;
+  const p = Math.round(d.v * 10) / 10;
+  return `<b>${p ? `いつもより ${Math.abs(p).toFixed(1)}% ${p < 0 ? "速い" : "遅い"}` : "いつもどおり"}</b> <span class="muted">(${d.n}レース: ${d.list.map(x => `${x.no}R ${pctFmt(x.v)}`).join("・")})</span>` +
+    (d.n < 3 ? ` <span class="chip gray" title="3レースより少ないので参考">参考</span>` : "") +
+    ` <span class="muted" title="基準との差 % の −10 倍。0 がふつう、プラスほど時計が出やすい、マイナスほど出にくい">馬場指数 <b>${babaIndexFmt(d.v)}</b>(+ は時計が出やすい)</span>`;
+}
+const DAY_CLOCK_NOTE = "それぞれのレースの勝ちタイムを、同じコースの過去3年の平均と比べた平均。クラスやメンバーの影響も含む(強いメンバーの日は速く出る)。";
+function dayClockRow(rid) {
+  const d = dayClock(rid, true);
+  return !d.surf || d.surf.startsWith("障") ? "" : `<div class="pace"><div class="pl">この日の${esc(d.surf)}の時計</div><div>${dayClockText(d, "このレースより前に終わったレース")}` +
+    `<div class="note" style="margin:0">このレースより前に終わった${esc(d.surf)}のレースだけ。${DAY_CLOCK_NOTE}</div></div></div>`;
 }
 // レース回顧の、ラップの右の時計の欄(12/21 ユーザーの指示: レースレベルの「タイム」がなぜその値かを分かるように)
 function reviewClockHTML(rid) {
   const ck = clockPct(rid);
   if (ck.pred == null && ck.act == null) return "";
-  const surf = state.info.get(rid)?.["芝ダ"] || "";
-  const others = sortedRaces().filter(r => r !== rid && r.slice(0, 10) === rid.slice(0, 10) && (state.info.get(r)?.["芝ダ"] || "") === surf)
-    .map(r => clockPct(r).act).filter(v => v != null);
-  const day = others.length ? { v: others.reduce((a, b) => a + b, 0) / others.length, n: others.length } : null;
+  const day = dayClock(rid, false), surf = day.surf;
   const lv = state.level?.get(rid), t = num(lv?.["タイム"]);
   // 目安の言葉(12/21 Codex Rv: クラス・ペースの影響は分けていないので断定しない。ほかのレースが3つ以上のときだけ)
-  const why = ck.act == null || !day || day.n < 3 ? "" : Math.abs(day.v) >= CLOCK_FLAT && Math.sign(day.v) === Math.sign(ck.act)
+  const why = ck.act == null || day.n < 3 ? "" : Math.abs(day.v) >= CLOCK_FLAT && Math.sign(day.v) === Math.sign(ck.act)
     ? `この日の${esc(surf)}はほかのレースも${day.v > 0 ? "時計がかかって" : "時計が速く"}いて(平均 ${pctFmt(day.v)})、馬場${day.v > 0 ? "が遅かった" : "が速かった"}ことが、タイムが${day.v > 0 ? "低め" : "高め"}に出た理由の一つかもしれない。`
     : Math.abs(ck.act - day.v) >= CLOCK_FLAT ? `この日のほかのレース(平均 ${pctFmt(day.v)})と比べて、このレースは${ck.act > day.v ? "時計がかかった(ペース・クラスなどレースの中身の影響かもしれない)" : "時計が速かった(ペース・メンバーなどの影響かもしれない)"}。` : "";
   return `<div class="lapsec"><h4>時計(勝ちタイム)</h4><div><div>` +
-    (ck.pred != null ? `予想 <b>${pctFmt(ck.pred)}</b> <span class="chip ${ck.pred >= CLOCK_FLAT ? "warn" : ck.pred <= -CLOCK_FLAT ? "up" : "gray"}">${esc(clockWord(ck.pred))}</span> ` : "") +
-    (ck.act != null ? `結果 <b>${pctFmt(ck.act)}</b>(${esc(clockWord(ck.act))})` : "") +
-    clockGraph(ck.pred, ck.act, day ? [{ v: day.v, label: "この日のほかのレースの平均" }] : []) + babaIndexChips(ck.pred, ck.act, day) +
-    `<div class="note" style="margin:0">勝ちタイムと基準(同じ競馬場・芝ダ・距離・馬場状態${ck.baba ? `「${esc(ck.baba)}」` : ""}の過去3年の平均。その馬場状態のレースが少ないときは馬場状態を問わない平均)との差。プラスは時計がかかる。` +
-    `レースレベルの「タイム」${t != null ? `(${t})` : ""}は、1〜3着の走破タイム指数(同じ競馬場・芝ダ・距離・馬場状態の前の3年の平均タイムとの差)の平均を、2019〜2023年の同じ芝ダのレースの中の位置(0〜100)にしたもの。` +
+    (ck.act != null ? `<div>結果 <b>${clock(ck.actSec)}</b> ${clockChip(ck.act)} <span class="muted">${clockVs(rid, ck.actSec)}(${pctFmt(ck.act)})</span></div>` : "") +
+    (ck.pred != null ? `<div>予想 <b>${clock(ck.sec)}</b> ${clockChip(ck.pred, "予想")} <span class="muted">${ck.act != null ? `同じ平均との差 ${pctFmt(ck.pred)}` : `${clockVs(rid, ck.sec)}(${pctFmt(ck.pred)})`}</span></div>` : "") +
+    clockGraph(ck.pred, ck.act, day.n ? [{ v: day.v, label: "この日のほかのレースの平均" }] : []) +
+    clockBaseNote(rid) + `<div style="margin:2px 0"><span class="muted">この日の${esc(surf)}のほかのレース</span> ${dayClockText(day, "ほかのレースの結果")}</div>` +
+    `<div class="note" style="margin:0">${DAY_CLOCK_NOTE}レースレベルの「タイム」${t != null ? `(${t})` : ""}は、1〜3着の走破タイム指数(同じ競馬場・芝ダ・距離・馬場状態の前の3年の平均タイムとの差)の平均を、2019〜2023年の同じ芝ダのレースの中の位置(0〜100)にしたもの。` +
     `勝ちタイムの基準とは別の計算だが、どちらも時計がかかる日は低く(タイム)・プラスに(時計)、速い日は高く・マイナスに出やすい。${why}</div></div></div></div>`;
 }
 function clockGraph(pred, act, points = []) {
-  return biasGraph({ pred, act, points, norm: 0, min: -3, max: 3, left: "速い", right: "かかる", fmt: pctFmt, ticks: [-2, -1, 0, 1, 2] });
+  return biasGraph({ pred, act, points, norm: 0, min: -3, max: 3, left: "速い", right: "遅い", fmt: pctFmt, ticks: [-2, -1, 0, 1, 2] });
 }
 function biasNorm(guide) {
   // 目安の文言の「芝のふだん -0.01」の値(無い古い CSV は 0 = 全馬の平均と同じ)

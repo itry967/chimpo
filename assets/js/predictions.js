@@ -5016,6 +5016,9 @@ function renderPlan(rid) {
 // 2倍以上買われていて、支持率が 0.5% 以上の組だけを出す(2019〜2023年の確定オッズ 2,586 レースで、3連単は 0.4%・馬単は 1.3% のレースに出る)。
 // 馬連・3連複は、同じ見方だとふだんから外れが大きいので見ない。表示だけで、予想・買い目の計算には使わない。
 const SPIKE_KINDS = { "3連単": "3連複", "馬単": "馬連" }, SPIKE_TIMES = 2, SPIKE_SHARE = 0.005;
+// オッズの逆数の合計 × 払戻率は、全部の組がそろっていれば 1 になる。欠けた組があると、残りの組が買われたように見えるので比べない
+const SPIKE_PAYBACK = { "馬連": .775, "馬単": .75, "3連複": .75, "3連単": .725 }, SPIKE_FULL = 0.97;
+const SPIKE_GAP = 10;   // 単勝と組み合わせのオッズの時刻がこの分数より離れていたら比べない(単勝だけ動いた分が集中に見えるため)
 const spikeCache = new WeakMap();   // オッズの表 → 見込みとの比べ(1回の描画で何度も使う)
 function spikeTable(odds) {
   if (spikeCache.has(odds)) return spikeCache.get(odds);
@@ -5028,7 +5031,8 @@ function spikeTable(odds) {
   const order = ([a, b, c]) => win.get(a) * p2.m.get(b) / (p2.s - p2.m.get(a)) * (c == null ? 1 : p3.m.get(c) / (p3.s - p3.m.get(a) - p3.m.get(b)));
   const perms = t => t.length < 2 ? [t] : t.flatMap((x, i) => perms([...t.slice(0, i), ...t.slice(i + 1)]).map(r => [x, ...r]));
   if (win.size >= 5) for (const [kind, base] of Object.entries(SPIKE_KINDS)) {
-    if (!by[kind] || !by[base]) continue;
+    const full = k => { let s = 0; for (const v of by[k]?.values() || []) s += v; return s * SPIKE_PAYBACK[k] >= SPIKE_FULL; };
+    if (!full(kind) || !full(base)) continue;
     const real = share(by[kind]);
     for (const [k0, v] of share(by[base])) {
       const all = k0.split("-");
@@ -5046,12 +5050,16 @@ function spikeTable(odds) {
   return out;
 }
 const isSpike = x => !!x && x.times >= SPIKE_TIMES && x.share >= SPIKE_SHARE;
+function spikeOdds(rid) {   // 比べてよいときだけ、そのレースのオッズを返す
+  const at = [...String(state.oddsKind.get(rid) || "").matchAll(/(\d+)\/(\d+) (\d+):(\d+) 時点/g)].map(m => Date.UTC(2000, m[1] - 1, +m[2], +m[3], +m[4]) / 60000);
+  return at.length === 2 && Math.abs(at[0] - at[1]) > SPIKE_GAP ? null : state.odds.get(rid);
+}
 function oddsSpikes(rid) {
-  const odds = state.odds.get(rid);
+  const odds = spikeOdds(rid);
   return odds ? [...spikeTable(odds).values()].filter(isSpike).sort((a, b) => (b.share - b.want) - (a.share - a.want)) : [];
 }
 function spikeMark(rid, kind, t) {   // 買い目の表に付ける印
-  const odds = SPIKE_KINDS[kind] && state.odds.get(rid), x = odds ? spikeTable(odds).get(ticketKey(kind, t.map(String))) : null;
+  const odds = SPIKE_KINDS[kind] && spikeOdds(rid), x = odds ? spikeTable(odds).get(ticketKey(kind, t.map(String))) : null;
   return isSpike(x) ? `<span class="chip warn spike-mark" title="${esc(`買いの集中: ほかの券種から見込んだ約${fix(x.odds * x.times)}倍に対して ${fix(x.odds)}倍。見込みの約${x.times.toFixed(1)}倍買われていて、配当が下がっている`)}">⚠ 集中</span>` : "";
 }
 function spikeToggle(el) {   // 開いた行は、オッズの更新で描き直しても開いたままにする

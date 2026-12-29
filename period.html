@@ -79,6 +79,9 @@ function chart(rs){const xs=[...rs].sort((a,b)=>a.date.localeCompare(b.date));if
   $("#pBudget").addEventListener("change",changed);
   try{const s=JSON.parse(localStorage.getItem("keiba-viewer:public-period-fund")||"{}");cfg.jyos=Array.isArray(s.jyos)?s.jyos:[];cfg.sel=["auto",...PRIO.map(x=>x[0])].includes(s.sel)?s.sel:"auto";cfg.diffOnly=!!s.diffOnly;cfg.mode=modes.some(x=>x[0]===s.mode)?s.mode:"roi";$("#pFrom").value=s.from||"";$("#pTo").value=s.to||"";$("#pBudget").value=s.budget??5000;st.kind=s.kind??(s.from&&new Date(s.from).getUTCDay()===1&&new Date(s.to)-new Date(s.from)===6*864e5?"week":"")}catch(e){}   // 前の版で保存した月曜〜日曜の「今週」も選び直す
   if(!$("#pFrom").value||!$("#pTo").value)st.kind="week";draw();
+  // 計算用の画面から返事が無いとき(通信が切れているなど)は、待ったままにしない(12/29 Codex Rv)
+  const slow=setTimeout(()=>{if(!st.days.length)$("#pStatus").textContent="計算用の画面を開けませんでした。通信を確かめて、このページを読み込み直してください。"},30000);
+  window.addEventListener("message",e=>{if(e.origin===location.origin&&e.source===$("#pRunner").contentWindow)clearTimeout(slow)});
   $("#pRunner").src="./predictions.html?periodWorker=1";
 })();
 </script></body></html>

@@ -552,8 +552,10 @@ async function checkForUpdate() {
   const cache = await loadBundleCache(accountEmail).catch(() => ({days:{}}));
   const have = cache.days?.[date] || {};
   const same = Object.keys(found).every(kind => have[kind]?.b64 && have[kind].modifiedTime === found[kind].modifiedTime);
-  if (same) return {result:"none"};
   const key = dismissKey(accountEmail, date);
+  // have: 端末の控えの更新時刻。開いている画面がこれより前の版なら、画面の側で読み直す(12/29 Codex Rv)
+  if (same) return {result:"none", date, categories:[], raceDay, dismissKey:key, dismissToken:sig,
+    have:Object.fromEntries(Object.keys(found).map(kind => [kind, have[kind].modifiedTime || ""]))};
   if (!raceDay && readDismissed(key) === sig) return {result:"none"};
   return {result:"update", date, categories:[], raceDay, dismissKey:key, dismissToken:sig};
 }

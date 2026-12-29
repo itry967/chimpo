@@ -127,10 +127,11 @@
     chukyo:   { turf:[1200,1300,1400,1600,2000,2200,3000], dirt:[1200,1400,1800,1900,2500], straight:[412.5,410.7] },
     kokura:   { turf:[1000,1200,1700,1800,2000,2600], dirt:[1000,1700,2400], straight:[293,291.3] },
     fukushima:{ turf:[1000,1200,1700,1800,2000,2600], dirt:[1000,1150,1700,2400], straight:[292,295.7] },
-    niigata:  { turf:[1000,1200,1400,1600,1800,2000,2200,2400], dirt:[1200,1800,2500], straight:[358.7,353.9], outer:[1600,1800,2000], outerStraight:658.7 },
+    niigata:  { turf:[1200,1400,1600,1800,2000,2200,2400], dirt:[1200,1800,2500], straight:[358.7,353.9], outer:[1600,1800,2000], outerStraight:658.7 },
     hakodate: { turf:[1000,1200,1800,2000,2600], dirt:[1000,1700,2400], straight:[262.1,260.3] },
     sapporo:  { turf:[1000,1200,1500,1800,2000,2600], dirt:[1000,1700,2400], straight:[266.1,264.3] }
   };
+  // 新潟の芝1000m(直線)は、外ラチへ寄せる動きをまだ入れていないので再生しない
   function supportsRace(venue, info) {
     const surface=info?.['芝ダ'], key=surface==='芝'?'turf':surface==='ダート'?'dirt':null;
     return !!key && !!courses[venue]?.[key]?.includes(Number(info['距離']));

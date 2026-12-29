@@ -89,6 +89,8 @@ async function readFile(file, path, modifiedTime) {
   }
   if (!rows.length) return 0;
   const cols = Object.keys(rows[0]);
+  // race_id は16桁の数字だけ(画面の部品の属性にそのまま入るので、違う形の CSV は読まない12/29 Codex Rv)
+  if (cols.includes("race_id") && rows.some(r => r.race_id && !/^\d{16}$/.test(r.race_id))) return 0;
   if (cols.includes("調教区分")) {   // 調教_<日>.csv(U87 調教の仕上がり。表示だけ)
     rows.forEach(r => { if (!state.training.has(r.race_id)) state.training.set(r.race_id, new Map()); state.training.get(r.race_id).set(+r["馬番"], r); });
     return rows.length;
@@ -395,7 +397,7 @@ function loadTimer() {
     if (label === "total") console.info("viewer (ms)", times);
   };
 }
-const tableKeys = "races combos plans odds oddsKind info results pays secs review paceEst fileUpdated fileTime training babaCmp blockBias clockCmp decor goingEst goingRace history jraRate aptitude formation level nobias people peopleConditions predTravel stateBias times timesPre travel".split(" ");
+const tableKeys = "races combos plans odds oddsKind info results pays secs review paceEst fileUpdated fileTime training babaCmp blockBias clockCmp decor goingEst goingRace history jraRate aptitude formation level nobias people peopleConditions predTravel stateBias times timesPre travel win5 win5snap".split(" ");
 function resetTables() {
   for (const key of tableKeys) {
     state[key]?.clear();
@@ -514,30 +516,36 @@ async function consumeDriveTransfer(keepView = false) {
   if (!window.indexedDB) return false;
   const timer = loadTimer();
   const db = await openDriveTransferDb();
-  const payload = await new Promise((resolve, reject) => {
-    const tx = db.transaction("payload", "readwrite");
-    const store = tx.objectStore("payload");
-    const req = store.get("pending");
-    let value = null;
-    req.onsuccess = () => {
-      if (req.result) {
-        // 今回Driveから取得したデータを、次回のF5用キャッシュにも保存する。
-        value = req.result;
-        store.put(value, "cache");
-        store.delete("pending");
-      } else {
-        // F5などで再表示した場合は、前回保存したCSVを使う。
-        const cached = store.get("cache");
-        cached.onsuccess = () => { value = cached.result || null; };
-        cached.onerror = () => reject(cached.error || new Error("この端末への保存の読み書きが中断されました。もう一度お試しください。"));
-      }
-    };
-    req.onerror = () => reject(req.error || new Error("この端末への保存の読み書きが中断されました。もう一度お試しください。"));
-    tx.oncomplete = () => resolve(value);
+  const store = (mode, run) => new Promise((resolve, reject) => {
+    const tx = db.transaction("payload", mode), out = run(tx.objectStore("payload"));
+    tx.oncomplete = () => resolve(out?.result ?? null);
     tx.onerror = () => reject(tx.error || new Error("この端末への保存の読み書きが中断されました。もう一度お試しください。"));
     tx.onabort = () => reject(tx.error || new Error("この端末への保存の読み書きが中断されました。もう一度お試しください。"));
   });
-  db.close();
+  // 取得したデータ(pending)は、正しく読めてから次回の F5 用の控え(cache)と入れ替える。読めなければ捨てて、前の控えを残す(12/29 Codex Rv)
+  try {
+    const pending = await store("readonly", st => st.get("pending"));
+    if (!pending) return await showDrivePayload(await store("readonly", st => st.get("cache")), keepView, timer);
+    // 読んでいる間に別の取得が入れ替えた分は、消したり上書きしたりしない
+    const settle = keep => store("readwrite", st => {
+      if (keep) st.put(pending, "cache");
+      const now = st.get("pending");
+      now.onsuccess = () => { if (now.result?.createdAt === pending.createdAt) st.delete("pending"); };
+    }).catch(e => console.warn("取得したデータの控えを入れ替えられませんでした:", e));
+    let shown;
+    try { shown = await showDrivePayload(pending, keepView, timer); }
+    catch (error) {
+      await settle(false);
+      const cached = keepView ? null : await store("readonly", st => st.get("cache"));
+      if (!cached || !(await showDrivePayload(cached, false, timer))) throw error;
+      document.getElementById("status").textContent = "取得したデータを読み込めなかったため、前のデータを表示しています: " + (error?.message || error);
+      return true;
+    }
+    await settle(shown);
+    return shown;
+  } finally { db.close(); }
+}
+async function showDrivePayload(payload, keepView, timer) {
   if (Array.isArray(payload?.bundles)) {
     document.getElementById("status").textContent = "データを読み込み中…";
     try { return await loadBundles(payload.bundles, keepView, timer); }
@@ -2143,7 +2151,10 @@ function renderNav() {
   const days = [...new Set(Object.keys(byDayJyo).map(k => k.slice(0, 8)))].sort((a, b) => b.localeCompare(a));
   // 携帯: 日付の並びはそのままで、競馬場は日付ごとに横並びのタブにする(選んだ場のレースだけ出す。2026-11-15 ユーザーの指示)
   const mobile = window.matchMedia("(max-width: 760px)").matches;
-  state.navJyo = state.navJyo || {};
+  if (!state.navJyo) {   // 選んだ場のタブは、読み込み直しても保つ(このタブのあいだ)(12/29 Codex Rv)
+    let v = null; try { v = JSON.parse(sessionStorage.getItem("keiba-viewer:navJyo") || "null"); } catch (e) {}
+    state.navJyo = v?.jyo || {}; if (v) state.navJyoSeen = v.seen;
+  }
   // 日付の行: 押すとその日のレースをたたむ・開く。日別ページは右の「日別」ボタンで開く(2026-11-16 ユーザーの指示)
   const dayRow = day => {
     const shut = folded(`day:${day}`);
@@ -2183,6 +2194,7 @@ function renderNav() {
     }
   }
   state.navJyoSeen = state.current;
+  try { sessionStorage.setItem("keiba-viewer:navJyo", JSON.stringify({ jyo: state.navJyo, seen: state.current })); } catch (e) {}
   nav.innerHTML = html;
   updateLamps();
   nav.querySelectorAll("button[data-day]").forEach(a => a.onclick = e => { e.stopPropagation(); if (window.matchMedia("(max-width: 760px)").matches) document.body.classList.add("mobile-nav-collapsed"); state.dayPage = a.dataset.day; state.open.clear(); render(); });
@@ -2446,7 +2458,7 @@ function jraResultLink(rid) {
 
 // 3Dコース模型へのリンク(12/17 ユーザーの指示): レース前は「予想」だけ。結果が入ったら「再現」(結果に基づく)も足す。
 function raceSimLinks(rid, onlyResult) {
-  const venue = ({"05": "tokyo", "06": "nakayama", "07": "chukyo", "09": "hanshin"})[String(rid).slice(8, 10)];
+  const venue = myPredVenue(rid);
   if (!window.RaceSim?.supportsRace(venue, state.info.get(rid))) return "";
   const href = mode => `./course.html?race=${encodeURIComponent(rid)}&day=${encodeURIComponent(String(rid).slice(0, 8))}&venue=${venue}${mode ? "&mode=" + mode : ""}`;
   const link = (mode, text, tip) => ` <a class="nk-link" href="${href(mode)}" target="_blank" rel="opener" onclick="return openRaceSimulation(event,this)" title="${tip}">${text} ↗</a>`;
@@ -2827,7 +2839,7 @@ function renderRace(rid, refreshing = false) {
   const maxTop3 = Math.max(...rows.map(r => top3(r) || 0));
   const has = c => c in r0;
 
-  const simVenue = ({'05':'tokyo','06':'nakayama','07':'chukyo','09':'hanshin'})[rid.slice(8,10)];
+  const simVenue = myPredVenue(rid);
   const simLink = raceSimLinks(rid, false);
   // 見出し
   let html = `<div class="card"><h2>${title(rid)} <span class="muted" style="font-size:14px;font-weight:400">` +
@@ -3450,7 +3462,7 @@ function importMyPred(rid, text, keepMarks) {
   }
 }
 function myPredVenue(rid) {
-  return {"05": "tokyo", "06": "nakayama", "07": "chukyo", "09": "hanshin"}[String(rid).slice(8, 10)];
+  return {"01": "sapporo", "02": "hakodate", "03": "fukushima", "04": "niigata", "05": "tokyo", "06": "nakayama", "07": "chukyo", "08": "kyoto", "09": "hanshin", "10": "kokura"}[String(rid).slice(8, 10)];
 }
 
 // 模型を使うのはボタンを押したときだけ。CSV の並びも模型と合わせる。
@@ -5748,7 +5760,7 @@ function renderDayPage(date) {
     const railDays = rails.length === 1 ? rs.filter(rid => railOf(rid) === rails[0]).map(rid => num(state.races.get(rid)?.[0]?.["仮柵を替えて何日目"])).find(v => v != null) : null;
     const railChip = rails.length ? ` <span class="chip" title="芝のコース区分(仮柵の位置)。A がいちばん内で、B・C… と外へ。${railDays != null ? `今の位置になって ${railDays} 日目の開催日。` : ""}">${esc(rails.map(x => x + "コース").join("・"))}${railDays != null ? `(${railDays}日目)` : ""}</span>` : "";
     return `<div class="day-bias"><h4 style="margin:4px 0">${esc(s)}${railChip}<span class="muted" style="font-weight:400">(${rs.length}レース: ${rs.map(rid => +rid.slice(14, 16) + "R").join("・")})</span></h4>` +
-      goingRow(rs[0], s, rs.map(rid => state.races.get(rid)?.[0]?.["予想時の馬場状態"])) + babaCompare(rs[0]) + res + clockItem + clockCompare(rs[0]) + (items ? items + biasEvidence(state.races.get(rs[0])?.[0], state.info.get(rs[0]), blockTrail(date, bj, s)) : `<span class="muted">馬場傾向の列がありません</span>`) + `</div>`;
+      babaMeasurement(measurementRow) + goingRow(rs[0], s, rs.map(rid => state.races.get(rid)?.[0]?.["予想時の馬場状態"])) + babaCompare(rs[0]) + res + clockItem + clockCompare(rs[0]) + (items ? items + biasEvidence(state.races.get(rs[0])?.[0], state.info.get(rs[0]), blockTrail(date, bj, s)) : `<span class="muted">馬場傾向の列がありません</span>`) + `</div>`;
   }).join("");
   h += (bias ? `<div class="day-bias-list">${bias}</div>`   /* 芝 → ダートの順に縦に並べる(11/23 ユーザーの指示) */ : `<div class="muted">この場のレースがありません。</div>`) +
     `<div class="note">予想 CSV の馬場傾向の列(3着以内の馬の位置の平均 − 全馬の平均。マイナスなら内・前が有利)を、場・芝ダごとにまとめたもの。` +
@@ -5817,9 +5829,10 @@ function renderDayPage(date) {
   let cost = 0, evBack = 0, evCost = 0, setCost = 0, setBack = 0;
   const setRaces = new Set(), allRaces = new Set();
   const rows = bought.map((x, i) => {
-    const excluded = ticketExclusion(state.races.get(x.rid), x);
     const { p, o } = ticketValue(x.rid, x.kind, x.t, tc);
-    const s = ticketSettlement(x.rid, x.kind, x.t, x.amount), settled = !excluded && s.back != null;
+    const s = ticketSettlement(x.rid, x.kind, x.t, x.amount);
+    const excluded = s.status === "返還" ? "" : ticketExclusion(state.races.get(x.rid), x);   // 返還が決まった馬券は、購入額にも払戻にも入れる(12/29 Codex Rv)
+    const settled = !excluded && s.back != null;
     const back = settled ? s.back : null;
     if (!excluded) cost += x.amount; if (!excluded && x.amount > 0) allRaces.add(x.rid);
     if (p != null && o) { evBack += p * o * x.amount; evCost += x.amount; }
@@ -7050,6 +7063,7 @@ function renderWin5(date) {
   const label = rid => `${JYO[rid.slice(8, 10)] || rid.slice(8, 10)} ${+rid.slice(14, 16)}R`;
   let h = `<div class="card day-fold win5-card" data-sec="win5"><h3>WIN5 の買い目の提案（仮）<button class="help" id="win5Help" title="WIN5 の買い目の決め方と確率の出し方">？</button>${updTag("予想", info.races)}</h3>`;
   if (!info.races.length) return h + `<div class="muted">この日の WIN5 の対象レースはまだ届いていません(WIN5 の発売が始まると JRA-VAN から届き、ここに出ます。WIN5 の無い日は出ません)。</div></div>`;
+  if (info.races.length !== 5) return h + `<div class="muted">WIN5 の対象の5レースがそろっていません(${info.races.length}レース分だけ届いています)。そろったら、ここに買い目を出します。</div></div>`;
   h += `<div class="calc win5-src" style="margin-bottom:6px"><span class="chip up" title="JRA-VAN の速報重勝式(WIN5)から(${esc(info.kubun)})">WIN5 の対象レース(JRA-VAN)</span>` +
     (info.cancel ? ` <span class="chip down">この日の WIN5 は中止</span>` : "") +
     (info.carry > 0 ? ` <span class="chip" title="開催日の始めのキャリーオーバー(JRA-VAN)">キャリーオーバー ${info.carry.toLocaleString()}円</span>` : "") + `</div>`;
@@ -7068,14 +7082,20 @@ function renderWin5(date) {
   // 払戻が出ていればその的中の組で(提案の買い目に入っている組の払戻の合計が払戻額。1点100円)、無ければ結果 CSV で当否
   const myPays = plan && info.settled ? info.payouts.filter(p => p.combo.every((u, i) => plan.picks[i].some(x => x.umaban === u))) : [];
   const back = myPays.reduce((t, p) => t + p.yen, 0);
+  // 返還: 締切のあとに取消・除外になった馬の入った組は、買った額が戻る。どの馬か分からないときは収支を出さない(12/29 Codex Rv)
+  const gone = info.races.map(rid => new Set([...(state.races.get(rid) || []).filter(r => num(r["オッズで取消"]) === 1).map(r => num(r.umaban)),
+    ...(state.pays.get(rid) || []).flatMap(r => String(r["返還馬番"] || "").split(",").filter(Boolean).map(Number))]));
+  const refundPts = plan && info.settled && info.refund ? plan.points - plan.picks.reduce((n, ps, i) => n * ps.filter(x => !gone[i].has(x.umaban)).length, 1) : 0;
+  const noNet = info.fail || (info.refund && !gone.some(g => g.size)), got = back + refundPts * 100;
   const allDone = plan && (info.settled || wins.every(Boolean));
   const hit = !allDone ? null : info.settled ? myPays.length > 0 : plan.picks.every((ps, i) => ps.some(x => wins[i].includes(x.umaban)));
   if (plan) h += `<div class="kpis" style="margin:0 0 8px">` +
     kpi(`${(plan.prob * 100).toFixed(plan.prob < 0.01 ? 2 : 1)}% ${win5Mark(plan.prob, Math.min(WIN5_MAX_POINTS, Math.floor(budget / 100)))}`, "5レースとも当たる確率(モデル)") +
     kpi(`${plan.points.toLocaleString()}点`, `${(plan.points * 100).toLocaleString()}円(予算 ${budget.toLocaleString()}円${budget - plan.points * 100 >= 100 ? `・残り ${(budget - plan.points * 100).toLocaleString()}円` : ""})`) +
     (allDone ? kpi(hit ? "的中" : "外れ", info.settled ? "提案の買い目の結果" : "結果(5レースとも結果が出た)") : "") +
-    (allDone && info.settled ? kpi(`${back.toLocaleString()}円`, "払戻(提案の買い目)") +
-      kpi(`${back - plan.points * 100 >= 0 ? "+" : ""}${(back - plan.points * 100).toLocaleString()}円`, "収支(払戻 − 購入額)") : "") + `</div>`;
+    (allDone && info.settled ? (noNet ? kpi("-", info.fail ? "払戻・収支(WIN5 が不成立のため出さない)" : "払戻・収支(返還の対象の馬が分からないため出さない)") :
+      kpi(`${got.toLocaleString()}円`, `払戻(提案の買い目${refundPts ? `。返還 ${refundPts.toLocaleString()}点 ${(refundPts * 100).toLocaleString()}円を含む` : ""})`) +
+      kpi(`${got - plan.points * 100 >= 0 ? "+" : ""}${(got - plan.points * 100).toLocaleString()}円`, "収支(払戻 − 購入額)")) : "") + `</div>`;
   else h += `<div class="muted" style="margin-bottom:6px">${info.races.filter((r, i) => !legs[i]).map(label).join("・")} の予想がまだ無いので、買い目を出せません。</div>`;
   if (plan && closed) h += `<div class="note" style="margin:0 0 6px">${snap ? `発売の締切(1レース目の発走の5分前)の時点の予想(${esc(snap.at)} に残した勝率)で選んだ買い目です。締切のあとの作り直しは使っていません。` :
     `締切の時点の予想が残っていない日なので、今の予想で選び直した買い目です(締切のあとの作り直しが入っていることがあり、当時この欄に出ていた買い目と違うことがあります)。`}</div>`;
@@ -7857,6 +7877,13 @@ function showReloginToast() {
 function driveSessionAlive() {   // login.js の loadSession と同じ見方(残り1分未満は切れたもの)
   try { const x = JSON.parse(sessionStorage.getItem("drive-session") || "null"); return !!x?.token && x.expiresAt - Date.now() > 60000; } catch (e) { return false; }
 }
+function driveViewStale(date, have) {
+  if (!previousBundles.size) return false;
+  return Object.entries(have).some(([kind, at]) => {
+    const x = previousBundles.get(JSON.stringify([date, kind]));
+    return !x || (!!x.sig && x.sig.slice(0, x.sig.lastIndexOf("|")) !== at);
+  });
+}
 function handleDriveCheck(check) {
   const periodic = driveCheckPeriodic;
   driveCheckPeriodic = false;
@@ -7865,6 +7892,8 @@ function handleDriveCheck(check) {
     showReloginToast();
     return;
   }
+  // Drive と端末の控えは同じでも、この画面が前の版のままなら読み直す(別のタブが先に更新したとき・受け渡しだけ失敗したとき)(12/29 Codex Rv)
+  if (check.result === "none" && check.have && driveViewStale(check.date, check.have)) check = {...check, result:"update"};
   if (check.result !== "update") return;
   if (periodic && !check.raceDay) return;   // 数分おきの確認では、開催日以外の「更新しますか？」は出さない
   driveLastCheck = Date.now();

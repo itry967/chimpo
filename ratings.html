@@ -60,16 +60,19 @@ const raceName = r => `${JYO[r[0].slice(8, 10)] || ""}${+r[0].slice(14, 16)}R`;
 const DRIVE = "https://www.googleapis.com/drive/v3/files", ROOT = "10mpZ9x81Q5I1FOyWS3NF9ojLsIDSTMHT";
 function session() { try { const s = JSON.parse(sessionStorage.getItem("drive-session") || "null"); return s?.token && s.expiresAt - Date.now() > 60000 ? s : null; } catch (_) { return null; } }
 class NeedLogin extends Error {}
+class NoAccess extends Error {}   // ログインはできたが、このアカウントではデータが見えない
 async function driveGet(url) {
   const s = session(); if (!s) throw new NeedLogin();
   const r = await fetch(url, { headers: { Authorization: "Bearer " + s.token }, cache: "no-store" });
   if (r.status === 401) { sessionStorage.removeItem("drive-session"); throw new NeedLogin(); }
+  if (r.status === 403 || r.status === 404) throw new NoAccess();
   if (!r.ok) throw Error("Google Drive から読めません (" + r.status + ")");
   return r;
 }
 async function driveFind(parent, name) {
   const p = new URLSearchParams({ q: `'${parent}' in parents and name = '${name}' and trashed = false`, fields: "files(id,name)", pageSize: "10", supportsAllDrives: "true", includeItemsFromAllDrives: "true", corpora: "allDrives" });
   const f = (await (await driveGet(DRIVE + "?" + p)).json()).files || [];
+  if (!f.length) throw new NoAccess();
   if (f.length !== 1) throw Error("レーティング一覧のデータがまだ置かれていません");
   return f[0].id;
 }
@@ -238,14 +241,15 @@ $("#daySel").onchange = e => setDay(e.target.value); $("#raceSel").onchange = e 
 $("#picked").onclick = e => { if (e.target.id === "unpick") setDay(""); };
 
 $("#back").href = LOCAL ? "/viewer/" : "./predictions.html";
+let choose = false;
 async function start() {
   $("#login").hidden = true;
   try {
     const d = await load("list.json"); DATA.rows = Object.fromEntries(TABS.map(t => [t, toRows(d[t])]));
     $("#asof").textContent = `${dayY(d.基準日)} の前日までの走で計算`; draw();
   } catch (e) {
-    const need = e instanceof NeedLogin; $("#login").hidden = !need;
-    $("#status").textContent = need ? "一覧を見るには、予想ビューアで使っている Google アカウントでログインしてください。" : `読み込めませんでした: ${e.message}`; return;
+    const need = e instanceof NeedLogin, no = e instanceof NoAccess; $("#login").hidden = !need && !no; choose = no;
+    $("#status").textContent = need ? "一覧を見るには、予想ビューアで使っている Google アカウントでログインしてください。" : no ? "このアカウントではデータが見つかりません。予想ビューアで使っている Google アカウントを選び直してください。" : `読み込めませんでした: ${e.message}`; return;
   }
   try {
     const r = await load("races.json"), next = DATA["list.json"].基準日, ds = Object.keys(r.日), up = ds.filter(d => d >= next), past = ds.filter(d => d < next).reverse();
@@ -265,7 +269,7 @@ $("#login").onclick = () => {
         if (!u.email) throw Error("アカウントを確認できません");
         sessionStorage.setItem("drive-session", JSON.stringify({ token: a.access_token, email: u.email.toLowerCase(), expiresAt: Date.now() + (Number(a.expires_in) || 3600) * 1000 })); start();
       } catch (e) { $("#status").textContent = e.message; }
-    } }).requestAccessToken();
+    } }).requestAccessToken(choose ? { prompt: "select_account" } : {});
 };
 if (!LOCAL) { const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true; document.head.append(s); }
 start();

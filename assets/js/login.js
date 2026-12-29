@@ -237,11 +237,12 @@ downloadButton.addEventListener("click", async () => {
 
 async function fetchAndTransfer(dates) {
   lastFailedCount = 0;
+  const createdAt = Date.now();   // 取り始めた時刻。途中で止まっていた古いタブの分が、あとから新しい控えを上書きしないように(12/30 Codex Rv 5)
   dates = (Array.isArray(dates) ? dates : [dates]).filter(Boolean);
   const date = [...dates].sort().at(-1);      // 前回取得した日付として覚えるのは一番新しい日
   const bundles = await fetchDayBundles(accessToken, accountEmail, dates);
   status("データの準備が完了しました。画面を開いています…", true);
-  try { await saveTransfer({bundles}); }
+  try { await saveTransfer({bundles, createdAt}); }
   catch (error) { throw new Error(await explainSaveError(error, bundles)); }
   try {
     localStorage.setItem(SCOPE_KEY, JSON.stringify({date}));
@@ -467,7 +468,8 @@ function mergeBundleDays(mine, saved, dates) {
     const kinds = Object.keys(day || {});
     if (!kinds.length || !kinds.every(k => day[k]?.b64) || !keepDateOnDevice(d, dates)) continue;
     // 今回取った日は、保存されている方が新しいときだけそちらを使う(本体とオッズは組のまま)
-    const newer = Object.keys(mine[d] || {}).every(k => day[k] && day[k].modifiedTime >= mine[d][k].modifiedTime);
+    const own = Object.keys(mine[d] || {});
+    const newer = own.every(k => day[k] && day[k].modifiedTime >= mine[d][k].modifiedTime) && (!own.length || own.some(k => day[k].modifiedTime > mine[d][k].modifiedTime));
     if (!dates.includes(d) || newer) out[d] = day;
   }
   return out;

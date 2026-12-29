@@ -94,6 +94,20 @@ const A = "a".repeat(64), B = "b".repeat(64);
     assert.equal(await page.evaluate(() => applyDriveUpdate()), false);
     assert.deepEqual([await horse(), (await kept())[1].split(",").sort().join()], ["合成丁", "p1,p1,t3,t3"]);
 
+    // 1レースだけ予想が壊れた取得も、そのレースだけを消した控えを残さない
+    const half = pack("main", "予想.csv", `race_id,umaban,horse_name,平均_勝率\n${RID},1,合成戊,0.5\n`, B, "t5"), two = JSON.parse(zlib.gunzipSync(Buffer.from(half.b64, "base64")));
+    two.files.push({ p: "予想_x.csv", c: "race_id,umaban,平均_勝率\n2018,1,0.5\n" }); half.b64 = zlib.gzipSync(JSON.stringify(two)).toString("base64");
+    await put([half, odds(B, "t5")]);
+    assert.equal(await page.evaluate(() => applyDriveUpdate()), false);
+    assert.equal(await horse(), "合成丁");
+    // 翌日の前日分だけ揃っていない: 今日の更新は止めない
+    const DAY2 = "20180102", RID2 = "2018010206010101", next = [pack("main", "予想.csv", `race_id,umaban,horse_name,平均_勝率\n${RID2},1,明日甲,0.5\n`, A, "n1", DAY2), pack("odds", "x.csv", "a,b\n1,2\n", B, "n0", DAY2)];
+    await page.evaluate(d => { window.__today = jstTodayYmd; jstTodayYmd = () => d; }, DAY);
+    await put([main("合成己", B, "t6"), odds(B, "t6"), ...next]);
+    assert.equal(await page.evaluate(() => applyDriveUpdate()), true);
+    assert.deepEqual([await horse(), (await kept())[1]], ["合成己", "t6,t6"]);
+    await page.evaluate(() => { jstTodayYmd = window.__today; });
+
     // 買ったあとに取消になった馬券: 返還が決まったら、購入額と払戻の両方に入れる。決まる前は数えない
     const bought = () => page.evaluate(([rid, day]) => {
       state.races.get(rid)[1]["オッズで取消"] = "1";
@@ -104,7 +118,7 @@ const A = "a".repeat(64), B = "b".repeat(64);
     const waiting = await bought();
     assert.doesNotMatch(waiting, /総回収額\(1レース/); assert.match(waiting, /100円<\/div><div class="l">総投資金額\(1点・1レース\)/);   // 返還が決まるまでは、購入額に入れて結果待ち
     const review = () => page.evaluate(rid => { const x = reviewHits(rid, [{ kind: "単勝", t: ["2"], amount: 100 }]); return [x.cost, x.back, x.pending]; }, RID);
-    assert.deepEqual(await review(), [0, 0, 0]);
+    assert.deepEqual(await review(), [0, 0, 1]);   // 返還が決まるまでは精算待ち
     await page.evaluate(rid => state.pays.set(rid, [{ 券種: "単勝", 組み合わせ: "1", 払戻金: "150", 精算区分: "的中", 返還馬番: "2" }]), RID);
     assert.match(await bought(), /総回収額\(1レース。収支 \+0円/);
     assert.deepEqual(await review(), [100, 100, 0]);   // レース回顧も日別ページと同じ
@@ -125,6 +139,8 @@ const A = "a".repeat(64), B = "b".repeat(64);
     const merge = new Function("keepDateOnDevice", login.match(/function mergeBundleDays[\s\S]*?\n}\n/)[0] + "return mergeBundleDays;")(d => d !== "old");
     const day = at => ({ main: { b64: "x", modifiedTime: at }, odds: { b64: "x", modifiedTime: at } });
     assert.deepEqual(merge({ a: day("2") }, { a: day("1"), b: day("1"), old: day("1"), blob: { main: { blob: 1 } } }, ["a"]), { a: day("2"), b: day("1") });
+    const mine = day("2"), size = day("2"); mine.main.size = 1; size.main.size = 2;
+    assert.equal(merge({ a: mine }, { a: size }, ["a"]).a.main.size, 1);   // 時刻が同じなら、いま取った方
     assert.deepEqual(merge({ a: day("1"), b: day("1") }, { a: day("2"), b: day("2") }, ["a"]), { a: day("2"), b: day("2") });
     assert.deepEqual(errors, []);
     console.log("控えの入れ替え・版の食い違い・返還・race_id・WIN5・10場のリンク: 成功");

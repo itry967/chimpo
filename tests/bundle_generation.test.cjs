@@ -17,5 +17,8 @@ const pack = (kind, generation) => ({date:'20000101', kind, b64:zlib.gzipSync(Bu
   await assert.rejects(ctx.expand([pack('main',a),pack('odds',null)]), /揃っていません/);
   await assert.rejects(ctx.expand([pack('main',a)]), /揃っていません/);
   assert.strictEqual((await ctx.expand([pack('main',null)])).length,1);
+  const bad = new Set(), other = {...pack('main',a), date:'20000102', b64:zlib.gzipSync(JSON.stringify({date:'20000102',kind:'main',files:[{p:'x.csv',t:'',c:'x'}]})).toString('base64')};
+  assert.strictEqual((await ctx.expand([pack('main',a),pack('odds',b),other], undefined, bad)).map(f => f.path).join(), 'predictions/20000102/x.csv');
+  assert.deepStrictEqual([...bad], ['20000101']);
   console.log('まとめファイルの版一致: 成功');
 })().catch(e => { console.error(e); process.exitCode = 1; });

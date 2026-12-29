@@ -332,7 +332,7 @@ async function fetchDayBundles(accessToken, accountEmail, dates) {
     console.warn("保存済みのまとめファイルを読み込めません。取り直します:", error);
     return {days:{}};
   });
-  const days = cache.days || {};
+  let days = cache.days || {};
   for (const [i, date] of dates.entries()) {
     const head = dates.length > 1 ? date.slice(4,6) + "/" + date.slice(6,8) + " (" + (i + 1) + "/" + dates.length + "日目) " : "";
     status(head + "データの更新を確認中…", true);
@@ -360,7 +360,7 @@ async function fetchDayBundles(accessToken, accountEmail, dates) {
     if (!Object.keys(days[d] || {}).length) delete days[d];
   }
   try {
-    await saveBundleCache(accountEmail, {days});
+    days = await saveBundleCache(accountEmail, {days}, dates);
     lastCacheSave = "できた";
   } catch (error) {
     lastCacheSave = "失敗(" + (error?.idbName || error?.name || "不明") + "・" + Object.keys(days).length + "日分)";
@@ -457,16 +457,30 @@ async function loadBundleCache(accountEmail) {
     });
   } finally { db.close(); }
 }
-async function saveBundleCache(accountEmail,value) {
-  return idbRetry(() => saveBundleCacheOnce(accountEmail,value));
+// dates: 今回取った日。ほかの日は、取っている間に別のタブが入れた分も残す(12/29 Codex Rv 3)。保存した中身(日付ごと)を返す
+async function saveBundleCache(accountEmail,value,dates) {
+  return idbRetry(() => saveBundleCacheOnce(accountEmail,value,dates));
 }
-async function saveBundleCacheOnce(accountEmail,value) {
+function mergeBundleDays(mine, saved, dates) {
+  const out = {...mine};
+  for (const [d, day] of Object.entries(saved || {})) {
+    const kinds = Object.keys(day || {});
+    if (!kinds.length || !kinds.every(k => day[k]?.b64) || !keepDateOnDevice(d, dates)) continue;
+    // 今回取った日は、保存されている方が新しいときだけそちらを使う(本体とオッズは組のまま)
+    const newer = Object.keys(mine[d] || {}).every(k => day[k] && day[k].modifiedTime >= mine[d][k].modifiedTime);
+    if (!dates.includes(d) || newer) out[d] = day;
+  }
+  return out;
+}
+async function saveBundleCacheOnce(accountEmail,value,dates) {
   const db=await openTransferDb();
   try {
-    await new Promise((resolve,reject) => {
+    return await new Promise((resolve,reject) => {
       const tx=db.transaction("payload","readwrite");
-      tx.objectStore("payload").put({updatedAt:Date.now(),days:value.days||{}},BUNDLE_CACHE_KEY(accountEmail));
-      tx.oncomplete=resolve;
+      const store=tx.objectStore("payload"), key=BUNDLE_CACHE_KEY(accountEmail), saved=store.get(key);
+      let days=value.days||{};
+      saved.onsuccess=() => { days=mergeBundleDays(days,saved.result?.days,dates); store.put({updatedAt:Date.now(),days},key); };
+      tx.oncomplete=() => resolve(days);
       tx.onerror=() => reject(idbError(tx.error,"キャッシュ"));
       tx.onabort=() => reject(idbError(tx.error,"キャッシュ"));
     });
@@ -553,11 +567,10 @@ async function checkForUpdate() {
   const have = cache.days?.[date] || {};
   const same = Object.keys(found).every(kind => have[kind]?.b64 && have[kind].modifiedTime === found[kind].modifiedTime);
   const key = dismissKey(accountEmail, date);
-  // have: 端末の控えの更新時刻。開いている画面がこれより前の版なら、画面の側で読み直す(12/29 Codex Rv)
-  if (same) return {result:"none", date, categories:[], raceDay, dismissKey:key, dismissToken:sig,
-    have:Object.fromEntries(Object.keys(found).map(kind => [kind, have[kind].modifiedTime || ""]))};
-  if (!raceDay && readDismissed(key) === sig) return {result:"none"};
-  return {result:"update", date, categories:[], raceDay, dismissKey:key, dismissToken:sig};
+  if (!raceDay && readDismissed(key) === sig) return {result:"none"};   // 「いいえ」を選んだ版は、控えの有無にかかわらず聞き直さない
+  // have: Drive の今の更新時刻。開いている画面の版と比べて、画面の側で読み直すか・何もしないかを決める(12/29 Codex Rv)
+  return {result:same ? "none" : "update", date, categories:[], raceDay, dismissKey:key, dismissToken:sig,
+    have:Object.fromEntries(Object.keys(found).map(kind => [kind, found[kind].modifiedTime || ""]))};
 }
 
 async function runBackground() {

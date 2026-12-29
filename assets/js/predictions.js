@@ -461,7 +461,9 @@ function openDriveTransferDb() {
   });
 }
 let previousBundles = new Map();
-async function loadBundles(bundles, keepView, timer) {
+let usedBundles = null;   // 直前の読み込みで実際に使ったまとめファイル(版の揃っていない日は、控えの分に差し替えたもの)
+// spare: 前の控えのまとめファイル。過去の1日だけ本体とオッズの版が揃っていないときは、その日だけ控えの分を使い、ほかの日の更新は止めない(12/29 Codex Rv 3)
+async function loadBundles(bundles, keepView, timer, spare = []) {
   const db = await parsedStore("viewer-drive-parsed");
   const next = new Map();
   const keyOf = b => JSON.stringify([b.date, b.kind]);
@@ -492,8 +494,19 @@ async function loadBundles(bundles, keepView, timer) {
   try {
     // 更新は全日分の世代を確認してから一括で反映する。
     const groups = keepView ? [bundles] : loadGroups(bundles, b => b.date);
+    const newest = bundles.map(b => b.date).sort().at(-1), used = [], held = [];
+    const forget = d => { for (const key of next.keys()) if (JSON.parse(key)[0] === d) next.delete(key); };
+    let hasPred = false;
     for (const [i, group] of groups.entries()) {
-      const files = await expandBundles(group, unpack);
+      const bad = new Set(), files = await expandBundles(group, unpack, bad);
+      if (bad.has(newest)) throw new Error(BUNDLE_MISMATCH);
+      used.push(...group.filter(b => !bad.has(b.date)));
+      for (const d of bad) {
+        forget(d); held.push(d);
+        const old = spare.filter(b => b.date === d);
+        try { files.push(...await expandBundles(old, unpack)); used.push(...old); } catch (e) { forget(d); }
+      }
+      hasPred ||= files.some(f => /^予想[_.]/.test(f.name));
       if (keepView && next.size && next.size === previousBundles.size &&
           [...next].every(([key, entry]) => entry.sig && previousBundles.get(key)?.sig === entry.sig)) {
         await loadFiles([], true);
@@ -505,6 +518,10 @@ async function loadBundles(bundles, keepView, timer) {
       if (!i) timer("first");
       if (i + 1 < groups.length) await new Promise(resolve => setTimeout(resolve, 20));
     }
+    // 予想の CSV はあるのに1レースも読めなかった取得は、失敗として扱い、前の控えと入れ替えない
+    if (hasPred && !state.races.size) throw new Error("予想の CSV を読めませんでした。少し待って再取得してください。");
+    usedBundles = used;
+    if (held.length && !PERIOD_WORKER) showDriveToast(held.map(d => `${+d.slice(4, 6)}/${+d.slice(6, 8)}`).join("・") + " の分は予想とオッズの更新が揃っていないため、前のデータのままです(その日を選んで取り直せます)", {hideAfter:10000});
     previousBundles = next;
     pruneRows(db, new Set(next.keys()));
     updateRaceStatus();
@@ -527,13 +544,17 @@ async function consumeDriveTransfer(keepView = false) {
     const pending = await store("readonly", st => st.get("pending"));
     if (!pending) return await showDrivePayload(await store("readonly", st => st.get("cache")), keepView, timer);
     // 読んでいる間に別の取得が入れ替えた分は、消したり上書きしたりしない
+    const before = await store("readonly", st => st.get("cache"));
     const settle = keep => store("readwrite", st => {
-      if (keep) st.put(pending, "cache");
+      // 先に取得を始めた別のタブがあとから終わっても、新しい控えを古い版に戻さない(12/29 Codex Rv 3)
+      if (keep) { const held = st.get("cache"); held.onsuccess = () => {
+        if (!(held.result?.createdAt > pending.createdAt)) st.put(pending.bundles && usedBundles ? {...pending, bundles:usedBundles} : pending, "cache");
+      }; }
       const now = st.get("pending");
       now.onsuccess = () => { if (now.result?.createdAt === pending.createdAt) st.delete("pending"); };
     }).catch(e => console.warn("取得したデータの控えを入れ替えられませんでした:", e));
     let shown;
-    try { shown = await showDrivePayload(pending, keepView, timer); }
+    try { shown = await showDrivePayload(pending, keepView, timer, before?.bundles || []); }
     catch (error) {
       await settle(false);
       const cached = keepView ? null : await store("readonly", st => st.get("cache"));
@@ -545,10 +566,10 @@ async function consumeDriveTransfer(keepView = false) {
     return shown;
   } finally { db.close(); }
 }
-async function showDrivePayload(payload, keepView, timer) {
+async function showDrivePayload(payload, keepView, timer, spare) {
   if (Array.isArray(payload?.bundles)) {
     document.getElementById("status").textContent = "データを読み込み中…";
-    try { return await loadBundles(payload.bundles, keepView, timer); }
+    try { return await loadBundles(payload.bundles, keepView, timer, spare); }
     finally { timer("total"); }
   }
   if (!payload?.files?.length) return false;
@@ -577,7 +598,8 @@ async function showDrivePayload(payload, keepView, timer) {
 }
 // 1日分のまとめファイル(gzip の JSON。index.html が Drive から取る。2026-11-15 から)を、CSV 1件ずつの形に戻す。
 // 形は {date, kind, files: [{p: 日付のフォルダからのパス, t: CSV の更新時刻, c: CSV の中身}]}
-async function expandBundles(bundles, unpack = (b, read) => read()) {
+// bad を渡すと、本体とオッズの版が揃っていない日を bad に入れて、その日の分だけを除いて返す(渡さなければエラー)
+async function expandBundles(bundles, unpack = (b, read) => read(), bad = null) {
   if (typeof DecompressionStream === "undefined") {
     throw new Error("このブラウザは圧縮したデータを戻せません。iPhone は iOS 16.4 以降、または新しいブラウザでお試しください。");
   }
@@ -598,14 +620,15 @@ async function expandBundles(bundles, unpack = (b, read) => read()) {
       out.push({ name: f.p.split("/").pop(), path: "predictions/" + date + "/" + f.p, modifiedTime: f.t, generation: data.generation || "", size: f.size ?? f.c.length, rows: f.rows });
     }
   }
-  for (const entries of versions.values()) {
+  for (const [date, entries] of versions) {
     if ([...entries.values()].some(Boolean)) {
       const main = entries.get('main'), odds = entries.get('odds');
-      if (!/^[0-9a-f]{64}$/.test(main || '') || main !== odds) throw new Error("予想とオッズの更新がまだ揃っていません。少し待って再取得してください。");
+      if (!/^[0-9a-f]{64}$/.test(main || '') || main !== odds) { if (!bad) throw new Error(BUNDLE_MISMATCH); bad.add(date); }
     }
   }
-  return out;
+  return bad?.size ? out.filter(f => !bad.has(f.path.split("/")[1])) : out;
 }
+const BUNDLE_MISMATCH = "予想とオッズの更新がまだ揃っていません。少し待って再取得してください。";
 async function clearDriveTransferCache() {
   previousBundles.clear();
   const parsed = await parsedStore("viewer-drive-parsed");
@@ -1513,7 +1536,8 @@ function calcTicketResults(rid, kind, tickets) {
   return { rows, cost: tickets.reduce((s, r) => s + r.a, 0), back: rows.reduce((s, r) => s + (r.back || 0), 0) };
 }
 function reviewHits(rid, tickets) {
-  tickets = tickets.filter(x => ticketEligible(state.races.get(rid), x));
+  // 取消の馬の入った買い目も、返還が決まったら入れる(日別ページの集計と同じ)
+  tickets = tickets.filter(x => ticketEligible(state.races.get(rid), x) || ticketSettlement(rid, x.kind, x.t, 100).status === "返還");
   let cost = 0, back = 0, hit = 0, n = 0, pending = 0;
   for (const x of tickets) {
     const amt = num(x.amount) || 0;
@@ -4724,10 +4748,15 @@ function savedMode() { try { return localStorage.getItem("keiba-viewer:alloc") |
 function saveMode(v) { state.alloc = v; try { localStorage.setItem("keiba-viewer:alloc", v); } catch (e) {} }
 
 function activeRows(rows) { return rows.filter(r => num(r["オッズで取消"]) !== 1); }
+function paidThird(rid) {
+  const third = (state.results?.get(rid) || []).filter(r => num(r["着順"]) === 3).map(r => num(r["馬番"]));
+  return third.length > 0 && (state.pays?.get(rid) || []).some(r => r["券種"] === "複勝" && r["精算区分"] !== "返還" && num(r["払戻金"]) > 0 && third.includes(num(r["組み合わせ"])));
+}
 function placeCount(rows) {
   const active = activeRows(rows), values = active.map(r => num(r["複勝着払キー"]));
   if (!active.length) return null;
-  if (active.every(r => !("複勝着払キー" in r))) return active.length < 5 ? 0 : active.length < 8 ? 2 : 3;
+  // 着払の列が無い前の日は頭数から。発売のあとの取消で7頭以下になったレースは3着まで払うので、3着の馬に払戻があれば3着まで(通期の集計と同じ。12/29 Codex Rv 3)
+  if (active.every(r => !("複勝着払キー" in r))) return paidThird(active[0].race_id) ? 3 : active.length < 5 ? 0 : active.length < 8 ? 2 : 3;
   if (active.some(r => !("複勝着払キー" in r)) || values.some(v => v == null || ![0, 2, 3].includes(v) || v !== values[0])) return null;
   return values[0];
 }
@@ -5832,12 +5861,13 @@ function renderDayPage(date) {
     const { p, o } = ticketValue(x.rid, x.kind, x.t, tc);
     const s = ticketSettlement(x.rid, x.kind, x.t, x.amount);
     const excluded = s.status === "返還" ? "" : ticketExclusion(state.races.get(x.rid), x);   // 返還が決まった馬券は、購入額にも払戻にも入れる(12/29 Codex Rv)
+    const out = !!excluded && excluded !== "取消扱い";   // 買ったあとの取消は、返還が決まるまで結果待ちとして購入額に数える(12/29 Codex Rv 3)
     const settled = !excluded && s.back != null;
     const back = settled ? s.back : null;
-    if (!excluded) cost += x.amount; if (!excluded && x.amount > 0) allRaces.add(x.rid);
+    if (!out) cost += x.amount; if (!out && x.amount > 0) allRaces.add(x.rid);
     if (p != null && o) { evBack += p * o * x.amount; evCost += x.amount; }
     if (settled && x.amount > 0) { setCost += x.amount; setBack += back; setRaces.add(x.rid); }
-    return { ...x, i, p, o, settled, back, excluded, settlement: s };
+    return { ...x, i, p, o, settled, back, excluded, out, settlement: s };
   }).sort((a, b) => a.rid.localeCompare(b.rid) || a.i - b.i);
   h += `<div class="card day-fold" data-sec="bought"><h3>購入した馬券</h3>`;
   // 買い目編集モード(11/28 ユーザーの指示): ✓のときだけ金額の変更・×で消すができる
@@ -5846,7 +5876,7 @@ function renderDayPage(date) {
   else {
     // 並び: 総投資金額 → 期待値(予想の上の見込み。結果ではない)→ 実際の結果(払戻の CSV)。期待値と結果は枠で分けて見出しを付ける
     h += `<div class="bought-kpis">` +
-      `<div class="kpis">` + kpi(`${cost.toLocaleString()}円`, `総投資金額(${rows.filter(x => x.amount > 0 && !x.excluded).length}点・${allRaces.size}レース。取消等は集計外)`) + `</div>` +
+      `<div class="kpis">` + kpi(`${cost.toLocaleString()}円`, `総投資金額(${rows.filter(x => x.amount > 0 && !x.out).length}点・${allRaces.size}レース${rows.some(x => x.out) ? "。出走馬・発売条件を確認できない馬券は集計外" : ""})`) + `</div>` +
       `<div class="kgroup kg-ev"><div class="kg-h">期待値(予想の上の見込み。結果ではない)</div><div class="kpis">` +
       kpi(evCost ? `${Math.round(evBack).toLocaleString()}円` : "-", `払戻の期待値${evCost < cost ? `(オッズのある ${evCost.toLocaleString()}円分)` : ""}`) +
       kpi(evCost ? `<span class="${evBack / evCost >= 1 ? "hi" : ""}">${fix(evBack / evCost * 100)}%</span>` : "-", "回収率の期待値") + `</div></div>` +
@@ -5860,9 +5890,9 @@ function renderDayPage(date) {
     const bs = state.boughtSort || { k: "race", dir: 1 };
     const raceSum = new Map(), raceBack = new Map(), jyoSum = new Map(), jyoOf = rid => rid.slice(0, 8) + rid.slice(8, 10);
     for (const r of rows) {
-      raceSum.set(r.rid, (raceSum.get(r.rid) || 0) + (r.excluded ? 0 : r.amount || 0));
+      raceSum.set(r.rid, (raceSum.get(r.rid) || 0) + (r.out ? 0 : r.amount || 0));
       if (r.settled) raceBack.set(r.rid, (raceBack.get(r.rid) || 0) + (r.back || 0));
-      jyoSum.set(jyoOf(r.rid), (jyoSum.get(jyoOf(r.rid)) || 0) + (r.excluded ? 0 : r.amount || 0));
+      jyoSum.set(jyoOf(r.rid), (jyoSum.get(jyoOf(r.rid)) || 0) + (r.out ? 0 : r.amount || 0));
     }
     const rowVal = r => bs.k === "res" ? (r.settled ? r.back || 0 : -1) : bs.k === "amt" ? r.amount || 0 : 0;
     const raceVal = rid => bs.k === "res" ? (raceBack.has(rid) ? raceBack.get(rid) : -1) : bs.k === "amt" || bs.k === "rsum" ? raceSum.get(rid) || 0 : 0;
@@ -5880,7 +5910,7 @@ function renderDayPage(date) {
     rows.forEach((r, k) => {
       const lower = r.kind === "複勝" || r.kind === "ワイド", sep = CALC_KINDS[r.kind]?.[1] && r.t.length > 1 ? "→" : "-";
       const cRace = first(k, kRace) ? `<td class="bform" rowspan="${span(k, kRace)}">${raceLink(r.rid)}${state.boughtEdit ? `<div style="margin-top:4px"><button class="boughtRaceDel" data-rid="${r.rid}" title="このレースの購入した馬券をまとめて一覧から消す">まとめて消す</button></div>` : ""}</td>` : "";
-      const cForm = first(k, kForm) ? `<td class="bform" rowspan="${span(k, kForm)}">${r.form ? esc(r.form).replace(/ \/ /g, "<br>") : `<span class="dim">-</span>`}${span(k, kForm) > 1 ? `<div class="dim">${rows.slice(k, k + span(k, kForm)).filter(x => !x.excluded).length}点</div>` : ""}</td>` : "";
+      const cForm = first(k, kForm) ? `<td class="bform" rowspan="${span(k, kForm)}">${r.form ? esc(r.form).replace(/ \/ /g, "<br>") : `<span class="dim">-</span>`}${span(k, kForm) > 1 ? `<div class="dim">${rows.slice(k, k + span(k, kForm)).filter(x => !x.out).length}点</div>` : ""}</td>` : "";
       const rb = raceBack.get(r.rid);
       const cRsum = first(k, kRace) ? `<td class="n bform" rowspan="${span(k, kRace)}"><b>${(raceSum.get(r.rid) || 0).toLocaleString()}円</b>${rb != null ? `<div class="${rb ? "hi" : "dim"}">払戻 ${Math.round(rb).toLocaleString()}円</div>` : ""}</td>` : "";
       const cJyo = first(k, kJyo) ? `<td class="n bform" rowspan="${span(k, kJyo)}">${(jyoSum.get(jyoOf(r.rid)) || 0).toLocaleString()}円<div class="dim">${esc(JYO[r.rid.slice(8, 10)] || "")}</div></td>` : "";
@@ -7086,13 +7116,15 @@ function renderWin5(date) {
   const gone = info.races.map(rid => new Set([...(state.races.get(rid) || []).filter(r => num(r["オッズで取消"]) === 1).map(r => num(r.umaban)),
     ...(state.pays.get(rid) || []).flatMap(r => String(r["返還馬番"] || "").split(",").filter(Boolean).map(Number))]));
   const refundPts = plan && info.settled && info.refund ? plan.points - plan.picks.reduce((n, ps, i) => n * ps.filter(x => !gone[i].has(x.umaban)).length, 1) : 0;
-  const noNet = info.fail || (info.refund && !gone.some(g => g.size)), got = back + refundPts * 100;
+  // 返還の対象は、5レースとも払戻の CSV(返還馬番)が届いてはじめて全部分かる。1レース分だけで収支を決めない(12/29 Codex Rv 3)
+  const goneKnown = info.races.every(rid => (state.pays.get(rid) || []).some(r => "返還馬番" in r && r["精算区分"] !== "未確認" && r["券種"] !== "枠連"));
+  const noNet = info.fail || (info.refund && !goneKnown), got = back + refundPts * 100;
   const allDone = plan && (info.settled || wins.every(Boolean));
   const hit = !allDone ? null : info.settled ? myPays.length > 0 : plan.picks.every((ps, i) => ps.some(x => wins[i].includes(x.umaban)));
   if (plan) h += `<div class="kpis" style="margin:0 0 8px">` +
     kpi(`${(plan.prob * 100).toFixed(plan.prob < 0.01 ? 2 : 1)}% ${win5Mark(plan.prob, Math.min(WIN5_MAX_POINTS, Math.floor(budget / 100)))}`, "5レースとも当たる確率(モデル)") +
     kpi(`${plan.points.toLocaleString()}点`, `${(plan.points * 100).toLocaleString()}円(予算 ${budget.toLocaleString()}円${budget - plan.points * 100 >= 100 ? `・残り ${(budget - plan.points * 100).toLocaleString()}円` : ""})`) +
-    (allDone ? kpi(hit ? "的中" : "外れ", info.settled ? "提案の買い目の結果" : "結果(5レースとも結果が出た)") : "") +
+    (allDone ? kpi(hit ? "的中" : info.settled && info.fail ? "不成立" : info.settled && noNet ? "未確定" : refundPts && refundPts === plan.points ? "返還" : "外れ", info.settled ? "提案の買い目の結果" : "結果(5レースとも結果が出た)") : "") +
     (allDone && info.settled ? (noNet ? kpi("-", info.fail ? "払戻・収支(WIN5 が不成立のため出さない)" : "払戻・収支(返還の対象の馬が分からないため出さない)") :
       kpi(`${got.toLocaleString()}円`, `払戻(提案の買い目${refundPts ? `。返還 ${refundPts.toLocaleString()}点 ${(refundPts * 100).toLocaleString()}円を含む` : ""})`) +
       kpi(`${got - plan.points * 100 >= 0 ? "+" : ""}${(got - plan.points * 100).toLocaleString()}円`, "収支(払戻 − 購入額)")) : "") + `</div>`;
@@ -7878,10 +7910,19 @@ function driveSessionAlive() {   // login.js の loadSession と同じ見方(残
   try { const x = JSON.parse(sessionStorage.getItem("drive-session") || "null"); return !!x?.token && x.expiresAt - Date.now() > 60000; } catch (e) { return false; }
 }
 function driveViewStale(date, have) {
-  if (!previousBundles.size) return false;
+  // まとめファイルをまだ1つも読めていない: 何も出ていないか、前の形の控えを出しているなら読み直す(手で入れた CSV は上書きしない)
+  if (!previousBundles.size) return !state.races.size || state.loaded.size > 0;
   return Object.entries(have).some(([kind, at]) => {
     const x = previousBundles.get(JSON.stringify([date, kind]));
     return !x || (!!x.sig && x.sig.slice(0, x.sig.lastIndexOf("|")) !== at);
+  });
+}
+// この画面が、Drive の今の版をもう出しているか(中身まで確かめられたときだけ true)
+function driveViewCurrent(date, have) {
+  const kinds = Object.entries(have || {});
+  return kinds.length > 0 && kinds.every(([kind, at]) => {
+    const x = previousBundles.get(JSON.stringify([date, kind]));
+    return !!x?.sig && x.sig.slice(0, x.sig.lastIndexOf("|")) === at;
   });
 }
 function handleDriveCheck(check) {
@@ -7895,6 +7936,7 @@ function handleDriveCheck(check) {
   // Drive と端末の控えは同じでも、この画面が前の版のままなら読み直す(別のタブが先に更新したとき・受け渡しだけ失敗したとき)(12/29 Codex Rv)
   if (check.result === "none" && check.have && driveViewStale(check.date, check.have)) check = {...check, result:"update"};
   if (check.result !== "update") return;
+  if (driveViewCurrent(check.date, check.have)) return;   // 端末への控えの保存だけ失敗しているとき、同じ版を取り直し続けない(12/29 Codex Rv 3)
   if (periodic && !check.raceDay) return;   // 数分おきの確認では、開催日以外の「更新しますか？」は出さない
   driveLastCheck = Date.now();
   const params = new URLSearchParams({auto:"1", date:check.date, categories:check.categories.join(",")});

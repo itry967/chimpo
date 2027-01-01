@@ -488,7 +488,9 @@ async function loadBundles(bundles, keepView, timer, spare = []) {
       data => data?.date === b.date && data.kind === b.kind && Array.isArray(data.files) &&
         data.files.length && data.files.every(f => typeof f?.p === "string" && f.p &&
           Number.isSafeInteger(f.size) && f.size >= 0 && validRows(f.rows, f.columns)));
-    next.set(key, {sig, value});
+    // 旧版の受け渡しにもある圧縮済みの中身からバイト数を求める。
+    const size = b.blob?.size ?? (b.b64.length * 3 / 4 - (b.b64.endsWith("==") ? 2 : b.b64.endsWith("=") ? 1 : 0));
+    next.set(key, {sig, value, size});
     return value;
   }
   try {
@@ -498,7 +500,7 @@ async function loadBundles(bundles, keepView, timer, spare = []) {
     const dates = bundles.map(b => b.date).sort(), newest = dates.includes(jstTodayYmd()) ? jstTodayYmd() : dates.at(-1), used = [], held = [];
     const forget = d => { for (const key of next.keys()) if (JSON.parse(key)[0] === d) next.delete(key); };
     for (const [i, group] of groups.entries()) {
-      const bad = new Set(), files = await expandBundles(group, unpack, bad);
+      const bad = new Set(), files = await expandBundles(group, unpack, bad, newest);
       if (bad.has(newest)) throw new Error(BUNDLE_MISMATCH);
       used.push(...group.filter(b => !bad.has(b.date)));
       for (const d of bad) {
@@ -508,6 +510,7 @@ async function loadBundles(bundles, keepView, timer, spare = []) {
       }
       if (keepView && next.size && next.size === previousBundles.size &&
           [...next].every(([key, entry]) => entry.sig && previousBundles.get(key)?.sig === entry.sig)) {
+        usedBundles = used;
         await loadFiles([], true);
         updateRaceStatus();
         return true;
@@ -542,14 +545,32 @@ async function consumeDriveTransfer(keepView = false) {
     if (!pending) return await showDrivePayload(await store("readonly", st => st.get("cache")), keepView, timer);
     // 読んでいる間に別の取得が入れ替えた分は、消したり上書きしたりしない
     const before = await store("readonly", st => st.get("cache"));
+    // 端末の時計が戻ったときは、先の時刻が付いた控えを新しいとみなさない
+    const newerCache = held => held?.createdAt >= pending.createdAt && held.createdAt <= Date.now();
     const settle = keep => store("readwrite", st => {
-      // 先に取得を始めた別のタブがあとから終わっても、新しい控えを古い版に戻さない(12/29 Codex Rv 3)
-      if (keep) { const held = st.get("cache"); held.onsuccess = () => {
-        if (!(held.result?.createdAt > pending.createdAt)) st.put(pending.bundles && usedBundles ? {...pending, bundles:usedBundles} : pending, "cache");
-      }; }
-      const now = st.get("pending");
-      now.onsuccess = () => { if (now.result?.createdAt === pending.createdAt) st.delete("pending"); };
+      const held = keep && st.get("cache"), now = st.get("pending");
+      now.onsuccess = () => {
+        const current = now.result;
+        if (!current) return;
+        const sameTime = current.createdAt === pending.createdAt;
+        // 古い取得ページは同じミリ秒の別の組も置ける。読んだ組だけを確定・削除する。
+        if (sameTime && (pending.bundles || current.bundles)) {
+          if (!pending.bundles || !current.bundles || pending.bundles.length !== current.bundles.length ||
+              !pending.bundles.every((b, i) => {
+                const c = current.bundles[i];
+                return b.date === c.date && b.kind === c.kind && b.modifiedTime === c.modifiedTime && b.b64 === c.b64;
+              })) return;
+        }
+        if (keep && !newerCache(held.result)) {
+          st.put(pending.bundles && usedBundles ? {...pending, bundles:usedBundles} : pending, "cache");
+        }
+        if (sameTime) st.delete("pending");
+      };
     }).catch(e => console.warn("取得したデータの控えを入れ替えられませんでした:", e));
+    if (newerCache(before)) {
+      await settle(false);
+      return await showDrivePayload(before, keepView, timer);
+    }
     let shown;
     try { shown = await showDrivePayload(pending, keepView, timer, before?.bundles || []); }
     catch (error) {
@@ -596,13 +617,13 @@ async function showDrivePayload(payload, keepView, timer, spare) {
 // 1日分のまとめファイル(gzip の JSON。index.html が Drive から取る。2026-11-15 から)を、CSV 1件ずつの形に戻す。
 // 形は {date, kind, files: [{p: 日付のフォルダからのパス, t: CSV の更新時刻, c: CSV の中身}]}
 // bad を渡すと、本体とオッズの版が揃っていない日を bad に入れて、その日の分だけを除いて返す(渡さなければエラー)
-async function expandBundles(bundles, unpack = (b, read) => read(), bad = null) {
+async function expandBundles(bundles, unpack = (b, read) => read(), bad = null, requiredDate = null) {
   if (typeof DecompressionStream === "undefined") {
     throw new Error("このブラウザは圧縮したデータを戻せません。iPhone は iOS 16.4 以降、または新しいブラウザでお試しください。");
   }
   const out = [], versions = new Map();
-  for (const b of bundles) {
-    if (!b.blob && !b.b64) continue;   // 中身の無い分(前の版のキャッシュ)は飛ばす
+  async function expandOne(b) {
+    if (!b.blob && !b.b64) return;   // 中身の無い分(前の版のキャッシュ)は飛ばす
     const data = await unpack(b, async () => {
       const text = await new Response((b.blob || new Blob([Uint8Array.from(atob(b.b64), ch => ch.charCodeAt(0))])).stream().pipeThrough(new DecompressionStream("gzip"))).text();
       return JSON.parse(text);
@@ -614,9 +635,21 @@ async function expandBundles(bundles, unpack = (b, read) => read(), bad = null) 
     if (entries.has(kind)) throw new Error("まとめファイルの種類が重複しています。");
     entries.set(kind, data.generation || null); versions.set(date, entries);
     // 予想の CSV が1つでも壊れていれば、その日は版が揃っていないのと同じに扱う(壊れたレースだけが消えた控えを残さない。12/30 Codex Rv 5)
-    if ((data.files || []).some(f => /(^|\/)予想[_.][^/]*$/.test(f.p) && f.rows?.some(r => !/^\d{16}$/.test(r.race_id || "")))) entries.set("broken", "broken");
     for (const f of data.files || []) {
+      if (/(^|\/)予想[_.][^/]*$/.test(f.p)) {
+        const rows = f.rows ?? parseCSV(f.c), first = rows[0];
+        if (!first || !Object.hasOwn(first, "平均_勝率") || !/^\d{16}$/.test(first.race_id || "") ||
+            rows.some(r => r.race_id !== first.race_id)) entries.set("broken", "broken");
+      }
       out.push({ name: f.p.split("/").pop(), path: "predictions/" + date + "/" + f.p, modifiedTime: f.t, generation: data.generation || "", size: f.size ?? f.c.length, rows: f.rows });
+    }
+  }
+  for (const b of bundles) {
+    if (bad?.has(b.date)) continue;
+    try { await expandOne(b); }
+    catch (error) {
+      if (!bad || !b.date || b.date === requiredDate) throw error;
+      bad.add(b.date);
     }
   }
   for (const [date, entries] of versions) {
@@ -7909,20 +7942,24 @@ function showReloginToast() {
 function driveSessionAlive() {   // login.js の loadSession と同じ見方(残り1分未満は切れたもの)
   try { const x = JSON.parse(sessionStorage.getItem("drive-session") || "null"); return !!x?.token && x.expiresAt - Date.now() > 60000; } catch (e) { return false; }
 }
-function driveViewStale(date, have) {
+function driveBundleMatches(entry, at, size) {
+  return !!entry && (!entry.sig || entry.sig.slice(0, entry.sig.lastIndexOf("|")) === at) &&
+    (size == null || entry.size === Number(size));
+}
+function driveViewStale(date, have, sizes) {
   // まとめファイルをまだ1つも読めていない: 何も出ていないか、前の形の控えを出しているなら読み直す(手で入れた CSV は上書きしない)
   if (!previousBundles.size) return !state.races.size || state.loaded.size > 0;
   return Object.entries(have).some(([kind, at]) => {
     const x = previousBundles.get(JSON.stringify([date, kind]));
-    return !x || (!!x.sig && x.sig.slice(0, x.sig.lastIndexOf("|")) !== at);
+    return !driveBundleMatches(x, at, sizes?.[kind]);
   });
 }
 // この画面が、Drive の今の版をもう出しているか(中身まで確かめられたときだけ true)
-function driveViewCurrent(date, have) {
+function driveViewCurrent(date, have, sizes) {
   const kinds = Object.entries(have || {});
   return kinds.length > 0 && kinds.every(([kind, at]) => {
     const x = previousBundles.get(JSON.stringify([date, kind]));
-    return !!x?.sig && x.sig.slice(0, x.sig.lastIndexOf("|")) === at;
+    return !!x?.sig && driveBundleMatches(x, at, sizes?.[kind]);
   });
 }
 function handleDriveCheck(check) {
@@ -7934,9 +7971,9 @@ function handleDriveCheck(check) {
     return;
   }
   // Drive と端末の控えは同じでも、この画面が前の版のままなら読み直す(別のタブが先に更新したとき・受け渡しだけ失敗したとき)(12/29 Codex Rv)
-  if (check.result === "none" && check.have && driveViewStale(check.date, check.have)) check = {...check, result:"update"};
+  if (check.result === "none" && check.have && driveViewStale(check.date, check.have, check.sizes)) check = {...check, result:"update"};
   if (check.result !== "update") return;
-  if (driveViewCurrent(check.date, check.have)) return;   // 端末への控えの保存だけ失敗しているとき、同じ版を取り直し続けない(12/29 Codex Rv 3)
+  if (driveViewCurrent(check.date, check.have, check.sizes)) return;   // 端末への控えの保存だけ失敗しているとき、同じ版を取り直し続けない(12/29 Codex Rv 3)
   if (periodic && !check.raceDay) return;   // 数分おきの確認では、開催日以外の「更新しますか？」は出さない
   driveLastCheck = Date.now();
   const params = new URLSearchParams({auto:"1", date:check.date, categories:check.categories.join(",")});

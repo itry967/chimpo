@@ -325,7 +325,10 @@ async function listDayBundles(accessToken, date) {
   return found;
 }
 function bundleSignature(found) {
-  return Object.keys(BUNDLE_NAMES).map(kind => kind + ":" + (found[kind]?.modifiedTime || "")).join("|");
+  return Object.keys(BUNDLE_NAMES).map(kind => kind + ":" + (found[kind]?.modifiedTime || "") + ":" + (found[kind]?.size ?? "")).join("|");
+}
+function sameBundle(cached, item) {
+  return !!cached?.b64 && cached.modifiedTime === item.modifiedTime && Number(cached.size || 0) === Number(item.size || 0);
 }
 
 async function fetchDayBundles(accessToken, accountEmail, dates) {
@@ -333,7 +336,7 @@ async function fetchDayBundles(accessToken, accountEmail, dates) {
     console.warn("保存済みのまとめファイルを読み込めません。取り直します:", error);
     return {days:{}};
   });
-  let days = cache.days || {};
+  let days = {...cache.days};
   for (const [i, date] of dates.entries()) {
     const head = dates.length > 1 ? date.slice(4,6) + "/" + date.slice(6,8) + " (" + (i + 1) + "/" + dates.length + "日目) " : "";
     status(head + "データの更新を確認中…", true);
@@ -344,7 +347,7 @@ async function fetchDayBundles(accessToken, accountEmail, dates) {
     status(head + "データを取得中… 0/" + kinds.length, true);
     for (const kind of kinds) {
       const item = found[kind], old = days[date]?.[kind];
-      if (old?.b64 && old.modifiedTime === item.modifiedTime && Number(old.size || 0) === Number(item.size || 0)) {
+      if (sameBundle(old, item)) {
         day[kind] = old;
       } else {
         // iPhone の Safari は、保存場所に入れたファイル(Blob)を後で読むと NotFoundError になることがあるので、取ったらすぐ文字にして持つ(11/23)
@@ -361,7 +364,7 @@ async function fetchDayBundles(accessToken, accountEmail, dates) {
     if (!Object.keys(days[d] || {}).length) delete days[d];
   }
   try {
-    days = await saveBundleCache(accountEmail, {days}, dates);
+    days = await saveBundleCache(accountEmail, {days}, dates, cache.days);
     lastCacheSave = "できた";
   } catch (error) {
     lastCacheSave = "失敗(" + (error?.idbName || error?.name || "不明") + "・" + Object.keys(days).length + "日分)";
@@ -459,10 +462,10 @@ async function loadBundleCache(accountEmail) {
   } finally { db.close(); }
 }
 // dates: 今回取った日。ほかの日は、取っている間に別のタブが入れた分も残す(12/29 Codex Rv 3)。保存した中身(日付ごと)を返す
-async function saveBundleCache(accountEmail,value,dates) {
-  return idbRetry(() => saveBundleCacheOnce(accountEmail,value,dates));
+async function saveBundleCache(accountEmail,value,dates,previous) {
+  return idbRetry(() => saveBundleCacheOnce(accountEmail,value,dates,previous));
 }
-function mergeBundleDays(mine, saved, dates) {
+function mergeBundleDays(mine, saved, dates, previous) {
   const out = {...mine};
   for (const [d, day] of Object.entries(saved || {})) {
     const kinds = Object.keys(day || {});
@@ -470,18 +473,22 @@ function mergeBundleDays(mine, saved, dates) {
     // 今回取った日は、保存されている方が新しいときだけそちらを使う(本体とオッズは組のまま)
     const own = Object.keys(mine[d] || {});
     const newer = own.every(k => day[k] && day[k].modifiedTime >= mine[d][k].modifiedTime) && (!own.length || own.some(k => day[k].modifiedTime > mine[d][k].modifiedTime));
-    if (!dates.includes(d) || newer) out[d] = day;
+    // 本体が同一で、取得開始後に別タブがオッズを追加・更新した場合も組のまま残す。
+    const addedOdds = !mine[d]?.odds && day.odds && day.main?.modifiedTime === mine[d]?.main?.modifiedTime &&
+      day.main?.b64 === mine[d]?.main?.b64 && (day.odds.modifiedTime !== previous?.[d]?.odds?.modifiedTime ||
+      day.odds.b64 !== previous?.[d]?.odds?.b64);
+    if (!dates.includes(d) || newer || addedOdds) out[d] = day;
   }
   return out;
 }
-async function saveBundleCacheOnce(accountEmail,value,dates) {
+async function saveBundleCacheOnce(accountEmail,value,dates,previous) {
   const db=await openTransferDb();
   try {
     return await new Promise((resolve,reject) => {
       const tx=db.transaction("payload","readwrite");
       const store=tx.objectStore("payload"), key=BUNDLE_CACHE_KEY(accountEmail), saved=store.get(key);
       let days=value.days||{};
-      saved.onsuccess=() => { days=mergeBundleDays(days,saved.result?.days,dates); store.put({updatedAt:Date.now(),days},key); };
+      saved.onsuccess=() => { days=mergeBundleDays(days,saved.result?.days,dates,previous); store.put({updatedAt:Date.now(),days},key); };
       tx.oncomplete=() => resolve(days);
       tx.onerror=() => reject(idbError(tx.error,"キャッシュ"));
       tx.onabort=() => reject(idbError(tx.error,"キャッシュ"));
@@ -507,7 +514,15 @@ async function saveTransferOnce(payload) {
   try {
     await new Promise((resolve,reject) => {
       const tx=db.transaction("payload","readwrite");
-      tx.objectStore("payload").put({createdAt:Date.now(),...payload},"pending");
+      const store = tx.objectStore("payload"), pending = store.get("pending"), cache = store.get("cache");
+      const createdAt = payload.createdAt ?? Date.now();
+      cache.onsuccess = () => {
+        // 比較と保存は同じトランザクションで行う。同時刻なら先に受け付けた分を残す。
+        // 端末の時計が戻ったときは、先の時刻が付いた控えを新しいとみなさない(更新が止まり続けないように)。
+        const newer = held => held?.createdAt >= createdAt && held.createdAt <= Date.now();
+        if (newer(pending.result) || newer(cache.result)) return;
+        store.put({...payload, createdAt}, "pending");
+      };
       tx.oncomplete=resolve;
       tx.onerror=() => reject(idbError(tx.error,"ビューアへの受け渡し"));
       tx.onabort=() => reject(idbError(tx.error,"ビューアへの受け渡し"));
@@ -567,11 +582,12 @@ async function checkForUpdate() {
   const sig = bundleSignature(found);
   const cache = await loadBundleCache(accountEmail).catch(() => ({days:{}}));
   const have = cache.days?.[date] || {};
-  const same = Object.keys(found).every(kind => have[kind]?.b64 && have[kind].modifiedTime === found[kind].modifiedTime);
+  const same = Object.keys(found).every(kind => sameBundle(have[kind], found[kind]));
   const key = dismissKey(accountEmail, date);
   if (!raceDay && readDismissed(key) === sig) return {result:"none"};   // 「いいえ」を選んだ版は、控えの有無にかかわらず聞き直さない
   // have: Drive の今の更新時刻。開いている画面の版と比べて、画面の側で読み直すか・何もしないかを決める(12/29 Codex Rv)
   return {result:same ? "none" : "update", date, categories:[], raceDay, dismissKey:key, dismissToken:sig,
+    sizes:Object.fromEntries(Object.entries(found).map(([kind, item]) => [kind, item.size])),
     have:Object.fromEntries(Object.keys(found).map(kind => [kind, found[kind].modifiedTime || ""]))};
 }
 

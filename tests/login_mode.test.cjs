@@ -69,7 +69,8 @@ const GSI = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
       page.once("dialog", d => d.accept()); await page.evaluate(() => document.getElementById("driveReload").click()); await fr.locator("#login:not([disabled])").waitFor();
       assert.equal(await checked(fr), "fetch"); assert.equal(await page.locator("#driveUpdateTitle").textContent(), "データを更新");
       await fr.locator("#login").click(); await fr.locator("#download:not([disabled])").waitFor(); assert.ok(await page.evaluate(() => driveUpdateDialog.open)); await page.click("#driveUpdateClose");
-      // ほかの所からの知らせでは動かない
+      // close イベントが終わってから、ほかの所からの知らせだけを検査する。
+      await page.waitForFunction(() => driveUpdateFrame.src === "about:blank");
       await page.evaluate(() => { driveNeedsLogin = true; window.postMessage({ type: "drive-login-complete" }, location.origin); }); await page.waitForTimeout(150); assert.equal(await page.evaluate(() => driveNeedsLogin), true);
       clean(log); await ctx.close(); }
     // 3b. 見えないアカウントでは完了にしない。閉じたら「再ログイン」を出し直す。取得を選んでログインだけ済ませて閉じたら再開

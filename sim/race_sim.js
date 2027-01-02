@@ -405,7 +405,7 @@
         if (h.path || moved[h.umaban] || (h.push && !relative)) for (let i = knots.length - 2; i > 0; i--) knots[i] = [knots[i][0], Math.min(knots[i][1], knots[i + 1][1] + 0.015 * (knots[i + 1][0] - knots[i][0]))];
         xs = knots.map(k => k[0]); ys = knots.map(k => k[1]);
       }
-      const lanes = h.lanes && h.lanes.map(q => [sAt[q.at], q.off]);
+      const lanes = h.lanes && h.lanes.map(q => [sAt[q.at], q.off, q.spread]);
       const baseGap = pchip(xs, ys);
       let gap = baseGap;
       if (relative && relativeScale) {
@@ -454,6 +454,10 @@
     const lane = new Array(n).fill(null);
     // 映像の測定に合わせた進路(params.route): 各馬の直線の入口での内ラチからの距離の目標。使わないときは null
     const rm = n > 1 ? route : null, routeLat = new Array(n).fill(null);
+    // 内から u 割目の位置(内ラチから)と、そこへ寄せていく割合(直線の入口の lead 手前で 0 → 入口で 1)
+    const spreadLat = u => Math.max(p.railGap + p.railSpare, rm.base + (rm.width + rm.perHorse * n) * u), ramp = s => Math.max(0, Math.min(1, (s - sHome + rm.lead) / rm.lead));
+    // 自分の予想の 中・外 の、内ラチ沿いの基準からの距離: spread(馬群の中の割合)があれば、馬群の広がりに合わせて外へ広げる(道中・ダート・直線コースは off のまま)
+    const laneOff = (off, spread, s) => rm && spread != null ? off + Math.max(0, spreadLat(spread) - p.railGap - p.railSpare - off) * ramp(s) : off;
     if (rm) {
       // 4角・3角の前後: 結果の再現は実際の通過順位、予想は隊列の差の順。同じ順位は同じ値
       const scale = key => { const v = horses.map((h, i) => key(i)); return v.map(x => 1 - 2 * (v.filter(y => y < x - 1e-9).length + (v.filter(y => Math.abs(y - x) <= 1e-9).length - 1) / 2) / (n - 1)); };
@@ -463,7 +467,7 @@
       const score = horses.map((h, i) => sure * (rm.front * front[i] + rm.front2 * front[i] ** 2 + rm.gain * (passed(1) || !passed(0) ? front[i] - before[i] : 0)) + rm.lane * gate[i]);
       const slot = k => Math.max(p.railGap + p.railSpare, rm.base + (rm.width + rm.perHorse * n) * (k + 0.5) / n), order = horses.map((h, i) => i).sort((a, b) => score[b] - score[a] || horses[a].umaban - horses[b].umaban);
       // 自分の予想で内外を書いた馬は、書いた位置に一番近い順番に入れ、ほかの馬をその前後に割り振る(ほかの馬が広がって、書いた馬を外へ押し出さないように)
-      const mine = i => { const q = horses[i].lanes || []; return (q.filter(z => z[0] <= sHome + 1e-6).pop() || q[0])?.[1]; };
+      const mine = i => { const q = horses[i].lanes || []; const z = q.filter(z => z[0] <= sHome + 1e-6).pop() || q[0]; return z && laneOff(z[1], z[2], sHome); };
       const seat = order.filter(i => mine(i) == null), nearest = off => { let b = 0; for (let k = 1; k < n; k++) if (Math.abs(slot(k) - p.railGap - p.railSpare - off) < Math.abs(slot(b) - p.railGap - p.railSpare - off) - 1e-9) b = k; return b; };
       order.filter(i => mine(i) != null).sort((a, b) => mine(a) - mine(b)).forEach((i, k) => seat.splice(Math.max(k, nearest(mine(i))), 0, i));
       seat.forEach((i, k) => { routeLat[i] = slot(k); });
@@ -523,10 +527,10 @@
         const h = horses[x.i], s = x.s;
         const inner = s < sHome ? p.railGap + p.railSpare : p.railGap;   // 道中も内ラチとの距離を確保する
         // 自分の予想の内外: 書いた地点の laneAhead(m)手前から寄せる。それより前はモデルのまま
-        const mineLane = h.lanes && h.lanes.filter(q => q[0] - p.laneAhead <= s).pop(), off = mineLane ? mineLane[1] : 0;
+        const mineLane = h.lanes && h.lanes.filter(q => q[0] - p.laneAhead <= s).pop(), off = mineLane ? laneOff(mineLane[1], mineLane[2], s) : 0;
         let want = mineLane ? p.railGap + p.railSpare + off : inner;   // 書いた内外の基準は、直線でも道中と同じ
         if (s < sEarly) { const to = want; want = Math.max(to, gateLat(h) * (1 - s / sEarly) + to * (s / sEarly)); } // ゲートから内へ寄っていく
-        if (rm && !mineLane && s > sHome - rm.lead) want = Math.max(want, inner + (routeLat[x.i] - inner) * Math.min(1, (s - sHome + rm.lead) / rm.lead));   // 映像に合わせた進路: 4角の手前から少しずつ寄せる
+        if (rm && !mineLane && s > sHome - rm.lead) want = Math.max(want, inner + (routeLat[x.i] - inner) * ramp(s));   // 映像に合わせた進路: 4角の手前から少しずつ寄せる
         if (lane[x.i] != null && s < D && !(mineLane && mineLane[0] >= sLane)) want = lane[x.i];   // 4角から直線の進路へ(差し・追込は外へ持ち出す)。3角より先の内外を書いた馬はそれを優先
         // 前の馬に追いつきそうなら、早めに(速さの差 × 先読みの秒数ぶん手前から)空いている所へ出る
         const blocked = c => cur.some(q => {
@@ -663,7 +667,7 @@
       horses.forEach((h, i) => { lat[i] = out[i]; if (keep.has(i)) insideWorn.push(h.umaban); });
     }
     horses.forEach((h, i) => { h.lat = lat[i]; if (rm) h.routeLat = routeLat[i]; });
-    return { distance: D, winTime: input.winTime, pace: input.pace, approx: !!input.approx, times, dt: p.dt, horses, params: p, stats, sAt, insideWorn, lanes: Object.fromEntries(horses.map((h, i) => [h.umaban, lane[i]])),
+    return { distance: D, winTime: input.winTime, pace: input.pace, approx: !!input.approx, times, dt: p.dt, horses, params: p, stats, sAt, insideWorn, laneOff, wearAt: (u, s) => insideWorn.includes(u) ? 0 : wear * Math.min(1, Math.max(0, (s - sHome + p.turnStart) / p.turnStart)), lanes: Object.fromEntries(horses.map((h, i) => [h.umaban, lane[i]])),
              order: horses.slice().sort((a, b) => a.order - b.order).map(h => h.umaban) };
   }
 

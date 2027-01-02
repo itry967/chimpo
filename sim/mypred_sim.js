@@ -12,6 +12,8 @@
   const STYLE_PLACE = { '逃': 0, '先': 0.25, '差': 0.6, '追込': 0.85 };   // 隊列の中の位置の目安(0 = 先頭)
   const POINTS = ['start', 'c1', 'c2', 'c3', 'c4', 'home'];
   const LANE_OFF = { '内': 0, '中': 1.3, '外': 2.6 };   // 内ラチ沿いの基準からの横の距離(m)
+  // 芝の3角から直線は、馬群の広がりに合わせて外へ広げる: 馬群の内から何割目か(計算は race_sim.js の laneOff。2027-01-02 ユーザーの指示)
+  const LANE_SPREAD = { '中': 0.5, '外': 0.85 };
 
   const inRange = (v, lo, hi) => v !== '' && v != null && !isNaN(+v) && +v >= lo && +v <= hi ? +v : null;
 
@@ -50,8 +52,8 @@
       }));
       if (!Number.isFinite(t)) continue;
       sim.state(plan, t).sort((a, b) => b.s - a.s).forEach((h, i) => {
-        const off = h.lat - railGap - railSpare;
-        const lane = Object.keys(LANE_OFF).reduce((a, b) => Math.abs(off - LANE_OFF[a]) <= Math.abs(off - LANE_OFF[b]) ? a : b);
+        const off = h.lat - (plan.wearAt ? plan.wearAt(h.umaban, h.s) : 0) - railGap - railSpare, goal = q => plan.laneOff ? plan.laneOff(LANE_OFF[q], LANE_SPREAD[q], s) : LANE_OFF[q];
+        const lane = Object.keys(LANE_OFF).reduce((a, b) => Math.abs(off - goal(a)) <= Math.abs(off - goal(b)) ? a : b);
         (positions[h.umaban] ??= {})[at] = { n: String(i + 1), lane };
       });
     }
@@ -93,7 +95,7 @@
         const p = my.pos && my.pos[at] || {}, n = inRange(p.n, 1, 18);
         const base = positions[h.umaban]?.[at], point = `${key}.pos.${at}`;
         if (n != null && n !== Number(base?.n) && !unchanged(`${point}.n`, p.n)) path.push({ at, n });
-        if (LANE_OFF[p.lane] != null && p.lane !== base?.lane && !unchanged(`${point}.lane`, p.lane)) lanes.push({ at, off: LANE_OFF[p.lane] });
+        if (LANE_OFF[p.lane] != null && p.lane !== base?.lane && !unchanged(`${point}.lane`, p.lane)) lanes.push({ at, off: LANE_OFF[p.lane], ...(LANE_SPREAD[p.lane] != null ? { spread: LANE_SPREAD[p.lane] } : {}) });
       }
       if (path.length) r.path = path;
       if (lanes.length) r.lanes = lanes;

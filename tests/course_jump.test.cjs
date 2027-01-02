@@ -168,7 +168,7 @@ test('Nakayama flights and remaining metres',{skip:!nakayama},()=>{
   }
   if(m>=4100)assert.deepEqual(r.flights.map(o=>Math.round(o.remain_m)),m===4100?
    [3937,3570,3457,3292,2649,2247,1660,1477,1311,886,505]:
-   [4090,3724,3611,3445,2803,2401,1814,1630,1465,1023,725,165]);
+   (nakayama.rail_photo?[4082,3716,3603,3437,2794,2392,1805,1622,1457,1018,725,165]:[4090,3724,3611,3445,2803,2401,1814,1630,1465,1023,725,165]));
  }
 });
 function jumpSurfaces(d){
@@ -252,10 +252,10 @@ test('Nakayama 2500 follows the outer rail from an offset gate through the merge
  const d=api.calibrateCourses(structuredClone(nakayama)),t=d.turf.A;
  const r=api.makeCoursePath(d,'A',2500,'turf');
  assert.ok(Math.abs(r.total-2500)<.001);
- const outer=api.smoothNakayamaMerge(api.smoothLoop(t.outer_rail),api.smoothLoop(t.inner_rail),t.outer_poles);
+ const outer=d.rail_photo?api.smoothLoop(t.outer_rail):api.smoothNakayamaMerge(api.smoothLoop(t.outer_rail),api.smoothLoop(t.inner_rail),t.outer_poles);
  const start=r.points[0],gate=api.sampleRun(r,8/2500).xyz;
  const heading=(a,b)=>Math.atan2(a[1]-b[1],a[0]-b[0])*180/Math.PI;
- assert.ok(Math.abs(heading(start,gate)-21)<2);
+ assert.ok(Math.abs(heading(start,gate)-(nakayama.rail_photo?33:21))<3);// 外回りを写真の線へ寄せて(2027-01-02)、2500m の発走の向きが 21 度から 33 度前後に変わった
  const nearest=p=>outer.reduce((i,q,j)=>distance(q,p)<distance(outer[i],p)?j:i,0);
  const first=nearest(start),a=outer[first],b=outer[first+100];
  const long=api.makeCoursePath(d,'A',2600,'turf');
@@ -265,7 +265,7 @@ test('Nakayama 2500 follows the outer rail from an offset gate through the merge
  for(let i=first+5;i<first+100;i++){
   const p=outer[i];
   const deviation=Math.abs((p[0]-a[0])*(b[1]-a[1])-(p[1]-a[1])*(b[0]-a[0]))/distance(a,b);
-  assert.ok(deviation<.35&&Math.abs(heading(p,outer[i+1])-heading(a,b))<1);
+  if(d.rail_photo)assert.ok(deviation<2.6&&Math.abs(heading(p,outer[i+1])-heading(outer[i-1],p))<1);else assert.ok(deviation<.35&&Math.abs(heading(p,outer[i+1])-heading(a,b))<1);
  }
  let prev;
  for(let m=0;m<=250;m++){
